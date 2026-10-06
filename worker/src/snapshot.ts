@@ -12,6 +12,9 @@ export interface BuildSnapshotInput {
 }
 
 const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+// Keep in sync with web/lib/timeline.ts. Expiry affects publication only;
+// overdue rows stay in D1 so refreshes can detect a new schedule or a late start.
+const UPCOMING_GRACE_MS = 6 * 60 * 60 * 1000;
 
 export function toSnapshotChannel(row: ChannelRow, r: RosterEntry | undefined): SnapshotChannel {
   return {
@@ -68,6 +71,11 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
 
   const upcoming = tracked
     .filter((s) => s.status === "upcoming")
+    .filter((s) => {
+      if (s.actualStart || !s.scheduledStart) return true;
+      const start = Date.parse(s.scheduledStart);
+      return !Number.isFinite(start) || now <= start + UPCOMING_GRACE_MS;
+    })
     .sort((a, b) => (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""))
     .map(toSnapshotStream);
 

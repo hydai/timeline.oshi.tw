@@ -1,5 +1,8 @@
 import type { ArchiveMonth, Snapshot, SnapshotChannel, TimelineItem } from "./types";
 
+// Keep in sync with worker/src/snapshot.ts; also expire cached snapshots locally.
+const UPCOMING_GRACE_MS = 6 * 60 * 60 * 1000;
+
 function ms(iso: string | undefined): number {
   if (!iso) return 0;
   const t = new Date(iso).getTime();
@@ -16,6 +19,11 @@ export function buildTimeline(snap: Snapshot, nowMs = Date.now()): TimelineItem[
 
   const upcoming: TimelineItem[] = snap.upcoming
     .filter((s) => ch(s.channelId))
+    .filter((s) => {
+      if (s.actualStart || !s.scheduledStart) return true;
+      const start = Date.parse(s.scheduledStart);
+      return !Number.isFinite(start) || nowMs <= start + UPCOMING_GRACE_MS;
+    })
     .map((s) => ({ kind: "upcoming" as const, sortAt: ms(s.scheduledStart), stream: s, channel: ch(s.channelId)! }))
     .sort((a, b) => (a.sortAt || Number.MAX_SAFE_INTEGER) - (b.sortAt || Number.MAX_SAFE_INTEGER));
 

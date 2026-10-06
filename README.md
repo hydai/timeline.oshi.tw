@@ -32,6 +32,7 @@ twvtuber REST API ──────────┘         （Cron 觸發）   
 - **`worker/` — streams-cache 後端**（Cloudflare Workers）
   - **Heavy 全量刷新**（每日 4 次，`0/6/12/18` UTC）：從 data VOD directory 自動註冊新頻道（排除 hololive）→ 對每個頻道走 RSS 探索（0 API 配額）找出近期影片 → `videos.list` 取直播細節 → 從完整 [twvtuber](https://twvtuber.oshi.tw) 名冊回填出道、歷年週年與畢業里程碑 → 為一位 pending 新人回補完整直播史 → 發布資料。
   - **Light 直播檢查**（每 5 分）：更新直播中／即將開始的狀態，並從 RSS 接住剛建立的新直播。
+  - 預定直播超過排程時間 6 小時仍未開播時，從快照與前端時間軸隱藏；D1 保留資料並持續檢查，改期或開播後自動恢復顯示。沒有有效排程時間的直播維持顯示。
   - 頻道、所有直播與里程碑永久存於 **D1**（`timeline-streams`）。私人／刪除影片以 tombstone 隱藏而不實體刪除；R2 同時提供輕量 `streams/v1/snapshot.json` 與 `streams/v1/archive/` 月份封存。
   - 另有 token 保護的手動觸發：`POST /refresh?mode=heavy|light`，以及單頻道 `mode=backfill&channel=UC...&dry=0`（帶 `X-Trigger-Token` 標頭），供除錯與 curator 修復用。
 - **`web/` — 前端**（Next.js 16 靜態輸出，部署於 Cloudflare Pages）

@@ -31,6 +31,7 @@ twvtuber REST API ───────────┘         (Cron-triggered) 
 - **`worker/` — the streams-cache backend** (Cloudflare Workers)
   - **Heavy refresh** (4×/day, `0/6/12/18` UTC): auto-register new channels from data's VOD directory (excluding hololive) → discover recent videos via RSS (0 API quota) → get stream details through `videos.list` → backfill debut, every anniversary, and graduation milestone from the complete [twvtuber](https://twvtuber.oshi.tw) roster → backfill one pending newcomer's full stream history → publish data.
   - **Light refresh** (every 5 min): update live / imminent stream state and discover newly-created streams through RSS.
+  - Upcoming streams that have not started more than six hours after their scheduled time are hidden from the snapshot and frontend timeline. D1 retains them for continued polling; rescheduling or going live restores visibility. Streams without a valid scheduled time remain visible.
   - Channels, every stream, and milestones are permanent in **D1** (`timeline-streams`). Private/deleted videos are hidden with tombstones instead of being physically deleted; R2 serves both `streams/v1/snapshot.json` and monthly files under `streams/v1/archive/`.
   - Token-gated manual triggers cover `POST /refresh?mode=heavy|light` and one-channel repair through `mode=backfill&channel=UC...&dry=0` (with an `X-Trigger-Token` header).
 - **`web/` — the frontend** (Next.js 16 static export, deployed to Cloudflare Pages)

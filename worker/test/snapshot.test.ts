@@ -67,6 +67,33 @@ describe("buildSnapshot", () => {
     expect(snap.recent.map((s) => s.videoId)).toEqual(["fresh"]);
   });
 
+  it.each([
+    ["within grace", "2026-07-20T18:00:00.001Z", null, true],
+    ["exactly six hours", "2026-07-20T18:00:00Z", null, true],
+    ["over six hours", "2026-07-20T17:59:59.999Z", null, false],
+    ["future", "2026-07-22T00:00:00Z", null, true],
+    ["no schedule", null, null, true],
+    ["invalid schedule", "invalid", null, true],
+    ["already started", "2026-07-20T12:00:00Z", "2026-07-20T18:00:00Z", true],
+  ])("applies upcoming grace: %s", (_name, scheduledStart, actualStart, visible) => {
+    const snap = buildSnapshot({
+      channels: [channelRow],
+      streams: [mkStream({ videoId: "U", status: "upcoming", scheduledStart, actualStart })],
+      roster, milestones: [], nowIso: now, heavyRefreshedAtIso: now,
+    });
+    expect(snap.upcoming.map((s) => s.videoId)).toEqual(visible ? ["U"] : []);
+    expect(snap.recent).toEqual([]);
+  });
+
+  it("keeps live streams with an overdue scheduled start", () => {
+    const snap = buildSnapshot({
+      channels: [channelRow],
+      streams: [mkStream({ videoId: "L", status: "live", scheduledStart: "2026-07-20T12:00:00Z" })],
+      roster, milestones: [], nowIso: now, heavyRefreshedAtIso: now,
+    });
+    expect(snap.live.map((s) => s.videoId)).toEqual(["L"]);
+  });
+
   it("drops streams whose channel is not tracked", () => {
     const snap = buildSnapshot({
       channels: [channelRow],

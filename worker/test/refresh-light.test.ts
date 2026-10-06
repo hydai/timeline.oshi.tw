@@ -47,6 +47,30 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("lightRefresh", () => {
+  it("retains and rechecks overdue upcoming streams, then restores rescheduled or live streams", async () => {
+    const fetchVideoDetails = vi.fn(async (_ids: string[]) => [upcomingRec]);
+    const d = deps({ fetchVideoDetails, now: () => "2026-07-21T07:00:00.001Z" });
+
+    const hidden = await lightRefresh(env, d);
+    expect(hidden!.upcoming).toEqual([]);
+    expect(hidden!.recent).toEqual([]);
+    expect((await listStreamsByStatus(env.DB, "upcoming")).map((s) => s.videoId)).toEqual(["U"]);
+
+    const rescheduled = { ...upcomingRec, scheduledStart: "2026-07-21T09:00:00Z" };
+    fetchVideoDetails.mockResolvedValue([rescheduled]);
+    const visible = await lightRefresh(env, d);
+    expect(fetchVideoDetails.mock.calls[1]![0]).toContain("U");
+    expect(visible!.upcoming).toMatchObject([{ videoId: "U", scheduledStart: rescheduled.scheduledStart }]);
+
+    // A late start must still be detected even if YouTube retains the old schedule.
+    await upsertStream(env.DB, upcomingRec, "2026-07-21T07:00:00.001Z");
+    fetchVideoDetails.mockResolvedValue([{ ...upcomingRec, status: "live", actualStart: "2026-07-21T07:00:00Z" }]);
+    const live = await lightRefresh(env, d);
+    expect(fetchVideoDetails.mock.calls[2]![0]).toContain("U");
+    expect(live!.live.map((s) => s.videoId)).toEqual(["U"]);
+    expect(live!.upcoming).toEqual([]);
+  });
+
   it("flips a known upcoming to live, preserving channels+milestones+heavy time", async () => {
     const d = deps();
     const snap = await lightRefresh(env, d);

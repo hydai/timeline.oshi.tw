@@ -18,6 +18,7 @@ const mini: Snapshot = {
   recent: [{ videoId: "R", channelId: "E", title: "r", thumbnail: null, url: "u", actualEnd: "2026-07-21T09:00:00Z" }],
   milestones: [{ channelId: "A", type: "anniversary", date: "2026-07-20" }],
 };
+const now = Date.parse("2026-07-21T12:00:00Z");
 
 describe("buildTimeline", () => {
   it("expires unapproved Twitch cache and merges history using its estimated end", () => {
@@ -28,8 +29,28 @@ describe("buildTimeline", () => {
     expect(items.find(item => item.kind === "recent")?.sortAt).toBe(Date.parse("2026-07-21T11:00:00Z"));
   });
   it("orders live → upcoming(soonest, untimed last) → recent+milestones(newest)", () => {
-    const ids = buildTimeline(mini).map((it) => (it.kind === "milestone" ? `M:${it.milestone.channelId}` : it.stream.videoId));
+    const ids = buildTimeline(mini, now).map((it) => (it.kind === "milestone" ? `M:${it.milestone.channelId}` : it.stream.videoId));
     expect(ids).toEqual(["L", "U1", "U2", "U0", "R", "M:A"]);
+  });
+
+  it.each([
+    ["within grace", "2026-07-21T06:00:00.001Z", undefined, true],
+    ["exactly six hours", "2026-07-21T06:00:00Z", undefined, true],
+    ["over six hours", "2026-07-21T05:59:59.999Z", undefined, false],
+    ["future", "2026-07-22T00:00:00Z", undefined, true],
+    ["no schedule", undefined, undefined, true],
+    ["invalid schedule", "invalid", undefined, true],
+    ["already started", "2026-07-21T00:00:00Z", "2026-07-21T06:00:00Z", true],
+  ])("expires upcoming streams in cached snapshots: %s", (_name, scheduledStart, actualStart, visible) => {
+    const snapshot: Snapshot = { ...mini, upcoming: [{ ...mini.upcoming[0]!, scheduledStart, actualStart }] };
+    const items = buildTimeline(snapshot, now);
+    expect(items.filter((item) => item.kind === "upcoming").map((item) => item.stream.videoId))
+      .toEqual(visible ? ["U2"] : []);
+  });
+
+  it("keeps live streams with an overdue scheduled start", () => {
+    const snapshot: Snapshot = { ...mini, live: [{ ...mini.live[0]!, scheduledStart: "2026-07-21T00:00:00Z" }] };
+    expect(buildTimeline(snapshot, now).filter((item) => item.kind === "live").map((item) => item.stream.videoId)).toEqual(["L"]);
   });
 
   it("drops items whose channel is absent", () => {
@@ -57,7 +78,7 @@ describe("buildTimeline", () => {
       milestones: [mini.milestones[0]!],
     };
 
-    const merged = mergeTimelines(buildTimeline(mini), buildArchiveTimeline([archive]));
+    const merged = mergeTimelines(buildTimeline(mini, now), buildArchiveTimeline([archive]));
     const ids = merged.map((item) => item.kind === "milestone" ? `M:${item.milestone.date}` : item.stream.videoId);
 
     expect(ids).toEqual(["L", "U1", "U2", "U0", "R", "M:2026-07-20", "OLD"]);

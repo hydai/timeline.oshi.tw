@@ -481,6 +481,32 @@ describe("Home page", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("hides upcoming activity when the clock passes six hours even if refreshing fails", async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let page: ReturnType<typeof render> | undefined;
+    try {
+      const fetchMock = stubArchive({
+        ...typeFilterFixture,
+        upcoming: [{ ...typeFilterFixture.upcoming[0]!, scheduledStart: new Date(now - 6 * HOUR + 30_000).toISOString() }],
+      });
+      window.history.replaceState(null, "", "/?type=upcoming");
+      page = render(<Home />);
+      await waitFor(() => expect(screen.getByText("稍後預定直播")).toBeInTheDocument());
+
+      fetchMock.mockRejectedValue(new Error("offline"));
+      clock.mockReturnValue(now + 60_000);
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+
+      expect(screen.queryByText("稍後預定直播")).not.toBeInTheDocument();
+      expect(screen.getByText("資料更新失敗，暫時顯示上次載入的資料。")).toBeInTheDocument();
+    } finally {
+      page?.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("shows cached activity while revalidating, then updates it without a loading screen", async () => {
     const fetchMock = stubArchive();
     window.history.replaceState(null, "", "/?type=upcoming");
