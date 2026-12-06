@@ -2,6 +2,7 @@ import { computeChannelDocuments } from "../src/recap/document";
 import { EMPTY_OVERRIDES } from "../src/recap/overrides";
 import type { ChannelRecapInput, PeriodTarget, RecapDocument, RecapRecord } from "../src/recap/types";
 import { addDays } from "../src/time";
+import type { StreamRecord } from "../src/types";
 
 /** Three channel ids that satisfy `^UC[\w-]{22}$`. */
 export const CH = `UC${"a".repeat(22)}`;
@@ -77,3 +78,6 @@ export function sampleDocument(target: PeriodTarget, channelId = CH, displayName
   if (!computed) throw new Error(`sampleDocument() found no sessions in ${target.period.id}`);
   return computed.document;
 }
+
+/** A `videos.list` result for one id. A recheck asks only whether YouTube returned the id, so the rest is empty. */
+export const video = (id: string): StreamRecord => ({ videoId: id, channelId: CH, status: "ended", title: "", thumbnailUrl: null, scheduledStart: null, actualStart: null, actualEnd: null, concurrentViewers: null });
