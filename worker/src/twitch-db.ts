@@ -70,6 +70,16 @@ export async function acquireTwitchLease(db: D1Database, key: string, now: strin
   return result.meta.changes ? owner : null;
 }
 
+/**
+ * Extends the lease `owner` holds to `seconds` from `now`, even one that has run out, as long as nobody has taken
+ * it since. False when `owner` no longer holds it: another holder took it, and perhaps released it.
+ */
+export async function renewTwitchLease(db: D1Database, key: string, owner: string, now: string, seconds: number): Promise<boolean> {
+  const expires = new Date(Date.parse(now) + seconds * 1000).toISOString();
+  const result = await db.prepare("UPDATE twitch_state SET expires_at=?3 WHERE key=?1 AND value=?2").bind(key, owner, expires).run();
+  return result.meta.changes > 0;
+}
+
 export async function releaseTwitchLease(db: D1Database, key: string, owner: string): Promise<void> {
   await db.prepare("DELETE FROM twitch_state WHERE key=?1 AND value=?2").bind(key, owner).run();
 }

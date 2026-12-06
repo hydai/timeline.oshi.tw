@@ -9,11 +9,16 @@ import { handleTwitchWebhook, refreshTwitch, tryRefreshTwitch } from "./twitch";
 import { publishTwitchChanges, retryPendingTwitchPublication } from "./twitch-publish";
 import { boundedText } from "./twitch-api";
 import { setTwitchHistoryPermission, twitchAccounts } from "./twitch-db";
+import { RECAP_SCHEDULE } from "./recap/config";
+import { runRecapJob, type RecapDeps } from "./recap/job";
+import { parseRecapOverrides } from "./recap/overrides";
+import recapOverrides from "../seed/recap-overrides.json";
 import { z } from "zod";
 
-export function routeCron(cron: string): "heavy" | "light" | "none" {
+export function routeCron(cron: string): "heavy" | "light" | "recap" | "none" {
   if (cron === "0 0,6,12,18 * * *") return "heavy";
   if (cron === "*/5 * * * *") return "light";
+  if (cron === "40 20 * * *") return "recap";
   return "none";
 }
 
@@ -36,10 +41,22 @@ function makeBackfillDeps(env: Env): BackfillDeps {
   };
 }
 
+/** The recap job's inputs. The overrides are the versioned seed file, parsed when a run starts, so a bad file fails the recap alone. */
+function makeRecapDeps(env: Env): RecapDeps {
+  return {
+    fetchRoster: () => fetchRoster(env.TWVTUBER_BASE),
+    fetchVideoDetails: (ids) => fetchVideoDetails(env.YOUTUBE_API_KEY, env.YT_REFERER, ids),
+    now: () => new Date().toISOString(),
+    overrides: parseRecapOverrides(recapOverrides),
+    schedule: RECAP_SCHEDULE,
+  };
+}
+
 export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const mode = routeCron(event.cron);
     if (mode === "heavy") ctx.waitUntil(heavyRefresh(env, makeDeps(env)));
+    else if (mode === "recap") ctx.waitUntil(runRecapJob(env, makeRecapDeps(env)));
     else if (mode === "light") ctx.waitUntil((async () => {
       const now = new Date().toISOString();
       await retryPendingTwitchPublication(env, now);

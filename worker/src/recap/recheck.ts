@@ -15,8 +15,8 @@ import type { Period } from "./types";
  * got once, when it ends, not after every call, and the next run starts after that id.
  */
 
-/** What one `videos.list` call takes. */
-const IDS_PER_CALL = 50;
+/** What one `videos.list` call takes. The daily job counts the run's call budget in these. */
+export const IDS_PER_CALL = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The records the recap counts, the loader's (store.ts), on both platforms, that start in a window. The
