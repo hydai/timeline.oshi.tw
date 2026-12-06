@@ -1,4 +1,7 @@
-import type { ChannelRecapInput, RecapRecord } from "../src/recap/types";
+import { computeChannelDocuments } from "../src/recap/document";
+import { EMPTY_OVERRIDES } from "../src/recap/overrides";
+import type { ChannelRecapInput, PeriodTarget, RecapDocument, RecapRecord } from "../src/recap/types";
+import { addDays } from "../src/time";
 
 /** Three channel ids that satisfy `^UC[\w-]{22}$`. */
 export const CH = `UC${"a".repeat(22)}`;
@@ -56,4 +59,21 @@ export function channelInput(records: RecapRecord[], extra: Partial<ChannelRecap
     milestones: [],
     ...extra,
   };
+}
+
+/**
+ * A recap document for one channel and period, made by the real pipeline from 12 sessions of 120
+ * minutes at 21:00, two days apart from the period's first day, and generated at `NOW`. Twelve
+ * sessions give a month the records card and a year the calendar and records cards, so a test has
+ * a card it can hide.
+ */
+export function sampleDocument(target: PeriodTarget, channelId = CH, displayName = "汐月ミナ"): RecapDocument {
+  const records = Array.from({ length: 12 }, (_, i) => rec(`s${i}`, `${addDays(target.period.from, 2 * i)} 21:00`, 120));
+  const computed = computeChannelDocuments(
+    channelInput(records, { channelId, displayName }),
+    [target],
+    { cutoffDate: target.period.to, overrides: EMPTY_OVERRIDES, generatedAt: NOW },
+  ).get(target.period.id);
+  if (!computed) throw new Error(`sampleDocument() found no sessions in ${target.period.id}`);
+  return computed.document;
 }
