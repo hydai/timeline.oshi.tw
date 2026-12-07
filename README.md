@@ -121,6 +121,32 @@ npm run deploy
 
 無需金鑰的示範預覽（全是假資料）：在 `web/` 執行 `NEXT_PUBLIC_SNAPSHOT_URL=/twitch-sample/snapshot.json npm run dev`。
 
+### 直播回顧
+
+Worker 為每位 VTuber 產生每月與每年的直播回顧，發布到 R2。
+
+1. 先套用所有 migration（含 `0005_recap.sql`，即 `npm run db:migrate:remote`），再執行 `npm run deploy`。部署不會套用 migration；少了 `recap_dirty` 資料表，每次撤回 Twitch 同意都會失敗。
+2. 每日排程在台北時間 04:40（`40 20 * * *` UTC）執行。期間結束 72 小時後，先向 YouTube 重新確認該期間的影片，再凍結。凍結後，排程只會為撤回 Twitch 同意的頻道重算。
+3. 2026-10 至 2026-12 的月份與每一年都要手動發布；2027-01 起的月份在凍結時自動發布。自動發布失敗會記錄期間與補救方式，該月維持凍結、未發布，用 `POST /recap/publish?period=…` 補發。
+
+管理端點都要帶 `X-Trigger-Token`，`period` 為 `YYYY` 或 `YYYY-MM`：
+
+```text
+POST /recap/run                              立即執行每日排程
+POST /recap/recompute?period=…[&recheck=1]   重算一個期間；recheck=1 先重新確認影片，未完成時回 202，重送可接續
+POST /recap/publish?period=…                 發布已凍結的期間
+POST /recap/unpublish?period=…               從 R2 撤下期間
+GET  /recap/result?period=…[&channel=…]      查看已存的結果（移除隱藏卡片），不論是否發布
+POST /recap/prefs                            設定頻道的暫緩公開、退出與隱藏卡片
+```
+
+`POST /recap/prefs` 的內容為 `{ "channelId": "UC…", "hold": true, "optOut": false, "hiddenCards": ["calendar"] }`：三項設定至少給一項，未給的維持原值；`hiddenCards: []` 會恢復所有卡片。
+
+- 撤下、暫緩、退出或隱藏卡片後，CDN／瀏覽器快取最多要 5 分鐘才會更新。
+- 退出後再加入，已凍結的期間不會自動恢復，需逐一 `POST /recap/recompute?period=…`。
+- 重算已發布的期間會重新發布，並納入凍結後才加入的頻道。
+- 修改 [`worker/seed/recap-overrides.json`](worker/seed/recap-overrides.json) 後需重新部署，再重算受影響的期間。
+
 ### 前端 Web（`web/`）
 
 ```bash
@@ -189,6 +215,8 @@ npm test
 `SnapshotStream` 的時間欄位（`actualStart` / `scheduledStart` / `actualEnd` / `concurrentViewers`）為選填，值為 null 時直接省略。
 
 永久歷史另由 `streams/v1/archive/index.json` 列出每月筆數；帶有 `facets: "channel"` 的索引也在每月 `by_channel` 提供逐頻道的直播／里程碑筆數，讓前端篩選後的類型、年份與月份統計保持一致。各月 `streams/v1/archive/YYYY-MM.json` 包含該月的 `channels`、已完成 `streams` 與 `milestones`，只在使用者切換到歷史類型時按需載入。
+
+直播回顧由 `streams/v1/recap/index.json` 列出已發布的期間與各期間公開的頻道；各頻道的回顧位於 `streams/v1/recap/<period>/channels/<channelId>.json`，`<period>` 為 `YYYY` 或 `YYYY-MM`。欄位定義見 [`worker/src/recap/types.ts`](worker/src/recap/types.ts) 的 `RecapIndex` 與 `RecapDocument`。
 
 ## 專案結構
 
