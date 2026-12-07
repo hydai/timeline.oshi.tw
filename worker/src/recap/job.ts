@@ -8,19 +8,20 @@ import type { RecapSchedule } from "./config";
 import { computeChannelDocuments } from "./document";
 import type { RecapOverrides } from "./overrides";
 import { isFreezeDue, listStartedPeriods, parsePeriodId, periodStartMs, RecapInputError } from "./period";
-import { publishPeriod } from "./publish";
+import { publishPeriod, syncChannelPublication } from "./publish";
 import { IDS_PER_CALL, recheckPeriod, type RecheckResult } from "./recheck";
 import {
-  ensurePeriodRows, getPeriodRow, listPeriodRows, listPrefs, listRecapNames, loadChannelRecapInput, markComputed,
-  replaceResults, saveRecapNames, saveRecheckProgress,
+  clearDirty, ensurePeriodRows, getPeriodRow, listDirty, listPeriodRows, listPrefs, listRecapNames, listResultPeriodIds,
+  loadChannelRecapInput, markComputed, markPeriodsComputed, replaceResults, saveRecapNames, saveRecheckProgress,
 } from "./store";
 import type { Period, PeriodState, PeriodTarget, RecapDocument } from "./types";
 
 /*
  * The recap's daily job (data doc §6.10) and the pieces the operator endpoints reuse. A run, under one lease:
- * refreshes the cached twvtuber names; rechecks and freezes the periods that ended 72 hours ago; computes every
- * open period's documents into D1; and publishes the months that froze in this run, from a configured month on.
- * Computing writes D1 only. R2 changes only when a period is published.
+ * recomputes the channels a Twitch consent withdrawal marked; refreshes the cached twvtuber names; rechecks and
+ * freezes the periods that ended 72 hours ago; computes every open period's documents into D1; and publishes the
+ * months that froze in this run, from a configured month on. Computing writes D1 only. R2 changes only when a
+ * period is published, or when a withdrawal's recompute touches a published period.
  */
 
 /** The lease every recap writer takes, so that a run, a recompute and the operator's changes never overlap. */
@@ -183,11 +184,43 @@ function publishesOnFreeze(period: Period, schedule: RecapSchedule): boolean {
   return period.kind === "month" && schedule.autoPublishMonthsFrom !== null && period.id >= schedule.autoPublishMonthsFrom;
 }
 
+/**
+ * Recomputes each channel a Twitch consent withdrawal marked (decision 11) in every period where it already has a
+ * stored result, each in the state the period's row has: a frozen period stays frozen, and an open one open. Then the
+ * channel's public objects are brought in line in every published period, index included, and its mark is cleared
+ * unless a withdrawal since has marked it again. The period rows are left alone: one channel was recomputed, not the
+ * period. Must run under the recap lease. Returns how many channels it drained.
+ *
+ * Taking out Twitch data never adds a channel to a period it was not in, such as a month that froze, and perhaps was
+ * published, before the channel joined. A result whose sessions were all on Twitch is deleted, since the recompute is
+ * scoped to the channel. A channel with no stored result anywhere is not computed, but its objects are still brought
+ * in line and its mark cleared.
+ *
+ * An error rejects the drain at the channel it was on, which stays marked for the next drain. `computePeriods` loads
+ * and computes before it stores, so a channel that fails there keeps the results it had.
+ */
+async function drainDirty(env: Env, deps: RecapDeps, nowIso: string): Promise<number> {
+  const dirty = await listDirty(env.DB);
+  if (dirty.length === 0) return 0;
+  const rows = await listPeriodRows(env.DB);
+  for (const { channelId, marker } of dirty) {
+    const stored = new Set(await listResultPeriodIds(env.DB, channelId));
+    const targets: PeriodTarget[] = rows
+      .filter(({ periodId }) => stored.has(periodId))
+      .map(({ periodId, state }) => ({ period: parsePeriodId(periodId), state }));
+    await computePeriods(env, deps, targets, nowIso, [channelId]);
+    await syncChannelPublication(env, channelId, nowIso);
+    await clearDirty(env.DB, channelId, marker);
+  }
+  return dirty.length;
+}
+
 interface OpenPeriod { period: Period; report: PeriodReport }
 
 async function runLocked(env: Env, deps: RecapDeps, now: string, lease: RecapLease): Promise<RecapRunReport> {
   const { schedule } = deps;
   const nowMs = Date.parse(now);
+  await drainDirty(env, deps, now);
   const namesUpdated = await refreshNames(env, deps, now);
 
   const periods = listStartedPeriods(nowMs, schedule);
@@ -224,10 +257,10 @@ async function runLocked(env: Env, deps: RecapDeps, now: string, lease: RecapLea
   // What follows is D1 and R2 only, well within the renewed lease, and none of it runs if another writer took it.
   await lease.renew(deps.now());
   const counts = await computePeriods(env, deps, open.map(({ period, report }) => ({ period, state: report.state })), now);
-  for (const { period, report } of open) {
-    await markComputed(env.DB, period.id, report.state, now);
-    report.channels = counts.get(period.id) ?? 0;
-  }
+  // One batch: every period is marked or none is. A failure rejects the run before any period has frozen, and the next
+  // run, which still finds them open, freezes them again.
+  await markPeriodsComputed(env.DB, open.map(({ period, report }) => ({ periodId: period.id, state: report.state })), now);
+  for (const { period, report } of open) report.channels = counts.get(period.id) ?? 0;
 
   // Only a period that froze in this run: a frozen one is skipped above, so an operator's unpublish stays. For the same
   // reason no later run retries a publication that fails, so a failure is logged with its remedy, and the run goes on.
@@ -259,16 +292,42 @@ function logRun(report: RecapRunReport): void {
 }
 
 /**
- * The daily run (04:40 Taipei), under the recap lease: names, then the freeze (recheck, 72 hours after the period
- * ends), then the open periods' documents, then the publication of the months that froze. A frozen period is not
- * touched again. A failed recheck keeps its period open and is in the report; any other error rejects the run,
- * and the next run starts over. Answers `busy` when another run holds the lease.
+ * The daily run (04:40 Taipei), under the recap lease: first the channels a Twitch consent withdrawal marked, then
+ * names, then the freeze (recheck, 72 hours after the period ends), then the open periods' documents, then the
+ * publication of the months that froze. A frozen period is not touched again, except for a marked channel. A failed
+ * recheck keeps its period open, and a failed automatic publication leaves its month frozen and unpublished, for the
+ * operator to publish: both are in the report, and the run goes on. Any other error rejects the run, and the next run
+ * starts over. Answers `busy` when another run holds the lease. Every run that returns logs one line, a busy one too.
  */
 export async function runRecapJob(env: Env, deps: RecapDeps): Promise<RecapRunReport> {
   const now = deps.now();
   const report = await withRecapLock(env, now, deps.schedule.lockSeconds, (lease) => runLocked(env, deps, now, lease));
   const result: RecapRunReport = report === "busy" ? { busy: true, namesUpdated: false, periods: [] } : report;
   logRun(result);
+  return result;
+}
+
+/**
+ * The recompute after a Twitch consent withdrawal, for the `/twitch/history` request and the five-minute cron. With
+ * nothing marked it costs one D1 read and takes no lease. Otherwise it drains the marked channels under the recap
+ * lease, and `pending` is how many are still marked afterwards, read again, so a channel that a withdrawal marked
+ * again during the drain counts. When another holder has the lease, nothing is drained and every marked channel is
+ * pending. An error from the drain rejects the call, and the channel it was on stays marked.
+ *
+ * A call that processed channels, or left some pending, logs one line with the two counts. An idle one logs nothing,
+ * since the five-minute cron calls it.
+ */
+export async function processRecapDirty(env: Env, deps: RecapDeps): Promise<{ processed: number; pending: number }> {
+  const dirty = await listDirty(env.DB);
+  if (dirty.length === 0) return { processed: 0, pending: 0 };
+  const now = deps.now();
+  const processed = await withRecapLock(env, now, deps.schedule.lockSeconds, () => drainDirty(env, deps, now));
+  const result = processed === "busy"
+    ? { processed: 0, pending: dirty.length }
+    : { processed, pending: (await listDirty(env.DB)).length };
+  if (result.processed > 0 || result.pending > 0) {
+    console.log(JSON.stringify({ message: "recap recompute after a Twitch withdrawal", ...result }));
+  }
   return result;
 }
 

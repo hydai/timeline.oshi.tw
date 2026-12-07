@@ -363,6 +363,26 @@ describe("runRecapJob", () => {
       expect((await getResult(env.DB, "2026-10", CH2))!.document.totals.sessions).toBe(2);
     });
   });
+
+  it("marks every period in one batch: a failure while marking freezes nothing, and the next run freezes again", async () => {
+    await runRecapJob(env, deps({ now: () => BEFORE_FREEZE }));
+    const before = await listPeriodRows(env.DB);
+    expect(before.map((row) => [row.periodId, row.state])).toEqual([["2026", "open"], ["2026-10", "open"], ["2026-11", "open"]]);
+    // D1 refuses to mark 2026-11, the last period a run marks: one at a time, 2026 and a frozen 2026-10 would be marked by then.
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_marking BEFORE UPDATE OF computed_at ON recap_periods WHEN NEW.period_id = '2026-11'
+       BEGIN SELECT RAISE(ABORT, 'marking failed'); END`,
+    ).run();
+    try {
+      await expect(runRecapJob(env, deps({ now: () => FREEZE_DUE }))).rejects.toThrow("marking failed");
+    } finally {
+      await env.DB.prepare("DROP TRIGGER fail_marking").run();
+    }
+    // Every row is as it was, but for the progress the recheck saves for itself before anything is marked.
+    expect(await listPeriodRows(env.DB)).toEqual(before.map((row) => (row.periodId === "2026-10" ? { ...row, recheckedAt: FREEZE_DUE } : row)));
+    const next = await runRecapJob(env, deps({ now: () => "2026-11-04T20:40:00.000Z" }));
+    expect(next.periods.find((p) => p.id === "2026-10")).toMatchObject({ state: "frozen", action: "frozen" });
+  });
 });
 
 describe("recomputePeriod", () => {

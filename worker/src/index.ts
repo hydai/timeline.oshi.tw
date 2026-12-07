@@ -10,7 +10,7 @@ import { publishTwitchChanges, retryPendingTwitchPublication } from "./twitch-pu
 import { boundedText } from "./twitch-api";
 import { setTwitchHistoryPermission, twitchAccounts } from "./twitch-db";
 import { RECAP_SCHEDULE } from "./recap/config";
-import { runRecapJob, type RecapDeps } from "./recap/job";
+import { processRecapDirty, runRecapJob, type RecapDeps } from "./recap/job";
 import { parseRecapOverrides, type RecapOverrides } from "./recap/overrides";
 import { handleRecapRequest } from "./recap/routes";
 import recapOverrides from "../seed/recap-overrides.json";
@@ -44,9 +44,10 @@ function makeBackfillDeps(env: Env): BackfillDeps {
 
 /**
  * The recap job's inputs, with the overrides read from `seed`, the versioned seed file. The seed is parsed when the
- * overrides are first read, and kept. Only a run and a recompute read them, so a seed that does not parse fails those
- * two, and an opt-out, a hold, a publication or a read still works. Spreading or destructuring the result reads the
- * overrides too: do not, before a run needs them. Exported so that a test can hand it a seed that does not parse.
+ * overrides are first read, and kept. Only a run, a recompute and the recompute after a Twitch withdrawal read them, so
+ * a seed that does not parse fails those, and an opt-out, a hold, a publication or a read still works. Spreading or
+ * destructuring the result reads the overrides too: do not, before a run needs them. Exported so that a test can hand
+ * it a seed that does not parse.
  */
 export function recapDepsFrom(env: Env, seed: unknown): RecapDeps {
   let overrides: RecapOverrides | undefined;
@@ -72,7 +73,15 @@ export default {
     else if (mode === "recap") ctx.waitUntil(runRecapJob(env, makeRecapDeps(env)));
     else if (mode === "light") ctx.waitUntil((async () => {
       const now = new Date().toISOString();
-      await retryPendingTwitchPublication(env, now);
+      // A failed retry of a consent change's publication ends the run, as before, but only after the recap drain,
+      // so that the recaps stop showing a withdrawn history even when the snapshot cannot be written.
+      const retry = await retryPendingTwitchPublication(env, now).then(() => null, (error: unknown) => ({ error }));
+      // Recaps that still show a withdrawn Twitch history. No network, so it runs before any YouTube or Twitch fetch.
+      try { await processRecapDirty(env, makeRecapDeps(env)); }
+      catch (error) {
+        console.error(JSON.stringify({ message: "recap recompute after a Twitch withdrawal failed", error: error instanceof Error ? error.message : String(error) }));
+      }
+      if (retry) throw retry.error;
       await tryRefreshTwitch(env, { now });
       try { await lightRefresh(env, makeDeps(env)); }
       catch (error) {
@@ -121,9 +130,16 @@ export default {
         if (!await setTwitchHistoryPermission(env.DB, permission.userId, permission.granted, permission.evidence, now)) {
           return Response.json({ error: "verified account not found" }, { status: 404, headers });
         }
+        // The snapshot and the recaps are brought up to date on their own, so that a failure in one does not keep the
+        // other from being tried. Either failure leaves its part to the five-minute cron.
+        const failures: unknown[] = [];
         try { await publishTwitchChanges(env, now, true); }
-        catch (error) {
-          console.error(JSON.stringify({ message: "Twitch permission publication pending", error: error instanceof Error ? error.message : String(error) }));
+        catch (error) { failures.push(error); }
+        try { if ((await processRecapDirty(env, makeRecapDeps(env))).pending > 0) throw new Error("recap recompute pending"); }
+        catch (error) { failures.push(error); }
+        if (failures.length > 0) {
+          console.error(JSON.stringify({ message: "Twitch permission publication pending",
+            error: failures.map((error) => (error instanceof Error ? error.message : String(error))).join("; ") }));
           return Response.json({ ok: false, permissionSaved: true, publicationPending: true,
             error: "Permission saved, but publication is incomplete; retry this request or wait for the next five-minute cron." },
           { status: 503, headers: { ...headers, "Retry-After": "5" } });

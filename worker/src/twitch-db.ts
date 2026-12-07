@@ -199,6 +199,13 @@ export async function setTwitchHistoryPermission(db: D1Database, userId: string,
       db.prepare("DELETE FROM twitch_streams WHERE user_id=?1").bind(userId),
       db.prepare("DELETE FROM twitch_inbox WHERE user_id=?1").bind(userId),
       db.prepare("INSERT OR REPLACE INTO twitch_state(key,value,expires_at) VALUES('archive-rewrite',?1,'9999-12-31T00:00:00.000Z')").bind(now),
+      // The daily recap job never recomputes a frozen period, so mark the channel for the recap drain
+      // (recap/job.ts). A new marker on every withdrawal keeps a drain that is already running from
+      // clearing a withdrawal it has not seen.
+      db.prepare(`INSERT INTO recap_dirty(channel_id, marker, marked_at)
+        SELECT channel_id, ?2, ?3 FROM twitch_accounts WHERE user_id = ?1
+        ON CONFLICT(channel_id) DO UPDATE SET marker = excluded.marker, marked_at = excluded.marked_at`)
+        .bind(userId, crypto.randomUUID(), now),
     );
   }
   const results = await db.batch(statements);

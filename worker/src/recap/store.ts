@@ -203,6 +203,12 @@ export async function getResult(db: D1Database, periodId: string, channelId: str
   return row && toResultRow(row);
 }
 
+/** The ids of the periods where the channel has a stored result, in period id order. */
+export async function listResultPeriodIds(db: D1Database, channelId: string): Promise<string[]> {
+  const { results } = await db.prepare(`SELECT period_id FROM recap_results WHERE channel_id = ?1 ORDER BY period_id`).bind(channelId).all<{ period_id: string }>();
+  return results.map((row) => row.period_id);
+}
+
 /** Removes a channel's results from every period (an opt-out). */
 export async function deleteChannelResults(db: D1Database, channelId: string): Promise<void> {
   await db.prepare(`DELETE FROM recap_results WHERE channel_id = ?1`).bind(channelId).run();
@@ -275,6 +281,23 @@ export async function saveRecapNames(db: D1Database, names: { channelId: string;
 export async function listRecapNames(db: D1Database): Promise<Map<string, string>> {
   const { results } = await db.prepare(`SELECT channel_id, twvtuber_name FROM recap_names`).all<{ channel_id: string; twvtuber_name: string }>();
   return new Map(results.map((row) => [row.channel_id, row.twvtuber_name]));
+}
+
+/**
+ * The channels a Twitch consent withdrawal marked for a recompute (decision 11), in channel id order, each with the
+ * marker the withdrawal set. `setTwitchHistoryPermission` writes the marks, in the batch that deletes the Twitch rows.
+ */
+export async function listDirty(db: D1Database): Promise<{ channelId: string; marker: string }[]> {
+  const { results } = await db.prepare(`SELECT channel_id, marker FROM recap_dirty ORDER BY channel_id`).all<{ channel_id: string; marker: string }>();
+  return results.map((row) => ({ channelId: row.channel_id, marker: row.marker }));
+}
+
+/**
+ * Clears a channel's mark, but only while it still holds `marker`, the one read before the recompute. A withdrawal
+ * that lands during the recompute sets a new marker, and the channel stays marked for the next drain.
+ */
+export async function clearDirty(db: D1Database, channelId: string, marker: string): Promise<void> {
+  await db.prepare(`DELETE FROM recap_dirty WHERE channel_id = ?1 AND marker = ?2`).bind(channelId, marker).run();
 }
 
 interface RecordDbRow {
