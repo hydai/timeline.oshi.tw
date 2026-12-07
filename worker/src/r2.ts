@@ -48,7 +48,8 @@ export async function writeArchiveMonth(bucket: R2Bucket, archive: ArchiveMonth)
 const RECAP_PREFIX = "streams/v1/recap/";
 export const RECAP_INDEX_KEY = "streams/v1/recap/index.json";
 const RECAP_PERIOD_ID = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
-const RECAP_CHANNEL_ID = /^UC[\w-]{22}$/;
+/** A YouTube channel id. The operator endpoints check the ids they are given against it before any key is built. */
+export const RECAP_CHANNEL_ID = /^UC[\w-]{22}$/;
 // R2 deletes at most 1000 keys in one call.
 const R2_DELETE_MAX_KEYS = 1000;
 

@@ -11,7 +11,8 @@ import { boundedText } from "./twitch-api";
 import { setTwitchHistoryPermission, twitchAccounts } from "./twitch-db";
 import { RECAP_SCHEDULE } from "./recap/config";
 import { runRecapJob, type RecapDeps } from "./recap/job";
-import { parseRecapOverrides } from "./recap/overrides";
+import { parseRecapOverrides, type RecapOverrides } from "./recap/overrides";
+import { handleRecapRequest } from "./recap/routes";
 import recapOverrides from "../seed/recap-overrides.json";
 import { z } from "zod";
 
@@ -41,15 +42,27 @@ function makeBackfillDeps(env: Env): BackfillDeps {
   };
 }
 
-/** The recap job's inputs. The overrides are the versioned seed file, parsed when a run starts, so a bad file fails the recap alone. */
-function makeRecapDeps(env: Env): RecapDeps {
+/**
+ * The recap job's inputs, with the overrides read from `seed`, the versioned seed file. The seed is parsed when the
+ * overrides are first read, and kept. Only a run and a recompute read them, so a seed that does not parse fails those
+ * two, and an opt-out, a hold, a publication or a read still works. Spreading or destructuring the result reads the
+ * overrides too: do not, before a run needs them. Exported so that a test can hand it a seed that does not parse.
+ */
+export function recapDepsFrom(env: Env, seed: unknown): RecapDeps {
+  let overrides: RecapOverrides | undefined;
   return {
     fetchRoster: () => fetchRoster(env.TWVTUBER_BASE),
     fetchVideoDetails: (ids) => fetchVideoDetails(env.YOUTUBE_API_KEY, env.YT_REFERER, ids),
     now: () => new Date().toISOString(),
-    overrides: parseRecapOverrides(recapOverrides),
+    get overrides() {
+      return overrides ??= parseRecapOverrides(seed);
+    },
     schedule: RECAP_SCHEDULE,
   };
+}
+
+function makeRecapDeps(env: Env): RecapDeps {
+  return recapDepsFrom(env, recapOverrides);
 }
 
 export default {
@@ -72,6 +85,12 @@ export default {
   // Optional curator-only manual trigger (token-gated) for debugging.
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/recap/")) {
+      if (!env.MANUAL_TRIGGER_TOKEN || !await tokenMatches(request.headers.get("X-Trigger-Token") ?? "", env.MANUAL_TRIGGER_TOKEN)) {
+        return new Response("forbidden", { status: 403, headers: { "Cache-Control": "no-store" } });
+      }
+      return handleRecapRequest(request, env, makeRecapDeps(env));
+    }
     if (url.pathname === "/twitch/eventsub") {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405, headers: { Allow: "POST" } });
       const response = await handleTwitchWebhook(request, env);
