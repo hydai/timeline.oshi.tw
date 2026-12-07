@@ -26,6 +26,7 @@
     { "binding": "DATA_PUBLIC", "bucket_name": "prism-vod-export-public" }
   ],
 
-  // Heavy full refresh 4×/day (0/6/12/18 UTC); light live-check every 5 min.
-  "triggers": { "crons": ["0 0,6,12,18 * * *", "*/5 * * * *"] }
+  // Heavy full refresh 4×/day (0/6/12/18 UTC); light live-check every 5 min;
+  // daily recap at 20:40 UTC (04:40 Taipei), clear of the heavy refresh.
+  "triggers": { "crons": ["0 0,6,12,18 * * *", "*/5 * * * *", "40 20 * * *"] }
 }

@@ -70,6 +70,16 @@ export async function acquireTwitchLease(db: D1Database, key: string, now: strin
   return result.meta.changes ? owner : null;
 }
 
+/**
+ * Extends the lease `owner` holds to `seconds` from `now`, even one that has run out, as long as nobody has taken
+ * it since. False when `owner` no longer holds it: another holder took it, and perhaps released it.
+ */
+export async function renewTwitchLease(db: D1Database, key: string, owner: string, now: string, seconds: number): Promise<boolean> {
+  const expires = new Date(Date.parse(now) + seconds * 1000).toISOString();
+  const result = await db.prepare("UPDATE twitch_state SET expires_at=?3 WHERE key=?1 AND value=?2").bind(key, owner, expires).run();
+  return result.meta.changes > 0;
+}
+
 export async function releaseTwitchLease(db: D1Database, key: string, owner: string): Promise<void> {
   await db.prepare("DELETE FROM twitch_state WHERE key=?1 AND value=?2").bind(key, owner).run();
 }
@@ -189,6 +199,13 @@ export async function setTwitchHistoryPermission(db: D1Database, userId: string,
       db.prepare("DELETE FROM twitch_streams WHERE user_id=?1").bind(userId),
       db.prepare("DELETE FROM twitch_inbox WHERE user_id=?1").bind(userId),
       db.prepare("INSERT OR REPLACE INTO twitch_state(key,value,expires_at) VALUES('archive-rewrite',?1,'9999-12-31T00:00:00.000Z')").bind(now),
+      // The daily recap job never recomputes a frozen period, so mark the channel for the recap drain
+      // (recap/job.ts). A new marker on every withdrawal keeps a drain that is already running from
+      // clearing a withdrawal it has not seen.
+      db.prepare(`INSERT INTO recap_dirty(channel_id, marker, marked_at)
+        SELECT channel_id, ?2, ?3 FROM twitch_accounts WHERE user_id = ?1
+        ON CONFLICT(channel_id) DO UPDATE SET marker = excluded.marker, marked_at = excluded.marked_at`)
+        .bind(userId, crypto.randomUUID(), now),
     );
   }
   const results = await db.batch(statements);

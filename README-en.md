@@ -112,6 +112,32 @@ Canonical channel IDs and filters remain unchanged. Twitch IDs are namespaced as
 
 Preview without credentials using fictional data: run `NEXT_PUBLIC_SNAPSHOT_URL=/twitch-sample/snapshot.json npm run dev` from `web/`.
 
+### Stream recaps
+
+The Worker builds each VTuber's monthly and yearly stream recaps and publishes them to R2.
+
+1. Apply all D1 migrations, including `0005_recap.sql` (`npm run db:migrate:remote`), **before** `npm run deploy`. Deploying does not apply migrations, and without the `recap_dirty` table every Twitch consent withdrawal fails.
+2. The daily recap cron runs at 04:40 Taipei (`40 20 * * *` UTC). 72 hours after a period ends, it rechecks the period's videos with YouTube, then freezes the period. After that, the cron recomputes it only for a channel whose Twitch consent is withdrawn.
+3. Months 2026-10 to 2026-12, and every year, are published by hand. Months from 2027-01 publish automatically when they freeze. A failed automatic publish is logged with the period and its remedy; the month stays frozen and unpublished until `POST /recap/publish?period=…`.
+
+Operator endpoints take `X-Trigger-Token`; `period` is `YYYY` or `YYYY-MM`:
+
+```text
+POST /recap/run                              run the daily job now
+POST /recap/recompute?period=…[&recheck=1]   recompute one period; recheck=1 rechecks YouTube first and answers 202 until done (send it again to go on)
+POST /recap/publish?period=…                 publish a frozen period
+POST /recap/unpublish?period=…               take a period off R2
+GET  /recap/result?period=…[&channel=…]      stored results with hidden cards removed, published or not
+POST /recap/prefs                            a channel's hold, opt-out and hidden cards
+```
+
+`POST /recap/prefs` takes `{ "channelId": "UC…", "hold": true, "optOut": false, "hiddenCards": ["calendar"] }`. Give at least one of the three settings; omitted ones keep their stored values, and `hiddenCards: []` shows every card again.
+
+- Removals, holds, opt-outs and hidden cards take up to 5 minutes to leave CDN/browser caches.
+- Opting back in does not restore frozen periods: recompute each with `POST /recap/recompute?period=…`.
+- Recomputing a published period republishes it, including channels onboarded since it froze.
+- A change to [`worker/seed/recap-overrides.json`](worker/seed/recap-overrides.json) needs a deploy, then a recompute of the affected periods.
+
 ### Frontend (`web/`)
 
 ```bash
@@ -174,6 +200,8 @@ Current state uses a lightweight snapshot (see the `Snapshot` type in [`worker/s
 The `SnapshotStream` time fields (`actualStart` / `scheduledStart` / `actualEnd` / `concurrentViewers`) are optional and omitted when null.
 
 Permanent history is indexed by `streams/v1/archive/index.json`. An index marked with `facets: "channel"` also provides per-channel stream and milestone totals in each month's `by_channel`, keeping type, year, and month counts consistent after filtering. Each `streams/v1/archive/YYYY-MM.json` contains that month's `channels`, completed `streams`, and `milestones`; the browser fetches month files only when a historical filter is active.
+
+Stream recaps are indexed by `streams/v1/recap/index.json`, which lists the published periods and each period's public channels. Each channel's recap is `streams/v1/recap/<period>/channels/<channelId>.json`, where `<period>` is `YYYY` or `YYYY-MM`. See `RecapIndex` and `RecapDocument` in [`worker/src/recap/types.ts`](worker/src/recap/types.ts).
 
 ## Project structure
 
