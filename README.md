@@ -186,6 +186,8 @@ npm test
 
 固定別名與預覽資料存放在 [`web/data/channel-aliases.json`](web/data/channel-aliases.json)，格式為 `channelId → { slug, aliases, name, avatar }`。初始資料取自 2026-09-19 公開名冊；`name`／`avatar` 用於靜態分享預覽，頁面內容仍讀取最新快照。Slug 區分大小寫，初始 slug 採小寫；中文 alias 由 URL 編碼處理。
 
+新頻道的主要 slug 用小寫的 YouTube handle（去掉 @；handle 開頭是中文的，只取後面的英數字，完整的 handle 另外當別名）；快照裡沒有 handle 時用 prism 的 slug。已經發布的主要 slug 不改。每個頻道的別名都包含 YouTube channel ID、小寫的 handle 和 prism 的 slug，和主要 slug 相同的不重複列。
+
 - 新增別名：加入該頻道的資料並重新 build／部署；完成前可使用 `?channel=...`。
 - 更改主要 slug：把原本的 slug 留在 `aliases`，維持舊網址；別名不可重複使用於另一個頻道。
 - 更新預覽：修改 `name`／`avatar` 後重新部署；社群平台可能繼續使用自己的預覽快取。

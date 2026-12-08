@@ -171,6 +171,8 @@ In All, `month` scopes history only; live streams, upcoming streams, and future 
 
 [`web/data/channel-aliases.json`](web/data/channel-aliases.json) stores `channelId → { slug, aliases, name, avatar }`. The initial profiles use the public roster from 2026-09-19. Slugs are case-sensitive, initially lowercase; Unicode aliases are URL-encoded. `name` and `avatar` supply build-time previews while the UI fetches current data.
 
+A new channel's main slug is its lowercased YouTube handle without the @. When the handle starts with CJK characters, the main slug keeps only the Latin part and the full handle becomes an alias. When the snapshot has no handle for the channel, the main slug is its prism slug. Published main slugs do not change. Every channel's aliases include its YouTube channel ID, its lowercased handle and its prism slug, leaving out any that equal the main slug.
+
 - Add a profile and rebuild/deploy to publish a new alias. ID links work before the alias is deployed.
 - When changing the main slug, keep the old value in `aliases`. Never assign a published alias to another channel; duplicate aliases fail validation.
 - Update profile names/avatars and redeploy to refresh metadata. Social platforms may retain their own preview caches.
