@@ -3,6 +3,7 @@ import type { CoverView } from "@/lib/recap/views/basics";
 import { NoBreakUnits } from "../NoBreakUnits";
 import { RingedAvatar } from "../RingedAvatar";
 import type { CardMode } from "./CardBody";
+import { PANEL_PILL } from "./panel";
 
 /**
  * The size of the VTuber's name: 16 px. The page sets it in the browser's own text size, like the rest of its type; a share image is a
@@ -20,8 +21,6 @@ const TITLE_SIZE: Record<CardMode, string> = {
   story: "text-[36px]",
   post: "text-[26px] whitespace-nowrap",
 };
-
-const PANEL_PILL = "rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[rgba(255,255,255,0.08)]";
 
 /**
  * The cover (UI §6.1): the avatar, the VTuber's name and group, the title of the recap, what the numbers cover and what they

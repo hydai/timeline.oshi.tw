@@ -1,6 +1,7 @@
 import type { TotalsView } from "@/lib/recap/views/basics";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
+import { PANEL } from "./panel";
 
 interface Sizes {
   /** The space between the parts of the card. */
@@ -37,7 +38,6 @@ const SIZES: Record<CardMode, Sizes> = {
   },
 };
 
-const PANEL = "border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)]";
 const FILLED = "bg-[#F472B6]";
 const EMPTY = "bg-[rgba(255,255,255,0.10)]";
 

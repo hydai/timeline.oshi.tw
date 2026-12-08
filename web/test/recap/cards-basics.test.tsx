@@ -12,6 +12,7 @@ import { bookendsView, coverView, totalsView } from "@/lib/recap/views/basics";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
+import { byWholeText, textsOf } from "./text-queries";
 
 // The cover, total hours, first and last streams and summary cards (UI §6.1, §6.2, §6.6, §6.14), each in the three modes
 // of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
@@ -32,22 +33,6 @@ afterEach(() => {
   // No React warning from any of these renders: a missing key, an unknown prop, a state update outside act().
   expect(errors).toEqual([]);
 });
-
-/** The innermost element whose whole text is `text`: for a string that NoBreakUnits has cut into spans, which getByText cannot find whole. */
-function byWholeText(text: string): HTMLElement {
-  return screen.getByText((_, element) => element?.textContent === text && ![...element.children].some((child) => child.textContent === text));
-}
-
-/** Every piece of text a render shows, one per text node. */
-function textsOf(container: HTMLElement): string[] {
-  const texts: string[] = [];
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.textContent?.trim();
-    if (text) texts.push(text);
-  }
-  return texts;
-}
 
 /** The index of the fixture with no month of 汐月ミナ's published: only her year. */
 function yearOnlyIndex() {
