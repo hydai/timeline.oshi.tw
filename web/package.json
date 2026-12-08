@@ -11,6 +11,7 @@
     "dev": "next dev",
     "build": "node scripts/recap-build-data.mjs && next build && node scripts/verify-static-aliases.mjs",
     "start": "next start",
+    "recap:preview": "node scripts/recap-preview.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
