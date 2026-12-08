@@ -1,9 +1,11 @@
 // Fictional recap data for the tests: 汐月ミナ, who does not exist. The values follow the UI spec's own
 // examples, so a test reads like the spec. No real channel's numbers belong in this repo (data §6.10).
 // Every factory builds its value from scratch, so a test may change what it gets.
+import { findPeriod } from "@/lib/recap/data";
 import type {
   Badge, RecapDocument, RecapIndex, RecapPeriod, RecapRulesSnapshot, StreamRef,
 } from "@/lib/recap/types";
+import type { RecapContext } from "@/lib/recap/views/context";
 
 export const MINA_ID = "UCminaFictional000000000";
 export const MINA_SLUG = "mina";
@@ -207,4 +209,9 @@ export function recapIndex(): RecapIndex {
       period("2026-10", "month", "2026-10-01", "2026-10-31"),
     ],
   };
+}
+
+/** What a view is built from: a document, its period as the index lists it, the index, and the slug 「mina」 the page was reached by. */
+export function recapContext(doc: RecapDocument = yearDocument(), index: RecapIndex = recapIndex()): RecapContext {
+  return { doc, period: findPeriod(index, doc.period.id)!, index, slug: MINA_SLUG };
 }
