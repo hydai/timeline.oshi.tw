@@ -44,3 +44,9 @@ export function recapHashtag(year: number): string {
 export const SITE_COVERAGE: Partial<Record<number, string>> = {
   2026: "YouTube 全年 · Twitch 10/1 起",
 };
+
+/**
+ * What a month's recap covers, as the coverage pill on the hub says it (UI §9.3, §10: 「全年」 becomes 「全月」). The monthly recaps
+ * begin with 2026-10, which is Twitch's first month, so both platforms cover the whole of every month that has one.
+ */
+export const SITE_MONTH_COVERAGE = "YouTube 和 Twitch 全月";

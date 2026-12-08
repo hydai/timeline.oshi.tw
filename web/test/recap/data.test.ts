@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpStatusError } from "@/lib/data-cache";
 import {
-  BOTH_SEGMENT_MIN_SHARE, RECAP_FIRST_YEAR, SHARE_SIZES, SITE_COVERAGE, STREAK_HEADLINE_MIN_DAYS, TYPICAL_START_MIN_SHARE,
-  recapHashtag,
+  BOTH_SEGMENT_MIN_SHARE, RECAP_FIRST_YEAR, SHARE_SIZES, SITE_COVERAGE, SITE_MONTH_COVERAGE, STREAK_HEADLINE_MIN_DAYS,
+  TYPICAL_START_MIN_SHARE, recapHashtag,
 } from "@/lib/recap/config";
 import {
   EMPTY_RECAP_INDEX, fetchRecapDocument, fetchRecapIndex, findPeriod, listsChannel, parseMonthParam,
   parseRecapDocument, parseRecapIndex, periodIdOf, recapBaseUrl, recapDocumentUrl, recapIndexUrl,
 } from "@/lib/recap/data";
+import { coverageText } from "@/lib/recap/format";
 import { MINA_ID, MINA_SLUG, RULES, monthDocument, recapIndex, yearDocument } from "../fixtures/recap";
 
 const MINUTE = 60_000;
@@ -83,6 +84,13 @@ describe("recap config", () => {
   it("words the site's coverage for 2026 only", () => {
     expect(SITE_COVERAGE[2026]).toBe("YouTube 全年 · Twitch 10/1 起");
     expect(SITE_COVERAGE[2027]).toBeUndefined();
+  });
+
+  it("words the coverage of any month as whole on both platforms, as the pill of a cover does", () => {
+    const november = { id: "2026-11", kind: "month", from: "2026-11-01", to: "2026-11-30" } as const;
+    const bothFromTheFirst = { youtube: { from: november.from }, twitch: { from: november.from }, twitchAccountNotCovered: false };
+    expect(SITE_MONTH_COVERAGE).toBe("YouTube 和 Twitch 全月");
+    expect(SITE_MONTH_COVERAGE).toBe(coverageText(bothFromTheFirst, november));
   });
 });
 
