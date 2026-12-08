@@ -1,10 +1,7 @@
-// Turns a share frame into a PNG in the browser (UI §7.5). Client only: both engines read
-// the live DOM, and the subset fonts are installed into the page's own document.
-import { domToBlob } from "modern-screenshot";
+// Turns a share frame into a PNG in the browser (UI §7.5). Client only: the engine reads the
+// live DOM, and the subset fonts are installed into the page's own document.
 import { snapdom } from "@zumer/snapdom";
 
-/** The two DOM→PNG libraries under trial. Task 15 keeps the winner and deletes this type. */
-export type ShareEngine = "modern-screenshot" | "snapdom";
 export interface PixelSize { width: number; height: number }
 
 /** A frame is laid out at a third of its image size and exported at 3x, so a 360 px frame gives 1080 px. */
@@ -16,25 +13,118 @@ export const SHARE_FONT_STACK =
   'var(--font-dm-sans), "DM Sans", "Recap Noto Sans TC", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 
 /**
+ * How long a draw waits for the page's fonts to settle. `loadShareFonts` has had its eight seconds by then (Ruling R6), and a font
+ * file that it let go of at its deadline is still being asked for, which keeps `document.fonts.ready` pending in Chromium for as long
+ * as the browser waits for that file. The draw would never start, and the button of the panel would stay disabled. snapdom itself
+ * does not wait for that file in Chromium (it came back in 30 ms with one stalled); in WebKit it waits for a face that is still
+ * loading, and `loadShareFonts` leaves none in the page at its deadline (the review of Task 15).
+ */
+const FONTS_READY_TIMEOUT_MS = 1500;
+
+/** Resolves when the page's fonts have settled, or after `FONTS_READY_TIMEOUT_MS`, whichever comes first. */
+async function fontsSettled(): Promise<void> {
+  const ready = document.fonts?.ready;
+  if (!ready) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, FONTS_READY_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([ready, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The longest that a draw waits for an image of the picture to decode (`decodePicture`). */
+const PICTURE_DECODE_TIMEOUT_MS = 1000;
+
+/**
+ * Decodes an image of the picture that a capture draws, which gives the fonts of that picture their turns of the main thread before
+ * anything is drawn: decoding is waiting, and drawing is work that crowds those turns out. WebKit keeps the picture of a data URL
+ * once, whoever asks for it, so the drawings that follow find the fonts of this one in place. It answers with the image, which the
+ * draw holds on to until it is done, and with nothing when there is nothing to decode. It never rejects, and waits no longer than
+ * `PICTURE_DECODE_TIMEOUT_MS`.
+ */
+async function decodePicture(url: unknown): Promise<HTMLImageElement | undefined> {
+  if (typeof url !== "string" || url === "") return undefined;
+  const image = new Image();
+  if (typeof image.decode !== "function") return undefined;
+  image.src = url;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PICTURE_DECODE_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([image.decode().catch(() => undefined), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return image;
+}
+
+/**
+ * How many times a capture is drawn at most while two drawings of it are looked for that agree: the one that a late font may have
+ * spoiled, the one that is right, the one that shows that it is, and one more in case the font was later still.
+ */
+const MAX_DRAWINGS = 4;
+
+/** Whether two PNGs are the same bytes. */
+async function sameBytes(a: Blob, b: Blob): Promise<boolean> {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  const first = new Uint8Array(await a.arrayBuffer());
+  const second = new Uint8Array(await b.arrayBuffer());
+  for (let index = 0; index < first.length; index += 1) if (first[index] !== second[index]) return false;
+  return true;
+}
+
+/**
+ * Draws until two drawings in a row are the same PNG, and answers with the second of them; after `MAX_DRAWINGS` drawings that never
+ * agree, with the last. A drawing that fails fails the image.
+ *
+ * On WebKit snapdom draws the frame as an SVG picture, which is a document of its own with its own copy of the fonts (snapdom inlines
+ * them), and that copy loads in turns of the main thread that snapdom's own drawing crowds out. The face of a card's CJK subset
+ * can come some 100 ms after a drawing that was made without it, and until it does every glyph set in it is invisible: WebKit shows
+ * nothing for a face that is still loading. snapdom cannot tell. It answers once its picture has ink and holds still, and the panels
+ * and the Latin digits are ink (the race that the final review found, R1). The face is there for the drawing that follows, so a
+ * second drawing that differs from the first says that a third is worth making, and two that agree say that nothing arrived between
+ * them.
+ */
+async function drawUntilTwoAgree(draw: () => Promise<Blob>): Promise<Blob> {
+  let latest = await draw();
+  for (let drawings = 1; drawings < MAX_DRAWINGS; drawings += 1) {
+    const next = await draw();
+    if (await sameBytes(latest, next)) return next;
+    latest = next;
+  }
+  return latest;
+}
+
+/**
  * Renders `node`, laid out at size/3 CSS px, to a PNG of exactly `size`.
  *
- * Both engines inline the page's web fonts and images themselves, so every image the node
- * shows must be readable cross-origin (it has to come with an Access-Control-Allow-Origin
- * header); one that is not comes out blank.
+ * snapdom inlines the page's web fonts and images itself, so every image the node shows must
+ * be readable cross-origin (it has to come with an Access-Control-Allow-Origin header); one
+ * that is not comes out blank. On WebKit the fonts of snapdom's own picture may come after a drawing that was made too soon, so an image
+ * of the picture is decoded first (`decodePicture`), and the capture is drawn until two drawings agree (`drawUntilTwoAgree`).
  */
-export async function renderToPng(node: HTMLElement, size: PixelSize, engine: ShareEngine = "modern-screenshot"): Promise<Blob> {
+export async function renderToPng(node: HTMLElement, size: PixelSize): Promise<Blob> {
   // A face that is still loading would be measured and embedded as its fallback.
-  await document.fonts?.ready;
-  if (engine === "snapdom") {
-    // snapdom multiplies the CSS size by `scale` and then by `dpr`, which defaults to the
-    // screen's, so a 3x phone would come out at 9x. Its toBlob() answers with an SVG unless
-    // asked for a PNG, and `invalidate` stops a repeat capture being served from its memo.
-    const capture = await snapdom(node, { scale: SCALE, dpr: 1, invalidate: true });
-    return capture.toBlob({ format: "png" });
+  await fontsSettled();
+  // The frame is laid out at a third of its image, so this is 3 for every size. It is worked out from the width the browser gave
+  // the frame, so that the image is `size` wide whatever that came to; a node with no layout is the frame it should have been.
+  const scale = node.offsetWidth > 0 ? size.width / node.offsetWidth : SCALE;
+  // snapdom multiplies the CSS size by `scale` and then by `dpr`, which defaults to the
+  // screen's, so a 3x phone would come out at 9x. Its toBlob() answers with an SVG unless
+  // asked for a PNG, and `invalidate` stops a repeat capture being served from its memo.
+  const capture = await snapdom(node, { scale, dpr: 1, invalidate: true });
+  const picture = await decodePicture(capture.url);
+  try {
+    return await drawUntilTwoAgree(() => capture.toBlob({ format: "png" }));
+  } finally {
+    picture?.removeAttribute("src");
   }
-  // The width and height are applied to the node before it is drawn, so the output does not
-  // depend on how the browser rounded the node's own box.
-  return domToBlob(node, { scale: SCALE, width: size.width / SCALE, height: size.height / SCALE, type: "image/png" });
 }
 
 /** The Google Fonts CSS for Noto Sans TC 400/700/900, cut down to the distinct characters of `text`. */
