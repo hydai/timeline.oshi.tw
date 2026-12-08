@@ -150,6 +150,10 @@ npm test
 
 Deploy to **Cloudflare Pages**: build command `npm run build`, output directory `out/`. Point the data source with `NEXT_PUBLIC_SNAPSHOT_URL`, or leave it unset to fall back to `https://data.oshi.tw/streams/v1/snapshot.json` (see [`web/.env.example`](web/.env.example)). Whatever host serves the snapshot must send `Access-Control-Allow-Origin`, since the browser fetches it cross-origin.
 
+`npm run build` first downloads the published stream recaps: `index.json` in the `recap/` directory next to the snapshot URL, and the channel documents of every year the index lists. They feed the recap pages' titles, link-preview images and the home page banner. A 404 for the index means nothing is published yet: the build uses the generic preview images and finishes as usual. Any other failure of the index (unreachable, a non-404 error, an unexpected format) stops the build, so a network problem never quietly ships a set of generic previews. A document that does not answer OK (a channel that was withdrawn after the index was written, say) is logged and skipped, and its page gets the generic preview. A request that gets no answer at all, for the index or for a document, stops the build.
+
+That download step ([`web/scripts/recap-build-data.mjs`](web/scripts/recap-build-data.mjs)) reads the environment of the process that runs `npm run build`, **not `.env.local`**, and only one variable: `NEXT_PUBLIC_SNAPSHOT_URL`. Unset, it uses the default URL above; a relative path (such as `/streams-sample.json` in `.env.example`) gives it nowhere to download from, and the build writes an empty index. To build with recaps locally, put the variable in front of the command: `NEXT_PUBLIC_SNAPSHOT_URL=https://… npm run build`. `next build` itself does read `.env.local`; when the two differ, the snapshot the browser fetches and the recaps the build downloaded come from different places.
+
 ## Shareable filters and channel aliases
 
 Filters are stored in the URL and restored on reload and browser back/forward navigation:

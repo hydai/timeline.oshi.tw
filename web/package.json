@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/verify-static-aliases.mjs",
+    "build": "node scripts/recap-build-data.mjs && next build && node scripts/verify-static-aliases.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
