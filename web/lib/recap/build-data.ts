@@ -1,0 +1,77 @@
+// What the build knows of the published recaps: the snapshot scripts/recap-build-data.mjs downloaded into
+// .recap-data/ before `next build` (data §6.9). Pages read it for their titles, the home banner and the
+// link-preview images. Server only: it uses node:fs, so only code that runs at build time may import it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { channelProfiles } from "../channel-aliases";
+import { taipeiDayKey } from "../time";
+import { RECAP_FIRST_YEAR } from "./config";
+import { EMPTY_RECAP_INDEX, parseRecapDocument, parseRecapIndex } from "./data";
+import type { RecapDocument, RecapIndex } from "./types";
+
+export interface RecapBuildData {
+  index: RecapIndex;
+  /** One channel's document in a period, or null when none was downloaded or what was is not a recap document: its page gets the generic preview. */
+  document(periodId: string, channelId: string): RecapDocument | null;
+}
+
+/** The text of a file, or null when there is no such file. Any other failure rises. */
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * Reads the snapshot in `dir`. With no snapshot, or no index in it, nothing is published as far as the build
+ * knows, which is the state when the snapshot was never taken (`next dev`, say). An index that is there but is
+ * not a recap index throws: it is not something a later step may guess at.
+ */
+export function readRecapBuildData(dir: string = join(process.cwd(), ".recap-data")): RecapBuildData {
+  const indexFile = join(dir, "index.json");
+  const indexText = readText(indexFile);
+  let index = EMPTY_RECAP_INDEX;
+  if (indexText !== null) {
+    try {
+      index = parseRecapIndex(JSON.parse(indexText));
+    } catch (cause) {
+      throw new Error(`recap build data: ${indexFile} is not a recap index`, { cause });
+    }
+  }
+  return {
+    index,
+    document(periodId, channelId) {
+      // The script names the file the same way, so that an id cannot leave `dir`.
+      const text = readText(join(dir, encodeURIComponent(periodId), "channels", `${encodeURIComponent(channelId)}.json`));
+      if (text === null) return null;
+      try {
+        return parseRecapDocument(JSON.parse(text));
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+/** The calendar year in Taipei at `nowMs`: at 1/1 00:00 there it is already the new year, though in UTC it is still 12/31 16:00. */
+export function taipeiYear(nowMs: number): number {
+  return Number(taipeiDayKey(new Date(nowMs).toISOString()).slice(0, 4));
+}
+
+/** The years that get recap pages (plan decision 5): every one from the first year with a recap to the year of the build. */
+export function buildYears(nowMs: number): number[] {
+  const last = taipeiYear(nowMs);
+  return Array.from({ length: Math.max(0, last - RECAP_FIRST_YEAR + 1) }, (_, offset) => RECAP_FIRST_YEAR + offset);
+}
+
+/** The name a page gives a channel: the display name in the latest recap that lists it, else the name in the channel registry. */
+export function recapName(data: RecapBuildData, channelId: string): string {
+  for (const period of data.index.periods) {
+    const listed = period.channels.find((channel) => channel.id === channelId);
+    if (listed?.displayName) return listed.displayName;
+  }
+  return channelProfiles[channelId]?.name ?? channelId;
+}
