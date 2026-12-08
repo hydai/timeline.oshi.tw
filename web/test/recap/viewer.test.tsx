@@ -488,7 +488,8 @@ describe("a recap that was withdrawn after it was cached", () => {
     stubFetch(published({ [documentUrl("2026")]: json(renamed) }));
     renderViewer();
     await screen.findByRole("region", { name: "封面" });
-    expect(screen.getByText("汐月ミナ（改名）")).toBeInTheDocument();
+    // The top bar and the cover both carry the name, so it is read where the bar holds it.
+    expect(within(screen.getByRole("button", { name: "關閉回顧" }).parentElement!).getByText("汐月ミナ（改名）")).toBeInTheDocument();
   });
 });
 

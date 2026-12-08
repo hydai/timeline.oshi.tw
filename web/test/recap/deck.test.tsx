@@ -139,13 +139,16 @@ describe("the deck's bars", () => {
     expect(counter).toHaveTextContent("3 / 12");
   });
 
+  // The cover names the VTuber too, so the bar is asked for what it holds.
+  const topBar = () => within(screen.getByRole("button", { name: "關閉回顧" }).parentElement!);
+
   it("names the VTuber and the period in the top bar", () => {
     renderDeck();
-    expect(screen.getByText("汐月ミナ")).toBeInTheDocument();
-    expect(screen.getByText("· 2026 回顧")).toBeInTheDocument();
+    expect(topBar().getByText("汐月ミナ")).toBeInTheDocument();
+    expect(topBar().getByText("· 2026 回顧")).toBeInTheDocument();
     cleanup();
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(screen.getByText("· 2026 年 11 月")).toBeInTheDocument();
+    expect(topBar().getByText("· 2026 年 11 月")).toBeInTheDocument();
   });
 
   // Review Focus 1: a 22-character display name must not push the counter and the close button off the bar.
@@ -153,11 +156,11 @@ describe("the deck's bars", () => {
     const doc = yearDocument();
     doc.channel.displayName = NAME_22;
     renderDeck({ ctx: recapContext(doc) });
-    const name = screen.getByText(NAME_22);
+    const name = topBar().getByText(NAME_22);
     expect(name).toHaveClass("truncate");
     expect(name).toHaveAttribute("title", NAME_22);
     // The period stays whole beside it, and so do the counter and the close button.
-    expect(screen.getByText("· 2026 回顧")).not.toHaveClass("truncate");
+    expect(topBar().getByText("· 2026 回顧")).not.toHaveClass("truncate");
     expect(screen.getByText("1 / 12")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "關閉回顧" })).toBeInTheDocument();
   });

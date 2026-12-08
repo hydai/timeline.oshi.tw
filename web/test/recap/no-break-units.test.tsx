@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { NoBreakUnits } from "@/app/components/recap/NoBreakUnits";
+
+// A number stays with its unit (hydai, 2026-12-09: 「9 點」 must never be left as 「9」 / 「點」). jsdom lays nothing out, so
+// these tests pin what the component writes into the DOM; the real browser proves the wrapping, in the task's screenshots.
+
+/** The parts of the text that the component glued together, in order. */
+const gluedParts = (container: HTMLElement) => [...container.querySelectorAll("span")].map((span) => span.textContent);
+
+describe("NoBreakUnits", () => {
+  it("wraps a digit run, the space after it and the next character in one nowrap span, and leaves the rest as text", () => {
+    const { container } = render(<p><NoBreakUnits text="最常在晚上 9 點開台" /></p>);
+    const paragraph = container.firstElementChild!;
+    expect([...paragraph.childNodes].map((node) => node.textContent)).toEqual(["最常在晚上 ", "9 點", "開台"]);
+    expect(paragraph.querySelector("span")).toHaveClass("whitespace-nowrap");
+  });
+
+  it("keeps the plain space of the view string, so the text reads the same", () => {
+    const { container } = render(<p><NoBreakUnits text="最常在晚上 9 點開台" /></p>);
+    expect(container).toHaveTextContent("最常在晚上 9 點開台");
+    expect(container.textContent).toBe("最常在晚上 9 點開台");
+    expect(container.textContent).not.toContain(" ");
+  });
+
+  it("glues every pair of a string", () => {
+    const { container } = render(<p><NoBreakUnits text="等於不吃不睡，連續播了 21 天又 8 小時" /></p>);
+    expect(gluedParts(container)).toEqual(["21 天", "8 小時"]);
+    expect(container.textContent).toBe("等於不吃不睡，連續播了 21 天又 8 小時");
+  });
+
+  it("glues the year of a title to the character after it, and a month to its word", () => {
+    const year = render(<p><NoBreakUnits text="2026 直播回顧" /></p>);
+    expect(gluedParts(year.container)).toEqual(["2026 直"]);
+    year.unmount();
+    const month = render(<p><NoBreakUnits text="2026 年 11 月直播回顧" /></p>);
+    expect(gluedParts(month.container)).toEqual(["2026 年", "11 月"]);
+  });
+
+  it("glues the counts the boxes and badges carry", () => {
+    const { container } = render(<p><NoBreakUnits text="182 場直播" /><NoBreakUnits text="開台 150 天" /></p>);
+    expect(gluedParts(container)).toEqual(["182 場", "150 天"]);
+  });
+
+  it("takes the last digit run of a date, a decimal or a thousands separator, whose characters the browser already keeps together", () => {
+    const date = render(<p><NoBreakUnits text="YouTube 全年 · Twitch 10/1 起" /></p>);
+    expect(gluedParts(date.container)).toEqual(["1 起"]);
+    expect(date.container.textContent).toBe("YouTube 全年 · Twitch 10/1 起");
+    date.unmount();
+    const decimal = render(<p><NoBreakUnits text="最長的一場 11.6 小時" /></p>);
+    expect(gluedParts(decimal.container)).toEqual(["6 小時"]);
+    decimal.unmount();
+    const thousands = render(<p><NoBreakUnits text="這一年一共播了 1,620 小時" /></p>);
+    expect(gluedParts(thousands.container)).toEqual(["620 小時"]);
+  });
+
+  // The unit of an hour has two characters, and a line that broke between them left a lone 「時」 (the review of Task 12, R28).
+  it("glues the two characters of 「小時」 whole, so that a line cannot break between them", () => {
+    const { container } = render(<p><NoBreakUnits text="連續播了 21 天又 8 小時，一共 512 小時" /></p>);
+    expect(gluedParts(container)).toEqual(["21 天", "8 小時", "512 小時"]);
+    expect(container.textContent).toBe("連續播了 21 天又 8 小時，一共 512 小時");
+    expect(container.querySelectorAll("span.whitespace-nowrap")).toHaveLength(3);
+  });
+
+  it("holds only the first character of another word that begins with 「小」", () => {
+    const { container } = render(<p><NoBreakUnits text="來了 2 小朋友和 3 小時" /></p>);
+    expect(gluedParts(container)).toEqual(["2 小", "3 小時"]);
+  });
+
+  // The anniversary of a month's highlight ends in a unit of two characters as well, 「出道 3 週年」 (labels.ts), and a line that
+  // broke between them left a lone 「年」 (the review of Task 12, R28 as amended).
+  it("glues the two characters of 「週年」 whole, so that a line cannot break between them", () => {
+    const { container } = render(<p><NoBreakUnits text="出道 3 週年" /></p>);
+    expect(gluedParts(container)).toEqual(["3 週年"]);
+    expect(container.textContent).toBe("出道 3 週年");
+    expect(container.querySelector("span")).toHaveClass("whitespace-nowrap");
+  });
+
+  it("glues 「小時」 and 「週年」 side by side in one string, each whole", () => {
+    const { container } = render(<p><NoBreakUnits text="出道 3 週年，那天播了 8 小時" /></p>);
+    expect(gluedParts(container)).toEqual(["3 週年", "8 小時"]);
+    expect(container.textContent).toBe("出道 3 週年，那天播了 8 小時");
+  });
+
+  it("holds only the first character of another word that begins with 「週」", () => {
+    const { container } = render(<p><NoBreakUnits text="過了 2 週末，才滿 3 週年" /></p>);
+    expect(gluedParts(container)).toEqual(["2 週", "3 週年"]);
+  });
+
+  it("glues a number to a kana unit as well", () => {
+    const { container } = render(<p><NoBreakUnits text="3 ヶ月" /></p>);
+    expect(gluedParts(container)).toEqual(["3 ヶ"]);
+  });
+
+  it("writes a string with no such pair as one piece of text, with no span", () => {
+    const { container } = render(<p><NoBreakUnits text="往上滑，一張一張看" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
+    expect(container.firstElementChild!.childNodes).toHaveLength(1);
+    expect(container.textContent).toBe("往上滑，一張一張看");
+  });
+
+  it("leaves digits that have no CJK character after their space alone", () => {
+    const { container } = render(<p><NoBreakUnits text="非官方統計 · 算到 2026/12/31 · 512 hours" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
+  });
+
+  it("writes nothing for an empty string", () => {
+    const { container } = render(<p><NoBreakUnits text="" /></p>);
+    expect(container.firstElementChild!.childNodes).toHaveLength(0);
+  });
+
+  it("keeps the name of a heading whole for a role query, though getByText now sees the pair as an element of its own", () => {
+    render(<h2><NoBreakUnits text="最常在晚上 9 點開台" /></h2>);
+    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
+    // getByText reads the text nodes of one element, and the pair has its own. A test of a split string asks for its whole text.
+    expect(screen.queryByText("最常在晚上 9 點開台")).toBeNull();
+    expect(screen.getByText("9 點")).toHaveClass("whitespace-nowrap");
+  });
+});
