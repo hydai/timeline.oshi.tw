@@ -2,7 +2,10 @@ import { memo } from "react";
 import type { RecapContext } from "@/lib/recap/views/context";
 import type { CardView } from "@/lib/recap/views/labels";
 import { BookendsCard } from "./BookendsCard";
+import { CalendarCard } from "./CalendarCard";
 import { CoverCard } from "./CoverCard";
+import { RecordsCard } from "./RecordsCard";
+import { RhythmCard } from "./RhythmCard";
 import { SummaryCard } from "./SummaryCard";
 import { TotalsCard } from "./TotalsCard";
 
@@ -15,12 +18,15 @@ export type CardMode = "page" | "story" | "post";
  *
  * It is memoized. The deck holds every card of a recap and draws itself again each time the card in view changes (its counter and
  * its dots are state). A body is a pure function of its view, which the viewer builds once, so a swipe draws none of the other
- * cards again.
+ * cards again, the calendar's 365 cells among them.
  */
 export const CardBody = memo(function CardBody({ view, mode }: { view: CardView; mode: CardMode; ctx: RecapContext }) {
   switch (view.id) {
     case "cover": return <CoverCard view={view} mode={mode} />;
     case "totals": return <TotalsCard view={view} mode={mode} />;
+    case "rhythm": return <RhythmCard view={view} mode={mode} />;
+    case "calendar": return <CalendarCard view={view} mode={mode} />;
+    case "records": return <RecordsCard view={view} mode={mode} />;
     case "bookends": return <BookendsCard view={view} mode={mode} />;
     case "summary": return <SummaryCard view={view} mode={mode} />;
     default:
