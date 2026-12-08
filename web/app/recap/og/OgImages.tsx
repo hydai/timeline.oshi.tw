@@ -9,6 +9,7 @@
 import type { ReactNode } from "react";
 import { STARS } from "@/app/components/recap/NightBackground";
 import { displayUrl } from "@/lib/recap/format";
+import { landscapeHeadlineSize } from "@/lib/recap/landscape";
 import { GENERIC_PREVIEW_LINE } from "@/lib/recap/og";
 import { landscapePills } from "@/lib/recap/share";
 import type { SummaryView } from "@/lib/recap/views/labels";
@@ -16,12 +17,9 @@ import type { SummaryView } from "@/lib/recap/views/labels";
 /** The frame's CSS pixels to the image's. */
 const u = (frameLength: number): number => frameLength * 3;
 
-const FRAME_WIDTH = 400;
 const PADDING = 14;
 const AVATAR = 112;
 const AVATAR_GAP = 16;
-/** What the column of text on the right has of the image's width. */
-const TEXT_WIDTH = u(FRAME_WIDTH - 2 * PADDING - AVATAR - AVATAR_GAP);
 
 const NIGHT = "radial-gradient(circle at 85% 0%, rgba(236,72,153,0.30), transparent 50%), "
   + "radial-gradient(circle at 0% 100%, rgba(59,130,246,0.32), transparent 55%), "
@@ -87,33 +85,10 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
 }
 
 /**
- * What a text takes of a line, in ems of its font: Chinese and Japanese characters are square, DM Sans's letters and digits are about
- * 0.6 of that, and a space is about a third. A little more than the text really takes, so that a guess that it fits is right.
- */
-function emWidth(text: string): number {
-  let width = 0;
-  for (const char of text) width += char === " " ? 0.3 : char.codePointAt(0)! > 0x2e7f ? 1 : 0.6;
-  return width;
-}
-
-/** Two lines hold a little less than twice a line, since a word that does not fit moves down whole. */
-const TWO_LINES = 1.8;
-
-/**
- * The size, in the frame's pixels, a headline is set in (UI §12: a name wraps to two lines at most): 22 while it goes on one line, 18 when
- * it takes two, and 14 for the longest names, which do not go in two at 18. Two lines of any of them leave room for all that is under them.
- */
-function headlineSize(headline: string): number {
-  const ems = emWidth(headline);
-  if (ems * u(22) <= TEXT_WIDTH) return 22;
-  return ems * u(18) <= TWO_LINES * TEXT_WIDTH ? 18 : 14;
-}
-
-/**
  * A channel's year (UI §8): the avatar, who and which year, the coverage, the hours, the pills, the address and the footnote. Every
  * string is the summary view's. `avatar` is the picture as a data URL, or null for the initial. A headline that does not go on a line at
- * full size is set smaller and wraps, and one that is still too long is cut off after two lines, with an ellipsis, rather than let a
- * third push the rest off the image.
+ * full size is set smaller and wraps (`landscapeHeadlineSize`, which the share panel's landscape image takes its size from too), and
+ * one that is still too long is cut off after two lines, with an ellipsis, rather than let a third push the rest off the image.
  */
 export function OgSummary({ view, avatar }: { view: SummaryView; avatar: string | null }) {
   return (
@@ -122,7 +97,7 @@ export function OgSummary({ view, avatar }: { view: SummaryView; avatar: string 
         <Avatar src={avatar} name={view.name} size={u(AVATAR)} />
         <div style={{ display: "flex", flexDirection: "column", flex: 1, marginLeft: u(AVATAR_GAP) }}>
           {/* Satori clamps the lines of a block, and not of a flex box. */}
-          <div style={{ display: "block", fontSize: u(headlineSize(view.headline)), fontWeight: 900, lineHeight: 1.15, lineClamp: 2 }}>{view.headline}</div>
+          <div style={{ display: "block", fontSize: u(landscapeHeadlineSize(view.headline)), fontWeight: 900, lineHeight: 1.15, lineClamp: 2 }}>{view.headline}</div>
           <div style={{ display: "flex", marginTop: u(3), fontSize: u(11), color: "#CBD5E1" }}>{view.coverage}</div>
           <div style={{ display: "flex", alignItems: "baseline", marginTop: u(6) }}>
             <div
