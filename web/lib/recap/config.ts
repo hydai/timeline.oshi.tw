@@ -1,0 +1,46 @@
+// The recap page's own constants: the thresholds and sizes the UI spec leaves to the implementation.
+// The Worker's rules (what earns a badge, what counts as a series) are not here: they come in index.json.
+
+/** The first year there is a recap for. Pages are built for every year from here to the build year. */
+export const RECAP_FIRST_YEAR = 2026;
+
+/**
+ * The host the recap writes its addresses for: a share image shows it (`displayUrl`) and the address of a card starts with it. It is
+ * the site's (`SITE_URL` in site.ts), written here again because site.ts imports the channel registry, which every card and the share
+ * of every card would then carry into a page that has no use for it. A test holds the two together.
+ */
+export const SITE_HOST = "timeline.oshi.tw";
+
+/**
+ * The rhythm card (UI §6.3) names the typical start time only when it is the start of at least this
+ * share of the sessions. Below it the headline uses the busiest hour of `byHour` instead.
+ * On the 2026 data, 4 of 43 channels fall back.
+ */
+export const TYPICAL_START_MIN_SHARE = 0.2;
+
+/** The calendar card (UI §6.4) puts the streak in its headline from this many days on; a shorter one gives way to the busiest month. */
+export const STREAK_HEADLINE_MIN_DAYS = 3;
+
+/** The platform card (UI §6.9) adds a segment for time live on both platforms when it is at least this share of the minutes. */
+export const BOTH_SEGMENT_MIN_SHARE = 0.01;
+
+/** The share image sizes in pixels (UI §7.1): a story, a feed post, and the 1200×630 landscape that is also the link preview. */
+export const SHARE_SIZES = {
+  story: { width: 1080, height: 1920 },
+  post: { width: 1080, height: 1350 },
+  landscape: { width: 1200, height: 630 },
+} as const;
+export type ShareSize = keyof typeof SHARE_SIZES;
+
+/** The hashtag the share text ends with (UI §7.2), such as 「#2026直播回顧」. */
+export function recapHashtag(year: number): string {
+  return `#${year}直播回顧`;
+}
+
+/**
+ * What a year's recap covers, as the coverage pill on the hub (UI §9.3) says it. A year has an entry
+ * once its wording is decided; the hub shows no pill for one that has none.
+ */
+export const SITE_COVERAGE: Partial<Record<number, string>> = {
+  2026: "YouTube 全年 · Twitch 10/1 起",
+};

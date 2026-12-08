@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot,
+  archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot, SNAPSHOT_URL,
 } from "@/lib/snapshot";
 import { buildArchiveTimeline, buildTimeline, mergeTimelines } from "@/lib/timeline";
 import {
@@ -33,7 +33,6 @@ import { useTimelineUrl } from "./useTimelineUrl";
 import { channelProfiles } from "@/lib/channel-aliases";
 import { EMPTY_SELECTION, isArchiveMonth, timelineHref, type TimelineSelection } from "@/lib/timeline-url";
 
-const SNAPSHOT_URL = process.env.NEXT_PUBLIC_SNAPSHOT_URL ?? "https://data.oshi.tw/streams/v1/snapshot.json";
 const ARCHIVE_INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
 
 function isCurrentActivity(item: TimelineItem, today: string): boolean {

@@ -9,6 +9,17 @@ export interface CacheOptions<T> {
   force?: boolean;
 }
 
+/** The server answered with a status that is not ok. The message is the one the snapshot loader has always thrown. */
+export class HttpStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`snapshot fetch failed (${status})`);
+    this.name = "HttpStatusError";
+    this.status = status;
+  }
+}
+
 const PREFIX = "timeline:data:v1:";
 const MAX_ENTRIES = 8;
 const MAX_CHARACTERS = 2_000_000;
@@ -111,7 +122,7 @@ export async function fetchCachedJson<T>(
       // Unlike no-store, no-cache lets the browser store responses and revalidate
       // them with the origin's ETag. Application TTLs decide when to make this check.
       const response = await fetch(url, { cache: "no-cache" });
-      if (!response.ok) throw new Error(`snapshot fetch failed (${response.status})`);
+      if (!response.ok) throw new HttpStatusError(response.status);
       const data = decode(await response.json());
       writeCache(key, data, policy);
       return data;
