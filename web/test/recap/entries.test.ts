@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { channelProfiles } from "@/lib/channel-aliases";
 import {
-  defaultHubPeriod, entryWindowEnd, hubChannels, hubPeriods, matchesHubQuery, type HubChannel,
+  bannerDismissKey, channelRecapLink, defaultHubPeriod, entryWindowEnd, homeBanner, hubChannels, hubPeriods, matchesHubQuery,
+  withChannelOnly, withoutChannels, type HubChannel,
 } from "@/lib/recap/entries";
 import type { RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
@@ -255,5 +256,221 @@ describe("matchesHubQuery", () => {
   it("does not match what is nowhere in the VTuber", () => {
     expect(matchesHubQuery(hitomi, "sakuro")).toBe(false);
     expect(matchesHubQuery(hitomi, "靛堂")).toBe(false);
+  });
+});
+
+// The entry points on the timeline (UI §9.1, §9.2): the banner on the home page and the link on the page of a VTuber. Both lead with the
+// year's recap from its publication until the end of February after it, and then, for the link, with the newest month. Fictional 汐月ミナ
+// is the VTuber of the fixtures, and the registry's 実Hitomi is the one who is listed beside her where a test needs a second one.
+
+const jan = Date.UTC(2027, 0, 10);
+const mar = Date.UTC(2027, 2, 2);
+const NOBODY = "UCnobodyFictional000000000";
+
+/** The fixtures' index in which only these periods list 汐月ミナ; the others are published too, and list somebody else. */
+function listedOnlyIn(...periodIds: string[]): RecapIndex {
+  const index = recapIndex();
+  for (const period of index.periods) {
+    if (!periodIds.includes(period.id)) period.channels = [{ id: NOBODY, displayName: "別人" }];
+  }
+  return index;
+}
+
+/** The fixtures' index with the month 2027-02 in front of the rest, which lists 汐月ミナ. */
+function indexInFebruary(): RecapIndex {
+  const index = recapIndex();
+  index.periods.unshift({ ...index.periods[1]!, id: "2027-02", from: "2027-02-01", to: "2027-02-28" });
+  return index;
+}
+
+/** The fixtures' index in which every period lists 実Hitomi after 汐月ミナ. */
+function crowdedIndex(): RecapIndex {
+  const index = recapIndex();
+  for (const period of index.periods) period.channels.push({ id: HITOMI, displayName: "Hitomi" });
+  return index;
+}
+
+describe("homeBanner", () => {
+  it("is the year whose recap is out, from its publication until the end of February after it", () => {
+    expect(homeBanner(recapIndex(), jan)).toEqual({ year: 2026 });
+    expect(homeBanner(recapIndex(), taipei("2027-02-28T23:59:59"))).toEqual({ year: 2026 });
+  });
+
+  it("is gone from 3/1 on, Taipei time", () => {
+    expect(homeBanner(recapIndex(), mar)).toBeNull();
+    expect(homeBanner(recapIndex(), taipei("2027-03-01T00:00:00"))).toBeNull();
+  });
+
+  it("waits for the year's publication", () => {
+    expect(homeBanner(recapIndex(), Date.UTC(2027, 0, 5, 3, 59))).toBeNull();
+    expect(homeBanner(recapIndex(), Date.UTC(2027, 0, 5, 4, 0))).toEqual({ year: 2026 });
+  });
+
+  it("goes by the recap of the year, and months alone or no period at all have none", () => {
+    expect(homeBanner(indexOf("2026-12", "2026-11", "2026-10"), jan)).toBeNull();
+    expect(homeBanner({ ...recapIndex(), periods: [] }, jan)).toBeNull();
+  });
+
+  it("is the year that has its window open, whichever years are in the index", () => {
+    const index = recapIndex();
+    index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-12-31", publishedAt: "2028-01-05T04:00:00Z" });
+    expect(homeBanner(index, jan)).toEqual({ year: 2026 });
+    expect(homeBanner(index, taipei("2027-06-01T12:00:00"))).toBeNull();
+    expect(homeBanner(index, taipei("2028-01-10T12:00:00"))).toEqual({ year: 2027 });
+  });
+
+  it("does not read who is listed", () => {
+    expect(homeBanner(listedOnlyIn(), jan)).toEqual({ year: 2026 });
+  });
+});
+
+describe("bannerDismissKey", () => {
+  it("is one key for each year, so that closing the banner of a year leaves the next year's", () => {
+    expect(bannerDismissKey(2026)).toBe("recap-banner-dismissed:2026");
+    expect(bannerDismissKey(2027)).toBe("recap-banner-dismissed:2027");
+  });
+});
+
+describe("channelRecapLink", () => {
+  const link = (index: RecapIndex, nowMs: number) => channelRecapLink(index, MINA_ID, "mina", nowMs);
+
+  it("leads with the year's recap while its window is open, and says which months there are besides", () => {
+    expect(link(recapIndex(), jan)).toEqual({ href: "/recap/2026/mina", title: "汐月ミナ的 2026 直播回顧", note: "也有 10 到 12 月的月回顧" });
+  });
+
+  it("leads with the newest month recap that lists the VTuber from 3/1 on, with no note", () => {
+    expect(link(recapIndex(), mar)).toEqual({ href: "/recap/2026/mina?month=12", title: "汐月ミナ的 2026 年 12 月直播回顧", note: null });
+    expect(link(recapIndex(), taipei("2027-03-01T00:00:00"))?.href).toBe("/recap/2026/mina?month=12");
+    expect(link(recapIndex(), taipei("2027-02-28T23:59:59"))?.href).toBe("/recap/2026/mina");
+  });
+
+  it("leads with the newest month there is, whichever year it is of", () => {
+    expect(link(indexInFebruary(), mar)).toEqual({ href: "/recap/2027/mina?month=2", title: "汐月ミナ的 2027 年 2 月直播回顧", note: null });
+  });
+
+  it("skips a newer month that does not list the VTuber, and takes the newest that does", () => {
+    const index = indexInFebruary();
+    for (const id of ["2027-02", "2026-12"]) index.periods.find((period) => period.id === id)!.channels = [{ id: NOBODY, displayName: "別人" }];
+    expect(link(index, mar)).toEqual({ href: "/recap/2026/mina?month=11", title: "汐月ミナ的 2026 年 11 月直播回顧", note: null });
+  });
+
+  it("leads with the year's recap when that is all the VTuber has, with no note, inside the window and after it", () => {
+    const index = listedOnlyIn("2026");
+    expect(link(index, jan)).toEqual({ href: "/recap/2026/mina", title: "汐月ミナ的 2026 直播回顧", note: null });
+    expect(link(index, mar)).toEqual({ href: "/recap/2026/mina", title: "汐月ミナ的 2026 直播回顧", note: null });
+  });
+
+  it("says 「也有 11 月的月回顧」 for a single month, and 「也有 M 到 N 月的月回顧」 from the first month there is to the last", () => {
+    expect(link(listedOnlyIn("2026", "2026-11"), jan)?.note).toBe("也有 11 月的月回顧");
+    expect(link(listedOnlyIn("2026", "2026-12", "2026-11"), jan)?.note).toBe("也有 11 到 12 月的月回顧");
+    expect(link(listedOnlyIn("2026", "2026-10", "2026-11"), jan)?.note).toBe("也有 10 到 11 月的月回顧");
+  });
+
+  it("counts the months of that year only, not the January that is out in February", () => {
+    expect(link(indexInJanuary(), taipei("2027-02-15T12:00:00"))).toEqual({
+      href: "/recap/2026/mina", title: "汐月ミナ的 2026 直播回顧", note: "也有 10 到 12 月的月回顧",
+    });
+  });
+
+  it("goes to the newest month when the window is open but the year's recap does not list the VTuber, and there is no note to be said", () => {
+    expect(link(listedOnlyIn("2026-12", "2026-11"), jan)).toEqual({
+      href: "/recap/2026/mina?month=12", title: "汐月ミナ的 2026 年 12 月直播回顧", note: null,
+    });
+  });
+
+  it("goes to the newest month until the year's recap is out", () => {
+    expect(link(recapIndex(), Date.UTC(2027, 0, 5, 3, 59))?.href).toBe("/recap/2026/mina?month=12");
+    expect(link(recapIndex(), Date.UTC(2027, 0, 5, 4, 0))?.href).toBe("/recap/2026/mina");
+  });
+
+  it("has no link for a VTuber whom no period lists, or when there is no period", () => {
+    expect(channelRecapLink(recapIndex(), NOBODY, "nobody", jan)).toBeNull();
+    expect(channelRecapLink(recapIndex(), NOBODY, "nobody", mar)).toBeNull();
+    expect(link({ ...recapIndex(), periods: [] }, jan)).toBeNull();
+    expect(link(listedOnlyIn(), jan)).toBeNull();
+  });
+
+  it("names the VTuber as the period it links to does", () => {
+    const index = recapIndex();
+    index.periods.find((period) => period.id === "2026-12")!.channels = [{ id: MINA_ID, displayName: "Mina" }];
+    expect(link(index, jan)?.title).toBe("汐月ミナ的 2026 直播回顧");
+    expect(link(index, mar)?.title).toBe("Mina的 2026 年 12 月直播回顧");
+  });
+
+  it("names a VTuber whom the index lists by no name as the registry does, and links nobody it cannot name", () => {
+    const index = recapIndex();
+    for (const period of index.periods) period.channels = [{ id: HITOMI, displayName: "" }, { id: NOBODY, displayName: "" }];
+    expect(channelRecapLink(index, HITOMI, "hitomi", jan)).toEqual({
+      href: "/recap/2026/hitomi", title: "実Hitomi Channel的 2026 直播回顧", note: "也有 10 到 12 月的月回顧",
+    });
+    expect(channelRecapLink(index, NOBODY, "nobody", jan)).toBeNull();
+  });
+
+  it("uses the slug it is given", () => {
+    expect(channelRecapLink(recapIndex(), MINA_ID, "someone-else", jan)?.href).toBe("/recap/2026/someone-else");
+    expect(channelRecapLink(recapIndex(), MINA_ID, "someone-else", mar)?.href).toBe("/recap/2026/someone-else?month=12");
+  });
+});
+
+// What a timeline page is sent of the index is thinned to what its entry point reads (a page of the site is seen far more often than a recap
+// is), and the thinned index has to give the answer the whole one does.
+describe("withoutChannels", () => {
+  it("empties the list of VTubers of every period and keeps the rest of the index as it was", () => {
+    const expected = crowdedIndex();
+    for (const period of expected.periods) period.channels = [];
+    expect(withoutChannels(crowdedIndex())).toEqual(expected);
+  });
+
+  it("leaves the index it is given as it was", () => {
+    const index = crowdedIndex();
+    withoutChannels(index);
+    expect(index).toEqual(crowdedIndex());
+  });
+
+  it("gives the banner the answer the whole index gives, at any time", () => {
+    for (const now of [Date.UTC(2027, 0, 5, 3, 59), jan, taipei("2027-02-28T23:59:59"), mar, taipei("2028-01-10T12:00:00")]) {
+      expect(homeBanner(withoutChannels(crowdedIndex()), now)).toEqual(homeBanner(crowdedIndex(), now));
+    }
+    expect(homeBanner(withoutChannels(crowdedIndex()), jan)).toEqual({ year: 2026 });
+  });
+});
+
+describe("withChannelOnly", () => {
+  it("keeps the VTuber in every period that lists them, and nobody else", () => {
+    const thin = withChannelOnly(crowdedIndex(), HITOMI);
+    expect(thin.periods.map((period) => period.channels)).toEqual(Array.from({ length: 4 }, () => [{ id: HITOMI, displayName: "Hitomi" }]));
+  });
+
+  it("keeps every period, the ones that do not list the VTuber among them: what is thinned is the lists", () => {
+    const index = listedOnlyIn("2026");
+    const thin = withChannelOnly(index, MINA_ID);
+    expect(thin.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
+    expect(thin.periods.map((period) => period.channels.length)).toEqual([1, 0, 0, 0]);
+    expect({ ...thin, periods: [] }).toEqual({ ...index, periods: [] });
+  });
+
+  it("leaves the index it is given as it was", () => {
+    const index = crowdedIndex();
+    withChannelOnly(index, MINA_ID);
+    expect(index).toEqual(crowdedIndex());
+  });
+
+  it("has nobody in a period for a VTuber that none of them lists", () => {
+    expect(withChannelOnly(crowdedIndex(), NOBODY).periods.map((period) => period.channels)).toEqual([[], [], [], []]);
+  });
+
+  it.each<[string, () => RecapIndex]>([
+    ["the fixtures", crowdedIndex],
+    ["with a January of the next year", () => { const index = indexInJanuary(); index.periods[2]!.channels.push({ id: HITOMI, displayName: "Hitomi" }); return index; }],
+    ["with a February of the next year", () => { const index = indexInFebruary(); index.periods[0]!.channels = [{ id: HITOMI, displayName: "Hitomi" }]; return index; }],
+    ["where only the year lists the VTuber", () => { const index = listedOnlyIn("2026"); index.periods[1]!.channels.push({ id: HITOMI, displayName: "Hitomi" }); return index; }],
+    ["where only a month lists the VTuber", () => listedOnlyIn("2026-11")],
+  ])("gives the link the answer the whole index gives, at any time: %s", (_name, make) => {
+    const nows = [Date.UTC(2027, 0, 5, 3, 59), jan, taipei("2027-02-28T23:59:59"), mar, taipei("2028-01-10T12:00:00")];
+    for (const channelId of [MINA_ID, HITOMI]) {
+      for (const now of nows) {
+        expect(channelRecapLink(withChannelOnly(make(), channelId), channelId, "slug", now)).toEqual(channelRecapLink(make(), channelId, "slug", now));
+      }
+    }
   });
 });
