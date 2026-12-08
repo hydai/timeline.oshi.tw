@@ -85,6 +85,31 @@ describe("loadShareFonts", () => {
     stubFontFaceSet(async () => []);
     await expect(loadShareFonts("直播")).resolves.toBe(false);
   });
+
+  // Ruling R6: the share panel waits for this before it draws, so it has to come back, and it has to be true only when the image
+  // will really be set in the subset: the three weights the cards use are 400, 700 and 900.
+  it("resolves false when only some of the three weights load", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
+    stubFontFaceSet(async (font) => (font.startsWith("700") ? [] : [{}]));
+    await expect(loadShareFonts("直播")).resolves.toBe(false);
+  });
+
+  it("gives the font CSS request an eight second timeout and resolves false when that runs out", async () => {
+    const timeout = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    // A request that never answers, and rejects the way fetch does when its signal aborts.
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+      (_input, init) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      }),
+    );
+    const loading = loadShareFonts("直播");
+    expect(timeoutSpy).toHaveBeenCalledWith(8000);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("fonts.googleapis.com"), { signal: timeout.signal });
+    timeout.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    await expect(loading).resolves.toBe(false);
+    expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+  });
 });
 
 describe("SHARE_FONT_STACK", () => {
