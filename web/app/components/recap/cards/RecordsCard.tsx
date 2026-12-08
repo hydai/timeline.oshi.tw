@@ -2,6 +2,7 @@ import { Calendar, ExternalLink, Hourglass, Moon, type LucideIcon } from "lucide
 import type { RecordRow, RecordsView } from "@/lib/recap/views/time";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
+import { HEADLINE } from "./headline";
 import { PANEL } from "./panel";
 
 /** What marks each record: the hourglass for the longest stream, the calendar for the longest day and the moon for the latest night. */
@@ -111,7 +112,7 @@ export function RecordsCard({ view, mode }: { view: RecordsView; mode: CardMode 
   return (
     <div className={`flex flex-col ${sizes.gap}`}>
       <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <h2 className={`${sizes.headline} leading-[1.25] font-black text-balance break-keep text-[#F8FAFC]`}>
+      <h2 className={`${sizes.headline} leading-[1.25] font-black ${HEADLINE} text-[#F8FAFC]`}>
         <NoBreakUnits text={view.headline} />
       </h2>
       <div className={`flex flex-col ${mode === "post" ? "gap-2" : "gap-3"}`}>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CalendarDay, CalendarMonth, CalendarView, DayLevel } from "@/lib/recap/views/time";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
+import { HEADLINE } from "./headline";
 import { PANEL } from "./panel";
 
 /** The fill of a day by its level (UI §6.4): none, then five pinks from the fewest hours to the most. */
@@ -146,7 +147,7 @@ export function CalendarCard({ view, mode }: { view: CalendarView; mode: CardMod
   return (
     <div className={`flex flex-col ${sizes.gap}`}>
       <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <h2 className={`${sizes.headline} leading-[1.25] font-black text-balance break-keep text-[#F8FAFC]`}>
+      <h2 className={`${sizes.headline} leading-[1.25] font-black ${HEADLINE} text-[#F8FAFC]`}>
         <NoBreakUnits text={view.headline} />
       </h2>
       {mode !== "post" && view.sub !== null && (

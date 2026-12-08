@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react";
 import type { RhythmView } from "@/lib/recap/views/time";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
+import { HEADLINE } from "./headline";
 import { PANEL } from "./panel";
 
 interface Sizes {
@@ -19,12 +20,7 @@ interface Sizes {
  * which UI §7.4 sets on two lines: at 40 px, the top of the headline sizes (UI §11), 「最常在晚上 9 點開台」 is 364 px, so it takes
  * two lines in a 312 px body however the hour is worded, and the longest wording, 「最常在半夜 12 點半開台」, still fits in two.
  * The post's stays on one line (UI §7.4), at the size where that longest wording fits 312 px with room to spare, and its chart is
- * shorter, as a post is.
- *
- * The headline of each of the three cards of this task is `break-keep`: it breaks at a space or after a punctuation mark, never
- * between two characters. Balance alone broke 「最常在晚上 9 點開台」 as 「最常在晚」 and 「上 9 點開台」, which cuts 「晚上」 in
- * two. The price is that a run of characters with no space in it never breaks, so the longest run of a headline (eight characters,
- * 「這一年最拚的時候」 of the records card) has to fit the narrowest body at its size, as it does at every size below.
+ * shorter, as a post is. How a headline breaks its lines, whatever its size, is HEADLINE's.
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { gap: "gap-3.5", headline: "text-[30px]", weekday: "text-[15px]", chart: "h-[130px]" },
@@ -74,7 +70,7 @@ export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode })
   return (
     <div className={`flex flex-col ${sizes.gap}`}>
       <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <h2 className={`${sizes.headline} leading-[1.25] font-black text-balance break-keep text-[#F8FAFC]`}>
+      <h2 className={`${sizes.headline} leading-[1.25] font-black ${HEADLINE} text-[#F8FAFC]`}>
         <NoBreakUnits text={view.headline} />
       </h2>
       {view.weekday !== null && (
