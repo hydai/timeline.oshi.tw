@@ -304,8 +304,8 @@ describe("the platforms card", () => {
   });
 
   // Ruling R37. The post headline is sized so that its common wording is one line in the 312 px body: 21 px takes 「這一年，四成的時間在
-  // Twitch」 and 「10 月起，四成的時間在 Twitch」, whose share is two characters. The wording that cannot fit, a start in the middle of
-  // a month, 「10/15 起，」, with 「不到一成」 or 「幾乎全部」 for four characters, wraps balanced and whole under HEADLINE.
+  // Twitch」 and 「10 月起，四成的時間在 Twitch」, and every other start with a share of two characters. The wording that cannot fit has
+  // a share of four, 「不到一成」 or 「幾乎全部」, whatever its start: it wraps balanced and whole under HEADLINE.
   it("draws the post image with the bar and the legend, a shorter bar, and a headline sized to take its common wording on one line", () => {
     render(platformsCard("post"));
     const headline = screen.getByRole("heading", { name: "10 月起，四成的時間在 Twitch" });
@@ -318,8 +318,8 @@ describe("the platforms card", () => {
   });
 
   // The wording that the size of the post headline is measured for (Ruling R37): what the view writes for each kind of start and each
-  // length of share. The common two are one line in the 312 px body, the other two are the longest wording and wrap. Each is shown
-  // whole, with the same size and the same line breaking, so that the wording that wraps is never held to a line or cut.
+  // length of share. The first two are one line in the 312 px body, the other two have a share of four characters and wrap. Each is
+  // shown whole, with the same size and the same line breaking, so that the wording that wraps is never held to a line or cut.
   it.each<[string, (doc: ReturnType<typeof yearDocument>) => void, string]>([
     ["a window that is the whole year", (doc) => { doc.platforms!.window.from = "2026-01-01"; }, "這一年，四成的時間在 Twitch"],
     ["a window that starts on the 1st of a month", () => {}, "10 月起，四成的時間在 Twitch"],

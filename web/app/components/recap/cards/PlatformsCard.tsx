@@ -13,14 +13,15 @@ interface Sizes {
 }
 
 /**
- * The page is RecapPlatforms of the design (the headline 30 px, the bar 28 px). The story's headline is 32 px, on two lines.
+ * The page is RecapPlatforms of the design (the headline 30 px, the bar 28 px). The story's headline is 32 px.
  *
- * The post's is 21 px, sized (Ruling R37) so that its common wording is one line in the 312 px body of the image. Every wording whose
- * share is two characters, 「四成」 or 「一半」, takes one line at that size, with at least 11 px to spare: 「這一年，四成的時間在 Twitch」
- * is 285 px, 「10 月起，四成的時間在 Twitch」 292, and the widest, a start in the middle of a month, 「10/15 起，」, 300. At 24 px,
- * which the post had, not one of them fits. A share of four characters, 「不到一成」 or 「幾乎全部」, takes 323 to 342 px at 21 px and
- * cannot: it wraps under HEADLINE, balanced, after the comma, so that the start is a line of its own and no line is a character or
- * two. It is never held to one line with nowrap, which would run it out of the image, and never cut. (Measured in Chromium 151.)
+ * The post's is 21 px, sized (Ruling R37) so that its common wording is one line in the 312 px body of the image. A share of two
+ * characters, 「一成」 to 「九成」, is one line at that size with any of the 368 starts the view can write: 「這一年，四成的時間在 Twitch」
+ * is 285 px, 「10 月起，四成的時間在 Twitch」 292, and the widest, 「10/20 起，四成的時間在 Twitch」, 306. It is the largest whole size
+ * that does it: at 22 px, 48 of the starts take two lines, and at 24 px, which the post had, every one does. A share of four
+ * characters, 「不到一成」 or 「幾乎全部」, is 318 to 348 px at 21 px and cannot take a line: it wraps under HEADLINE, balanced, after
+ * the comma, so that the start is a line of its own and no line is a character or two. It is never held to one line with nowrap,
+ * which would run it out of the image, and never cut. (Measured in Chromium 151.)
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { gap: "gap-3.5", headline: "text-[30px]", panel: "p-4", bar: "h-7" },
