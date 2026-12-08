@@ -14,5 +14,7 @@
  * characters, 「這一年最拚的時候」 of the records card, which is 224 px at 28 px against a body of 280 px or more. A headline that
  * carries the VTuber's own words, a show or a category, sets those words apart instead, in a span that sets `word-break: normal`
  * (`[word-break:normal]`, not `break-normal`, which resets `overflow-wrap` too): see SeriesCard.
+ *
+ * The names of the badges and the words of each milestone take it too, being fixed copy of the same kind, at 13 to 15 px.
  */
 export const HEADLINE = "text-balance break-keep wrap-anywhere";

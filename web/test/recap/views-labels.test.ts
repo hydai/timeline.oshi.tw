@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Badge, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
+import * as labels from "@/lib/recap/views/labels";
 import {
   CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView,
   type CardView,
@@ -47,8 +48,12 @@ describe("the archetype card", () => {
       window: "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。",
       time: { kind: "band", name: "黃金時段", percent: 57, threshold: 50, note: "50% 以上就算黃金時段" },
       footer: "怎麼分的，統計方式裡有寫。", aboutHref: "/recap/about#archetype" });
-    expect(arch.cadence).toEqual({ label: "平均每週 4.1 場", position: 4.1 / 7,
-      zones: [{ name: "隨性", from: 0, to: 3 }, { name: "穩定", from: 3, to: 5 }, { name: "高頻", from: 5, to: null }] });
+    expect(arch.cadence).toEqual({ label: "平均每週 4.1 場", position: 4.1 / 7, endLabel: "7 場以上",
+      zones: [
+        { name: "隨性", from: 0, start: 0, end: 3 / 7 },
+        { name: "穩定", from: 3, start: 3 / 7, end: 5 / 7 },
+        { name: "高頻", from: 5, start: 5 / 7, end: 1 },
+      ] });
     const allday = yearDocument(); allday.archetype!.time = "allday";
     expect(archetypeView(recapContext(allday)).time).toEqual({ kind: "allday", note: "每個時段都有播，沒有特別集中在哪一段",
       shares: [{ name: "晨間", percent: 3 }, { name: "午後", percent: 15 }, { name: "黃金時段", percent: 57 }, { name: "深夜", percent: 25 }] });
@@ -103,7 +108,69 @@ describe("the archetype card", () => {
     strict.archetype!.rules = { time: { morning: 0.2, night: 0.4, afternoon: 0.4, prime: 0.6 }, cadence: { steady: 2, high: 4 } };
     const view = archetypeView(recapContext(strict));
     expect(view.time).toMatchObject({ threshold: 60, note: "60% 以上就算黃金時段" });
-    expect(view.cadence.zones).toEqual([{ name: "隨性", from: 0, to: 2 }, { name: "穩定", from: 2, to: 4 }, { name: "高頻", from: 4, to: null }]);
+    expect(view.cadence.zones).toEqual([
+      { name: "隨性", from: 0, start: 0, end: 2 / 7 },
+      { name: "穩定", from: 2, start: 2 / 7, end: 4 / 7 },
+      { name: "高頻", from: 4, start: 4 / 7, end: 1 },
+    ]);
+  });
+
+  // The review of Task 14 (I-2): where the zones, the marker and the end of the track lie is the view's, as fractions of the track from
+  // 0 at its left end to 1 at its right, so that the card draws what it is given and divides nothing of its own.
+  describe("the cadence track", () => {
+    const cadenceOf = (change: (doc: ReturnType<typeof yearDocument>) => void) => {
+      const doc = yearDocument();
+      change(doc);
+      return archetypeView(recapContext(doc)).cadence;
+    };
+
+    it("lays the three zones end to end from the left end of the track to its right end, each from where the one before stops", () => {
+      const { zones } = archetypeView(recapContext()).cadence;
+      expect(zones.map((zone) => zone.name)).toEqual(["隨性", "穩定", "高頻"]);
+      expect(zones[0]!.start).toBe(0);
+      expect(zones[1]!.start).toBe(zones[0]!.end);
+      expect(zones[2]!.start).toBe(zones[1]!.end);
+      expect(zones[2]!.end).toBe(1);
+      // They tile the track: their lengths add up to the whole of it.
+      expect(zones.reduce((sum, zone) => sum + (zone.end - zone.start), 0)).toBeCloseTo(1, 12);
+    });
+
+    it("prints at the start of each zone the threshold it begins at, which is the document's own", () => {
+      const { zones } = cadenceOf((doc) => { doc.archetype!.rules.cadence = { steady: 2.5, high: 6 }; });
+      expect(zones.map((zone) => zone.from)).toEqual([0, 2.5, 6]);
+      expect(zones.map((zone) => zone.start)).toEqual([0, 2.5 / 7, 6 / 7]);
+    });
+
+    it("gives the label of the end of the track, which is the length of the track the zones and the marker are worked out on", () => {
+      expect(cadenceOf(() => {}).endLabel).toBe("7 場以上");
+      // The marker at the end of the track is the average that the label names.
+      expect(cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = 7; }).position).toBe(1);
+    });
+
+    it("holds a weekly average past either end of the track to that end", () => {
+      const at = (perWeek: number) => cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = perWeek; }).position;
+      expect(at(0)).toBe(0);
+      expect(at(3.5)).toBe(0.5);
+      expect(at(12)).toBe(1);
+      expect(at(-1)).toBe(0);
+    });
+
+    it("holds a threshold past the end of the track to it, and never gives a zone a negative length", () => {
+      for (const cadence of [{ steady: 8, high: 9 }, { steady: 5, high: 3 }, { steady: 0, high: 0 }]) {
+        const { zones } = cadenceOf((doc) => { doc.archetype!.rules.cadence = cadence; });
+        for (const zone of zones) {
+          expect(zone.start).toBeGreaterThanOrEqual(0);
+          expect(zone.end).toBeLessThanOrEqual(1);
+          expect(zone.end - zone.start).toBeGreaterThanOrEqual(0);
+        }
+        expect(zones[0]!.start).toBe(0);
+        expect(zones[2]!.end).toBe(1);
+      }
+    });
+
+    it("does not export the length of the track: the card draws the zones it is given", () => {
+      expect(Object.keys(labels)).not.toContain("TRACK_SESSIONS_PER_WEEK");
+    });
   });
 
   it("draws the four time bands for a channel that streams around the clock, the percents adding up to 100", () => {
