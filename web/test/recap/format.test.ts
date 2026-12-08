@@ -1,0 +1,431 @@
+import { describe, expect, it } from "vitest";
+import {
+  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, fullDate, hoursPhrase, largestRemainder,
+  monthDay, monthDayWeekday, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock, taipeiDate,
+  tenthsWords, weekdayName, wholeHours,
+} from "@/lib/recap/format";
+import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
+import { SITE_URL } from "@/lib/site";
+
+// Every expected string is written out by hand from UI §6 and §12 and from plan decisions 9 and 10, so a test never
+// repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8). Every instant below is written in UTC, so
+// nothing here depends on the time zone of the machine that runs it.
+
+describe("numbers", () => {
+  it("writes thousands with a comma", () => {
+    expect(formatCount(12400)).toBe("12,400");
+    expect(formatCount(1620)).toBe("1,620");
+    expect(formatCount(999)).toBe("999");
+    expect(formatCount(0)).toBe("0");
+  });
+
+  it("counts whole hours and drops the rest", () => {
+    expect(wholeHours(30720)).toBe(512);
+    expect(wholeHours(0)).toBe(0);
+    expect(wholeHours(59)).toBe(0);
+    expect(wholeHours(60)).toBe(1);
+    expect(wholeHours(119)).toBe(1);
+  });
+
+  it("writes one decimal for a single stream or day", () => {
+    expect(formatHours1(696)).toBe("11.6");
+    expect(formatHours1(480)).toBe("8.0");
+    expect(formatHours1(252)).toBe("4.2");
+    expect(formatHours1(792)).toBe("13.2");
+    expect(formatHours1(0)).toBe("0.0");
+  });
+
+  it.each([
+    [3, "0.1"], // 0.05 hours
+    [9, "0.2"], // 0.15 hours: (9 / 60).toFixed(1) says "0.1", because 0.15 is stored just below itself
+    [15, "0.3"],
+    [21, "0.4"], // 0.35 hours: toFixed says "0.3"
+    [57, "1.0"], // 0.95 hours: toFixed says "0.9"
+    [69, "1.2"], // 1.15 hours: toFixed says "1.1"
+  ])("rounds the exact half of %i minutes up to %s hours", (minutes, hours) => {
+    expect(formatHours1(minutes)).toBe(hours);
+  });
+
+  it("stays within 0.05 hours of the true value for every minute, and sends an exact half up", () => {
+    for (let minutes = 0; minutes <= 6000; minutes++) {
+      const written = Number(formatHours1(minutes));
+      const exact = minutes / 60;
+      expect(Math.abs(written - exact)).toBeLessThanOrEqual(0.05 + 1e-9);
+      if (minutes % 6 === 3) expect(written).toBeGreaterThan(exact);
+    }
+  });
+
+  it("says the whole hours with their unit", () => {
+    expect(hoursPhrase(6120)).toBe("102 小時");
+    expect(hoursPhrase(97200)).toBe("1,620 小時");
+    expect(hoursPhrase(60)).toBe("1 小時");
+    expect(hoursPhrase(119)).toBe("1 小時");
+  });
+
+  it("says 不到 1 小時 below an hour", () => {
+    expect(hoursPhrase(45)).toBe("不到 1 小時");
+    expect(hoursPhrase(59)).toBe("不到 1 小時");
+    expect(hoursPhrase(0)).toBe("不到 1 小時");
+  });
+
+  it("puts a day count and the hours left over side by side", () => {
+    expect(daysAndHours(512)).toBe("21 天又 8 小時");
+    expect(daysAndHours(528)).toBe("22 天");
+    expect(daysAndHours(24)).toBe("1 天");
+    expect(daysAndHours(25)).toBe("1 天又 1 小時");
+  });
+
+  it("leaves out the days when there is less than one", () => {
+    expect(daysAndHours(8)).toBe("8 小時");
+    expect(daysAndHours(23)).toBe("23 小時");
+    expect(daysAndHours(0)).toBe("0 小時");
+  });
+});
+
+describe("tenthsWords", () => {
+  it("rounds a share to the nearest tenth", () => {
+    expect(tenthsWords(0.42)).toBe("四成");
+    expect(tenthsWords(0.68)).toBe("七成");
+    expect(tenthsWords(0.5)).toBe("一半");
+    expect(tenthsWords(0.04)).toBe("不到一成");
+    expect(tenthsWords(0.96)).toBe("幾乎全部");
+  });
+
+  it("reads the platform card's own example, 63 of 151 hours on Twitch, as 四成", () => {
+    expect(tenthsWords(3780 / (5280 + 3780))).toBe("四成");
+  });
+
+  it.each([
+    [0.1, "一成"], [0.2, "二成"], [0.3, "三成"], [0.4, "四成"], [0.5, "一半"],
+    [0.6, "六成"], [0.7, "七成"], [0.8, "八成"], [0.9, "九成"],
+  ])("writes %s as %s", (share, words) => {
+    expect(tenthsWords(share)).toBe(words);
+  });
+
+  it("calls everything within half a tenth of 0.5 一半", () => {
+    expect(tenthsWords(0.45)).toBe("一半");
+    expect(tenthsWords(0.54)).toBe("一半");
+    expect(tenthsWords(0.44)).toBe("四成");
+    expect(tenthsWords(0.55)).toBe("六成");
+  });
+
+  it.each([
+    [0.05, "一成"], [0.15, "二成"], [0.25, "三成"], [0.35, "四成"],
+    [0.65, "七成"], [0.75, "八成"], [0.85, "九成"],
+  ])("rounds the exact half %s up to %s", (share, words) => {
+    expect(tenthsWords(share)).toBe(words);
+  });
+
+  it("says 不到一成 below 5% and 幾乎全部 from 95%", () => {
+    expect(tenthsWords(0)).toBe("不到一成");
+    expect(tenthsWords(0.049)).toBe("不到一成");
+    expect(tenthsWords(0.05)).toBe("一成");
+    expect(tenthsWords(0.949)).toBe("九成");
+    expect(tenthsWords(0.95)).toBe("幾乎全部");
+    expect(tenthsWords(1)).toBe("幾乎全部");
+  });
+});
+
+describe("largestRemainder", () => {
+  it("hands the leftover points to the largest remainders, the earlier value first on a tie", () => {
+    expect(largestRemainder([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(largestRemainder([1, 1, 4])).toEqual([17, 17, 66]);
+    expect(largestRemainder([1, 4, 4])).toEqual([11, 45, 44]);
+    expect(largestRemainder([1, 1, 1, 1, 1, 1, 1])).toEqual([15, 15, 14, 14, 14, 14, 14]);
+  });
+
+  it("gives a later value the point when its remainder is bigger", () => {
+    expect(largestRemainder([1, 2])).toEqual([33, 67]);
+    expect(largestRemainder([5280, 3780])).toEqual([58, 42]);
+    expect(largestRemainder([10, 20, 31])).toEqual([16, 33, 51]);
+    expect(largestRemainder([3, 3, 1])).toEqual([43, 43, 14]);
+  });
+
+  it("keeps exact shares as they are", () => {
+    expect(largestRemainder([1, 1])).toEqual([50, 50]);
+    expect(largestRemainder([2, 3])).toEqual([40, 60]);
+    expect(largestRemainder([3, 1])).toEqual([75, 25]);
+    expect(largestRemainder([7])).toEqual([100]);
+  });
+
+  it("leaves a zero at zero", () => {
+    expect(largestRemainder([0, 5])).toEqual([0, 100]);
+    expect(largestRemainder([1, 0, 1, 1])).toEqual([34, 0, 33, 33]);
+  });
+
+  it("returns zeros when there is nothing to share", () => {
+    expect(largestRemainder([0, 0])).toEqual([0, 0]);
+    expect(largestRemainder([])).toEqual([]);
+  });
+
+  it("always adds up to 100, each value within one point of its exact share", () => {
+    let seed = 7;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    for (let round = 0; round < 500; round++) {
+      const values = Array.from({ length: 1 + (next() % 6) }, () => next() % 5000);
+      const total = values.reduce((sum, value) => sum + value, 0);
+      const percents = largestRemainder(values);
+      if (total === 0) {
+        expect(percents).toEqual(values.map(() => 0));
+        continue;
+      }
+      expect(percents.reduce((sum, percent) => sum + percent, 0)).toBe(100);
+      percents.forEach((percent, index) => {
+        const exact = (values[index]! * 100) / total;
+        expect(percent).toBeGreaterThanOrEqual(Math.floor(exact));
+        expect(percent).toBeLessThanOrEqual(Math.ceil(exact));
+      });
+    }
+  });
+});
+
+describe("weekdayName", () => {
+  it("counts from Monday", () => {
+    expect(weekdayName(3)).toBe("週四");
+    expect([0, 1, 2, 3, 4, 5, 6].map(weekdayName)).toEqual(["週一", "週二", "週三", "週四", "週五", "週六", "週日"]);
+  });
+
+  it("reads an index outside the week as empty", () => {
+    expect(weekdayName(-1)).toBe("");
+    expect(weekdayName(7)).toBe("");
+  });
+});
+
+describe("Taipei dates and clocks", () => {
+  it("takes the date in Taipei", () => {
+    expect(taipeiDate("2026-08-21T20:00:00Z")).toBe("2026-08-22");
+    expect(taipeiDate("2026-05-02T15:59:00Z")).toBe("2026-05-02");
+    expect(taipeiDate("2026-05-02T16:00:00Z")).toBe("2026-05-03");
+  });
+
+  it("takes the clock in Taipei with its leading zero", () => {
+    expect(taipeiClock("2026-05-02T22:20:00Z")).toBe("06:20");
+    expect(taipeiClock("2026-05-02T16:00:00Z")).toBe("00:00");
+    expect(taipeiClock("2026-05-02T15:59:00Z")).toBe("23:59");
+  });
+
+  it("reads a timestamp that is not one as empty", () => {
+    expect(taipeiDate("not-a-date")).toBe("");
+    expect(taipeiClock("not-a-date")).toBe("");
+  });
+});
+
+describe("calendar dates", () => {
+  it("writes the month and day without zeros", () => {
+    expect(monthDay("2026-03-02")).toBe("3/2");
+    expect(monthDay("2026-12-31")).toBe("12/31");
+    expect(monthDay("2026-01-01")).toBe("1/1");
+  });
+
+  it("adds the weekday in full-width brackets", () => {
+    expect(monthDayWeekday("2026-08-15")).toBe("8/15（六）");
+    expect(monthDayWeekday("2026-03-05")).toBe("3/5（四）");
+    expect(monthDayWeekday("2026-03-01")).toBe("3/1（日）");
+    expect(monthDayWeekday("2026-03-02")).toBe("3/2（一）");
+  });
+
+  it("writes the year only in the full form", () => {
+    expect(fullDate("2023-08-20")).toBe("2023/8/20");
+    expect(fullDate("2026-12-31")).toBe("2026/12/31");
+  });
+
+  it("reads a date that is not one as empty", () => {
+    expect(monthDay("")).toBe("");
+    expect(monthDayWeekday("")).toBe("");
+    expect(fullDate("")).toBe("");
+    expect(monthDay("soon")).toBe("");
+  });
+});
+
+// The day parts are UI §6.3's table, with 清晨 for 5 to 7 (decision 9).
+const SPOKEN_HOURS = [
+  "半夜 12 點", "半夜 1 點", "半夜 2 點", "半夜 3 點", "半夜 4 點",
+  "清晨 5 點", "清晨 6 點", "清晨 7 點",
+  "早上 8 點", "早上 9 點", "早上 10 點", "早上 11 點",
+  "中午 12 點",
+  "下午 1 點", "下午 2 點", "下午 3 點", "下午 4 點", "下午 5 點",
+  "晚上 6 點", "晚上 7 點", "晚上 8 點", "晚上 9 點", "晚上 10 點", "晚上 11 點",
+];
+
+describe("spoken hours", () => {
+  it.each(SPOKEN_HOURS.map((spoken, hour): [number, string] => [hour, spoken]))("says hour %i as %s", (hour, spoken) => {
+    expect(spokenHour(hour)).toBe(spoken);
+  });
+
+  it("knows the cases the spec names", () => {
+    expect(spokenHour(22)).toBe("晚上 10 點");
+    expect(spokenHour(0)).toBe("半夜 12 點");
+  });
+});
+
+describe("spokenSlot", () => {
+  it("says a start time as the nearest hour or half hour", () => {
+    expect(spokenSlot("21:00")).toBe("晚上 9 點");
+    expect(spokenSlot("21:30")).toBe("晚上 9 點半");
+    expect(spokenSlot("00:30")).toBe("半夜 12 點半");
+    expect(spokenSlot("12:00")).toBe("中午 12 點");
+    expect(spokenSlot("05:00")).toBe("清晨 5 點");
+    expect(spokenSlot("07:30")).toBe("清晨 7 點半"); // decision 9: 5 to 7 is 清晨
+    expect(spokenSlot("08:00")).toBe("早上 8 點");
+    expect(spokenSlot("08:30")).toBe("早上 8 點半");
+    expect(spokenSlot("13:00")).toBe("下午 1 點");
+  });
+
+  it("adds 半 to every hour's wording on the half hour", () => {
+    SPOKEN_HOURS.forEach((spoken, hour) => {
+      const clock = `${String(hour).padStart(2, "0")}:30`;
+      expect(spokenSlot(clock)).toBe(`${spoken}半`);
+      expect(spokenSlot(`${String(hour).padStart(2, "0")}:00`)).toBe(spoken);
+    });
+  });
+
+  it("keeps the minutes of a time that is not on a half hour", () => {
+    expect(spokenSlot("21:15")).toBe("晚上 9:15");
+    expect(spokenSlot("00:05")).toBe("半夜 12:05");
+  });
+
+  it("reads a time that is not one as empty", () => {
+    expect(spokenSlot("")).toBe("");
+    expect(spokenSlot("9pm")).toBe("");
+    expect(spokenSlot("24:00")).toBe("");
+    expect(spokenSlot("21:60")).toBe("");
+  });
+});
+
+describe("spokenTime", () => {
+  it("writes H:MM in Taipei time", () => {
+    expect(spokenTime("2026-05-02T18:10:00Z")).toBe("半夜 2:10");
+    expect(spokenTime("2026-05-02T22:20:00Z")).toBe("清晨 6:20");
+    expect(spokenTime("2026-05-02T13:05:00Z")).toBe("晚上 9:05");
+    expect(spokenTime("2026-05-02T13:30:00Z")).toBe("晚上 9:30"); // a half hour is 9:30 here; 點半 is for slots
+  });
+
+  it("writes H 點 on the hour", () => {
+    expect(spokenTime("2026-05-02T13:00:00Z")).toBe("晚上 9 點");
+    expect(spokenTime("2026-05-02T16:00:00Z")).toBe("半夜 12 點");
+    expect(spokenTime("2026-05-02T04:00:00Z")).toBe("中午 12 點");
+  });
+
+  it("uses 12 for both midnight and noon", () => {
+    expect(spokenTime("2026-05-02T16:40:00Z")).toBe("半夜 12:40");
+    expect(spokenTime("2026-05-02T04:07:00Z")).toBe("中午 12:07");
+    expect(spokenTime("2026-05-02T05:30:00Z")).toBe("下午 1:30");
+  });
+
+  it.each([
+    ["2026-05-02T20:59:00Z", "半夜 4:59"], // 04:59
+    ["2026-05-02T21:00:00Z", "清晨 5 點"], // 05:00
+    ["2026-05-02T23:59:00Z", "清晨 7:59"], // 07:59
+    ["2026-05-03T00:00:00Z", "早上 8 點"], // 08:00
+    ["2026-05-02T03:59:00Z", "早上 11:59"], // 11:59
+    ["2026-05-02T04:59:00Z", "中午 12:59"], // 12:59
+    ["2026-05-02T05:00:00Z", "下午 1 點"], // 13:00
+    ["2026-05-02T09:59:00Z", "下午 5:59"], // 17:59
+    ["2026-05-02T10:00:00Z", "晚上 6 點"], // 18:00
+    ["2026-05-02T15:59:00Z", "晚上 11:59"], // 23:59
+  ])("puts %s on the right side of its day part: %s", (iso, spoken) => {
+    expect(spokenTime(iso)).toBe(spoken);
+  });
+
+  it("reads a timestamp that is not one as empty", () => {
+    expect(spokenTime("not-a-date")).toBe("");
+  });
+});
+
+describe("spokenSignOff", () => {
+  const stream = (start: string, end: string): StreamRef => ({
+    id: "x", platform: "youtube", title: "t", start, end, minutes: 1, url: null, thumbnail: null,
+  });
+  const signOff = (start: string, end: string) => spokenSignOff(stream(start, end));
+
+  it("says 隔天 when the stream ends on the day after it started", () => {
+    expect(signOff("2026-05-02T13:00:00Z", "2026-05-02T22:20:00Z")).toBe("隔天清晨 6:20"); // 5/2 21:00 to 5/3 06:20
+    expect(signOff("2026-05-02T13:00:00Z", "2026-05-03T00:40:00Z")).toBe("隔天早上 8:40"); // 5/2 21:00 to 5/3 08:40
+  });
+
+  it("leaves 隔天 out when it started after midnight and ended the same Taipei day", () => {
+    expect(signOff("2026-05-02T17:00:00Z", "2026-05-02T22:20:00Z")).toBe("清晨 6:20"); // 5/3 01:00 to 5/3 06:20
+    expect(signOff("2026-05-02T16:30:00Z", "2026-05-02T22:20:00Z")).toBe("清晨 6:20"); // 5/3 00:30 to 5/3 06:20
+  });
+
+  it("counts the Taipei date, not the hours between", () => {
+    expect(signOff("2026-05-02T15:59:00Z", "2026-05-02T16:01:00Z")).toBe("隔天半夜 12:01"); // 5/2 23:59 to 5/3 00:01
+    expect(signOff("2026-05-02T13:00:00Z", "2026-05-02T16:00:00Z")).toBe("隔天半夜 12 點"); // 5/2 21:00 to 5/3 00:00
+    expect(signOff("2026-05-02T14:00:00Z", "2026-05-02T15:59:00Z")).toBe("晚上 11:59"); // 5/2 22:00 to 5/2 23:59
+  });
+
+  it("carries over a month and a year", () => {
+    expect(signOff("2026-12-31T14:00:00Z", "2026-12-31T22:20:00Z")).toBe("隔天清晨 6:20"); // 12/31 22:00 to 1/1 06:20
+    expect(signOff("2026-04-30T14:00:00Z", "2026-04-30T19:00:00Z")).toBe("隔天半夜 3 點"); // 4/30 22:00 to 5/1 03:00
+  });
+
+  it("says 隔天 only for the very next date, as UI §6.5 words it", () => {
+    expect(signOff("2026-05-02T13:00:00Z", "2026-05-03T22:20:00Z")).toBe("清晨 6:20"); // 5/2 21:00 to 5/4 06:20
+  });
+
+  it("reads a stream without usable times as empty", () => {
+    expect(signOff("not-a-date", "not-a-date")).toBe("");
+  });
+});
+
+describe("coverageText", () => {
+  const year: Period = { id: "2026", kind: "year", from: "2026-01-01", to: "2026-12-31" };
+  const nov: Period = { id: "2026-11", kind: "month", from: "2026-11-01", to: "2026-11-30" };
+  const cov = (youtube: string, twitch: string | null, notCovered = false): Coverage => ({
+    youtube: { from: youtube }, twitch: twitch ? { from: twitch } : null, twitchAccountNotCovered: notCovered,
+  });
+
+  it("names each platform's start in a year", () => {
+    expect(coverageText(cov("2026-01-01", "2026-10-01"), year)).toBe("YouTube 全年 · Twitch 10/1 起");
+    expect(coverageText(cov("2026-04-06", "2026-10-01"), year)).toBe("YouTube 4/6 起 · Twitch 10/1 起");
+    expect(coverageText(cov("2026-06-01", "2026-01-01"), year)).toBe("YouTube 6/1 起 · Twitch 全年");
+  });
+
+  it("joins the platforms when both cover the whole year", () => {
+    expect(coverageText(cov("2026-01-01", "2026-01-01"), year)).toBe("YouTube 和 Twitch 全年");
+  });
+
+  it("keeps two partial starts apart even on the same day", () => {
+    expect(coverageText(cov("2026-04-06", "2026-04-06"), year)).toBe("YouTube 4/6 起 · Twitch 4/6 起");
+  });
+
+  it("says Twitch is not covered when the account is known but unrecorded", () => {
+    expect(coverageText(cov("2026-01-01", null, true), year)).toBe("僅 YouTube · Twitch 未收錄");
+    expect(coverageText(cov("2026-05-27", null, true), year)).toBe("僅 YouTube 5/27 起 · Twitch 未收錄");
+  });
+
+  it("names only YouTube when there is no Twitch account to mention", () => {
+    expect(coverageText(cov("2026-01-01", null), year)).toBe("YouTube 全年");
+    expect(coverageText(cov("2026-08-03", null), year)).toBe("YouTube 8/3 起");
+  });
+
+  it("says 全月 where a year says 全年", () => {
+    expect(coverageText(cov("2026-11-01", "2026-11-01"), nov)).toBe("YouTube 和 Twitch 全月");
+    expect(coverageText(cov("2026-11-01", "2026-11-15"), nov)).toBe("YouTube 全月 · Twitch 11/15 起");
+    expect(coverageText(cov("2026-11-01", null), nov)).toBe("YouTube 全月");
+    expect(coverageText(cov("2026-11-10", "2026-11-15"), nov)).toBe("YouTube 11/10 起 · Twitch 11/15 起");
+    expect(coverageText(cov("2026-11-01", null, true), nov)).toBe("僅 YouTube · Twitch 未收錄");
+    expect(coverageText(cov("2026-11-15", null, true), nov)).toBe("僅 YouTube 11/15 起 · Twitch 未收錄");
+  });
+
+  it("reads a start before the period as covering all of it", () => {
+    expect(coverageText(cov("2025-06-01", null), year)).toBe("YouTube 全年");
+    expect(coverageText(cov("2025-06-01", "2025-12-01"), nov)).toBe("YouTube 和 Twitch 全月");
+  });
+});
+
+describe("displayUrl", () => {
+  it("puts the site in front of a path, without a scheme", () => {
+    expect(displayUrl("/recap/2026/mina")).toBe("timeline.oshi.tw/recap/2026/mina");
+    expect(displayUrl("/recap")).toBe("timeline.oshi.tw/recap");
+  });
+
+  it("adds the slash a path forgot", () => {
+    expect(displayUrl("recap/2026/mina")).toBe("timeline.oshi.tw/recap/2026/mina");
+  });
+
+  // format.ts keeps its own copy of the host so that it does not pull in site.ts and the channel registry behind it.
+  it("shows the host the site is served from", () => {
+    expect(displayUrl("/recap")).toBe(`${new URL(SITE_URL).host}/recap`);
+  });
+});
