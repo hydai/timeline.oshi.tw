@@ -3,6 +3,7 @@ import ChannelAvatar from "@/app/components/ChannelAvatar";
 import type { CoverView } from "@/lib/recap/views/basics";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
+import { PANEL_PILL } from "./panel";
 
 /** The title's size in each mode. A post's stays on one line, so it is the size the longest title, a month's, fits in 312 px. */
 const TITLE_SIZE: Record<CardMode, string> = {
@@ -10,8 +11,6 @@ const TITLE_SIZE: Record<CardMode, string> = {
   story: "text-[36px]",
   post: "text-[26px] whitespace-nowrap",
 };
-
-const PANEL_PILL = "rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[rgba(255,255,255,0.08)]";
 
 /**
  * The cover (UI §6.1): the avatar, the VTuber's name and group, the title of the recap, what the numbers cover and what they

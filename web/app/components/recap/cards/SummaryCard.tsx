@@ -2,6 +2,7 @@ import type { SummaryView } from "@/lib/recap/views/labels";
 import ChannelAvatar from "@/app/components/ChannelAvatar";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
+import { PANEL } from "./panel";
 
 interface Sizes {
   gap: string;
@@ -59,7 +60,7 @@ function headlineParts(view: SummaryView): { name: string; period: string } {
     : { name: view.headline, period: "" };
 }
 
-const PANEL = "rounded-[16px] border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)]";
+const BOX = `rounded-[16px] ${PANEL}`;
 const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]";
 
 /**
@@ -111,17 +112,17 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
       {!post && hours}
       <div className={`grid gap-2 ${view.boxes.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
         {view.boxes.map((box) => (
-          <div key={box.label} className={`flex min-w-0 flex-col gap-0.5 ${PANEL} px-2.5 py-2.5`}>
+          <div key={box.label} className={`flex min-w-0 flex-col gap-0.5 ${BOX} px-2.5 py-2.5`}>
             <span className={`${sizes.boxValue} leading-tight font-black text-[#F8FAFC] tabular-nums`}>{box.value}</span>
             <span className={`${sizes.boxLabel} text-balance text-[#CBD5E1]`}>{box.label}</span>
           </div>
         ))}
       </div>
       {view.highlights.map((text) => (
-        <p key={text} className={`${PANEL} px-3 py-2.5 text-[14px] font-bold text-balance text-[#E2E8F0]`}><NoBreakUnits text={text} /></p>
+        <p key={text} className={`${BOX} px-3 py-2.5 text-[14px] font-bold text-balance text-[#E2E8F0]`}><NoBreakUnits text={text} /></p>
       ))}
       {view.archetype !== null && (
-        <div className={`flex items-center justify-between gap-2 ${PANEL} px-3 py-2.5`}>
+        <div className={`flex items-center justify-between gap-2 ${BOX} px-3 py-2.5`}>
           <span className={`${sizes.boxLabel} text-balance text-[#CBD5E1]`}>型態</span>
           <span className="text-[17px] font-black text-balance text-[#F9A8D4]">{view.archetype}</span>
         </div>
