@@ -3,6 +3,7 @@ import type { RecapDocument, RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import { bookendsView, coverView, totalsView, type BookendsView, type CoverView, type TotalsView } from "@/lib/recap/views/basics";
 import { channelPeriods, periodWords, recapPath, streamItem, streamLink } from "@/lib/recap/views/context";
 import { MINA_ID, MINA_SLUG, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 10, 11 and 19, so a test
 // never repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8); every instant in the fixtures is UTC.
@@ -21,14 +22,6 @@ function indexOf(...ids: string[]): RecapIndex {
     return { ...template, id, kind: "month", from: `${id}-01`, to: `${id}-${lastDay}` };
   });
   return index;
-}
-
-/** Every string a view holds, however deep. */
-function wordsOf(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(wordsOf);
-  if (typeof value === "object" && value !== null) return Object.values(value).flatMap(wordsOf);
-  return [];
 }
 
 describe("the recap context fixture", () => {
@@ -440,14 +433,13 @@ describe("the views as one union", () => {
 });
 
 describe("the words on these cards", () => {
-  const banned = ["今年", "你", "休息", "斷更", "取消", "遲到", "比去年少"];
   const makers: [string, () => RecapDocument][] = [["a year", yearDocument], ["a month", monthDocument]];
 
   it.each(makers)("keep to the third person and to words that are fair to the VTuber in %s", (_name, make) => {
     const ctx = recapContext(make());
     const words = [coverView(ctx), totalsView(ctx), bookendsView(ctx)].flatMap(wordsOf);
     expect(words.length).toBeGreaterThan(30);
-    for (const word of banned) expect(words.filter((text) => text.includes(word))).toEqual([]);
+    for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
   it.each(makers)("call the VTuber by the display name, not the channel name, in %s", (_name, make) => {

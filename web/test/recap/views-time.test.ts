@@ -4,20 +4,13 @@ import {
   type CalendarMonth, type CalendarView, type RecordsView, type RhythmView,
 } from "@/lib/recap/views/time";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.3 to §6.5, §10 and §12 and from plan decisions 7, 8 and 9, so a
 // test never repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8); every instant in the fixtures is UTC.
 // 2026 starts on a Thursday, so 2/1, 3/1 and 11/1 are Sundays, 8/1 is a Saturday and 12/1 is a Tuesday.
 
 const TWITCH_CHANNEL = "https://www.twitch.tv/mina_fictional";
-
-/** Every string a view holds, however deep. */
-function wordsOf(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(wordsOf);
-  if (typeof value === "object" && value !== null) return Object.values(value).flatMap(wordsOf);
-  return [];
-}
 
 /** A month as its grid lays it out: the day of the month in each cell, or null for a blank. */
 const gridOf = (month: CalendarMonth) => month.weeks.map((week) => week.map((cell) => cell?.day ?? null));
@@ -626,20 +619,18 @@ describe("the views as one union", () => {
 });
 
 describe("the words on these cards", () => {
-  const banned = ["今年", "你", "休息", "斷更", "取消", "遲到", "比去年少"];
-
   it("keep to the third person and to words that are fair to the VTuber in a year", () => {
     const ctx = recapContext();
     const words = [rhythmView(ctx), calendarView(ctx), recordsView(ctx)].flatMap(wordsOf);
     expect(words.length).toBeGreaterThan(300);
-    for (const word of banned) expect(words.filter((text) => text.includes(word))).toEqual([]);
+    for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
   it("keep to the third person and to words that are fair to the VTuber in a month", () => {
     const ctx = recapContext(monthDocument());
     const words = [calendarView(ctx), recordsView(ctx)].flatMap(wordsOf);
     expect(words.length).toBeGreaterThan(60);
-    for (const word of banned) expect(words.filter((text) => text.includes(word))).toEqual([]);
+    for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
   it("keep to them on the short-streak and fallback wordings too", () => {
@@ -647,6 +638,6 @@ describe("the words on these cards", () => {
     const loose = yearDocument(); loose.rhythm!.typicalStart.share = 0.1; loose.rhythm!.byWeekday = [33, 22, 25, 33, 28, 33, 8];
     const choppy = monthDocument(); choppy.calendar!.streak = { days: 2, from: "2026-11-03", to: "2026-11-04" };
     const words = [calendarView(recapContext(brief)), rhythmView(recapContext(loose)), calendarView(recapContext(choppy))].flatMap(wordsOf);
-    for (const word of banned) expect(words.filter((text) => text.includes(word))).toEqual([]);
+    for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 });
