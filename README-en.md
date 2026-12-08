@@ -183,7 +183,7 @@ A new channel's main slug is its lowercased YouTube handle without the @. When t
 
 All aliases are statically exported with personal Open Graph/Twitter metadata and the primary slug as canonical. Unknown slugs return 404. Continue deploying `out/`; no runtime API is required, and stream refreshes do not rebuild the frontend.
 
-`npm run build` also verifies each exported alias HTML file and its preview metadata, catching prerendered 404 pages before deployment.
+`npm run build` also verifies each exported alias HTML file and its preview metadata, catching prerendered 404 pages before deployment, and does the same for the recap pages and their preview images.
 
 ## Data contracts (v1.0.0)
 
