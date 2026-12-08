@@ -1,10 +1,7 @@
-// Turns a share frame into a PNG in the browser (UI §7.5). Client only: both engines read
-// the live DOM, and the subset fonts are installed into the page's own document.
-import { domToBlob } from "modern-screenshot";
+// Turns a share frame into a PNG in the browser (UI §7.5). Client only: the engine reads the
+// live DOM, and the subset fonts are installed into the page's own document.
 import { snapdom } from "@zumer/snapdom";
 
-/** The two DOM→PNG libraries under trial. Task 15 keeps the winner and deletes this type. */
-export type ShareEngine = "modern-screenshot" | "snapdom";
 export interface PixelSize { width: number; height: number }
 
 /** A frame is laid out at a third of its image size and exported at 3x, so a 360 px frame gives 1080 px. */
@@ -18,23 +15,21 @@ export const SHARE_FONT_STACK =
 /**
  * Renders `node`, laid out at size/3 CSS px, to a PNG of exactly `size`.
  *
- * Both engines inline the page's web fonts and images themselves, so every image the node
- * shows must be readable cross-origin (it has to come with an Access-Control-Allow-Origin
- * header); one that is not comes out blank.
+ * snapdom inlines the page's web fonts and images itself, so every image the node shows must
+ * be readable cross-origin (it has to come with an Access-Control-Allow-Origin header); one
+ * that is not comes out blank.
  */
-export async function renderToPng(node: HTMLElement, size: PixelSize, engine: ShareEngine = "modern-screenshot"): Promise<Blob> {
+export async function renderToPng(node: HTMLElement, size: PixelSize): Promise<Blob> {
   // A face that is still loading would be measured and embedded as its fallback.
   await document.fonts?.ready;
-  if (engine === "snapdom") {
-    // snapdom multiplies the CSS size by `scale` and then by `dpr`, which defaults to the
-    // screen's, so a 3x phone would come out at 9x. Its toBlob() answers with an SVG unless
-    // asked for a PNG, and `invalidate` stops a repeat capture being served from its memo.
-    const capture = await snapdom(node, { scale: SCALE, dpr: 1, invalidate: true });
-    return capture.toBlob({ format: "png" });
-  }
-  // The width and height are applied to the node before it is drawn, so the output does not
-  // depend on how the browser rounded the node's own box.
-  return domToBlob(node, { scale: SCALE, width: size.width / SCALE, height: size.height / SCALE, type: "image/png" });
+  // The frame is laid out at a third of its image, so this is 3 for every size. It is worked out from the width the browser gave
+  // the frame, so that the image is `size` wide whatever that came to; a node with no layout is the frame it should have been.
+  const scale = node.offsetWidth > 0 ? size.width / node.offsetWidth : SCALE;
+  // snapdom multiplies the CSS size by `scale` and then by `dpr`, which defaults to the
+  // screen's, so a 3x phone would come out at 9x. Its toBlob() answers with an SVG unless
+  // asked for a PNG, and `invalidate` stops a repeat capture being served from its memo.
+  const capture = await snapdom(node, { scale, dpr: 1, invalidate: true });
+  return capture.toBlob({ format: "png" });
 }
 
 /** The Google Fonts CSS for Noto Sans TC 400/700/900, cut down to the distinct characters of `text`. */

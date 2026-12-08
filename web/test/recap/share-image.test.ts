@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { domToBlob } from "modern-screenshot";
 import { snapdom } from "@zumer/snapdom";
 import { cjkSubsetCssUrl, loadShareFonts, renderToPng, SHARE_FONT_STACK } from "@/lib/recap/share-image";
 
-vi.mock("modern-screenshot", () => ({ domToBlob: vi.fn() }));
 vi.mock("@zumer/snapdom", () => ({ snapdom: vi.fn() }));
 
 const FONT_CSS = "@font-face { font-family: 'Noto Sans TC'; font-weight: 700; src: url(https://fonts.gstatic.com/x.woff2) format('woff2'); }";
@@ -15,7 +13,6 @@ function stubFontFaceSet(load: (font: string, text?: string) => Promise<unknown[
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.mocked(domToBlob).mockReset();
   vi.mocked(snapdom).mockReset();
   Reflect.deleteProperty(document, "fonts");
   document.head.querySelectorAll("style[data-recap-fonts]").forEach((style) => style.remove());
@@ -124,38 +121,51 @@ describe("renderToPng", () => {
   const png = new Blob(["png"], { type: "image/png" });
   const size = { width: 1080, height: 1920 };
 
-  it("renders with modern-screenshot at 3x from the node's CSS size", async () => {
-    vi.mocked(domToBlob).mockResolvedValue(png);
+  /** A node that the browser has laid out `width` CSS px wide, which jsdom does not do. */
+  function laidOutAt(width: number): HTMLElement {
     const node = document.createElement("div");
-    await expect(renderToPng(node, size, "modern-screenshot")).resolves.toBe(png);
-    expect(domToBlob).toHaveBeenCalledWith(node, expect.objectContaining({ scale: 3, width: 360, height: 640, type: "image/png" }));
-  });
+    Object.defineProperty(node, "offsetWidth", { value: width, configurable: true });
+    return node;
+  }
 
   it("renders with snapdom at 3x, one pixel per pixel, and asks for a PNG instead of its SVG default", async () => {
     const toBlob = vi.fn(async () => png);
     vi.mocked(snapdom).mockResolvedValue({ toBlob } as never);
-    const node = document.createElement("div");
-    await expect(renderToPng(node, size, "snapdom")).resolves.toBe(png);
-    expect(snapdom).toHaveBeenCalledWith(node, expect.objectContaining({ scale: 3, dpr: 1, invalidate: true }));
+    const node = laidOutAt(360);
+    await expect(renderToPng(node, size)).resolves.toBe(png);
+    expect(snapdom).toHaveBeenCalledWith(node, { scale: 3, dpr: 1, invalidate: true });
     expect(toBlob).toHaveBeenCalledWith({ format: "png" });
+  });
+
+  it("is 3x for a post frame and for the landscape's, which are a third of their images", async () => {
+    vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+    await renderToPng(laidOutAt(360), { width: 1080, height: 1350 });
+    await renderToPng(laidOutAt(400), { width: 1200, height: 630 });
+    expect(vi.mocked(snapdom).mock.calls.map(([, options]) => options?.scale)).toEqual([3, 3]);
+  });
+
+  it("scales a frame to the width of the image, however wide the browser laid the frame out", async () => {
+    vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+    await renderToPng(laidOutAt(300), size);
+    expect(snapdom).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scale: 3.6 }));
+  });
+
+  it("falls back to 3x for a node that has no layout", async () => {
+    vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+    await renderToPng(document.createElement("div"), size);
+    expect(snapdom).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scale: 3 }));
   });
 
   it("waits for the page's fonts before it draws", async () => {
     let release!: () => void;
     const ready = new Promise<void>((resolve) => { release = resolve; });
     Object.defineProperty(document, "fonts", { value: { ready }, configurable: true });
-    vi.mocked(domToBlob).mockResolvedValue(png);
-    const drawing = renderToPng(document.createElement("div"), size, "modern-screenshot");
+    vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+    const drawing = renderToPng(laidOutAt(360), size);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(domToBlob).not.toHaveBeenCalled();
+    expect(snapdom).not.toHaveBeenCalled();
     release();
     await drawing;
-    expect(domToBlob).toHaveBeenCalledOnce();
-  });
-
-  it("sizes a post frame the same way", async () => {
-    vi.mocked(domToBlob).mockResolvedValue(png);
-    await renderToPng(document.createElement("div"), { width: 1080, height: 1350 }, "modern-screenshot");
-    expect(domToBlob).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scale: 3, width: 360, height: 450 }));
+    expect(snapdom).toHaveBeenCalledOnce();
   });
 });
