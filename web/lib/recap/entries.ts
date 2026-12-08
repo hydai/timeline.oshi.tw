@@ -1,9 +1,10 @@
-// What the /recap hub lists (UI §9.3): the periods to pick from, the period that is picked until the reader picks another, and the
-// VTubers who have a recap in it. Plain functions of the published index and the timeline's snapshot, so the page only draws them.
+// What the entry points to the recaps show. The /recap hub lists (UI §9.3) the periods to pick from, the period that is picked until the
+// reader picks another, and the VTubers who have a recap in it. The timeline has the banner on its home page and the link on the page of a
+// VTuber (UI §9.1, §9.2). Plain functions of the published index and the timeline's snapshot, so the pages only draw them.
 import { channelProfiles } from "../channel-aliases";
 import type { Snapshot } from "../types";
 import type { RecapIndex, RecapPeriod } from "./types";
-import { recapPath } from "./views/context";
+import { channelPeriods, periodWords, recapPath } from "./views/context";
 
 /** One of the choices of periods: 「2026 年度」, 「11 月」. `month` is null for a year. */
 export interface HubPeriod { id: string; label: string; year: number; month: number | null }
@@ -103,4 +104,86 @@ export function matchesHubQuery(channel: HubChannel, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return [channel.displayName, channel.name, channel.handle ?? "", channel.group].some((text) => text.toLowerCase().includes(q));
+}
+
+const yearOf = (period: RecapPeriod): number => Number(period.id.slice(0, 4));
+
+/**
+ * Whether a year's recap has its window open at `nowMs`, which is when the entry points of the timeline lead with it (UI §9.1, §9.2). The
+ * window opens when the recap is published, which the index says, and closes at the end of February after the year (`entryWindowEnd`).
+ * A publication date that is no date opens nothing.
+ */
+function isOpenYear(period: RecapPeriod, nowMs: number): boolean {
+  return period.kind === "year" && Date.parse(period.publishedAt) <= nowMs && nowMs < entryWindowEnd(yearOf(period));
+}
+
+/** The banner on the home page (UI §9.1): the newest year whose recap has its window open, or null while there is none. */
+export function homeBanner(index: RecapIndex, nowMs: number): { year: number } | null {
+  const period = index.periods.find((candidate) => isOpenYear(candidate, nowMs));
+  return period ? { year: yearOf(period) } : null;
+}
+
+/**
+ * Where a reader's closing of the banner is kept in `localStorage`: one key for each year, so that the banner of the next year is a new banner
+ * and the one that was closed stays closed.
+ */
+export function bannerDismissKey(year: number): string {
+  return `recap-banner-dismissed:${year}`;
+}
+
+/** The link on the page of a VTuber (UI §9.2): where it goes, what it says, and, on a year's recap, the small line about the months. */
+export interface ChannelRecapLink { href: string; title: string; note: string | null }
+
+/**
+ * 「也有 10 到 12 月的月回顧」: the months of `year` among the VTuber's `periods`, from the first to the last, and 「也有 11 月的月回顧」 for
+ * one. A month of the next year is not one of them. Null when the year has no month recap of theirs.
+ */
+function monthsNote(periods: RecapPeriod[], year: RecapPeriod): string | null {
+  const months = periods
+    .filter((period) => period.kind === "month" && period.id.startsWith(`${year.id}-`))
+    .map((period) => Number(period.id.slice(5)));
+  if (months.length === 0) return null;
+  const first = Math.min(...months);
+  const last = Math.max(...months);
+  return first === last ? `也有 ${first} 月的月回顧` : `也有 ${first} 到 ${last} 月的月回顧`;
+}
+
+/**
+ * The link on the page of a VTuber (UI §9.2). While a year's window is open it leads to that year's recap, with the line about the months
+ * that the VTuber has besides it. At any other time, and when the open year's recap does not list the VTuber, it leads to the VTuber's newest
+ * month recap, or to the newest recap there is when no month lists them, and it has no line. It is null when no period lists the VTuber, which
+ * is also where a VTuber who has withdrawn stands. It names the VTuber as the period it leads to does, as the registry does where that is no name.
+ */
+export function channelRecapLink(index: RecapIndex, channelId: string, slug: string, nowMs: number): ChannelRecapLink | null {
+  // Only the periods that list the VTuber have a say, the newest first, as the index has them.
+  const periods = channelPeriods(index, channelId);
+  const yearRecap = periods.find((period) => isOpenYear(period, nowMs));
+  const target = yearRecap ?? periods.find((period) => period.kind === "month") ?? periods[0];
+  if (!target) return null;
+  const name = target.channels.find((listed) => listed.id === channelId)?.displayName || channelProfiles[channelId]?.name;
+  if (!name) return null;
+  return {
+    href: recapPath(slug, target.id),
+    title: `${name}的 ${periodWords(target).title}`,
+    note: target === yearRecap ? monthsNote(periods, target) : null,
+  };
+}
+
+/**
+ * The index with no VTuber in any period. A page of the timeline is sent the index, and it is seen far more often than a recap is, so each
+ * page is sent what its entry point reads: the banner reads what each year's recap is and when it came out, and not who is in it.
+ */
+export function withoutChannels(index: RecapIndex): RecapIndex {
+  return { ...index, periods: index.periods.map((period) => ({ ...period, channels: [] })) };
+}
+
+/**
+ * The index with only this VTuber listed, in the periods that list them. The link of a VTuber's page reads the periods that list them and, in
+ * those, only them. The periods stay as the index has them, the ones that do not list the VTuber too: what is thinned is the lists.
+ */
+export function withChannelOnly(index: RecapIndex, channelId: string): RecapIndex {
+  return {
+    ...index,
+    periods: index.periods.map((period) => ({ ...period, channels: period.channels.filter((listed) => listed.id === channelId) })),
+  };
 }
