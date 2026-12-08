@@ -42,16 +42,52 @@ describe("NoBreakUnits", () => {
     expect(gluedParts(container)).toEqual(["182 場", "150 天"]);
   });
 
-  it("takes the last digit run of a date, a decimal or a thousands separator, whose characters the browser already keeps together", () => {
+  // Ruling R35: the whole number goes in the span, and not only its last group. A line breaks in the middle of a number where nothing
+  // else is left to break at (a headline sets `overflow-wrap: anywhere`), and it split 「5,」 from 「000 小時」 in the name of a badge.
+  it("takes the whole of a date, a decimal and a thousands separator, with the unit that follows", () => {
     const date = render(<p><NoBreakUnits text="YouTube 全年 · Twitch 10/1 起" /></p>);
-    expect(gluedParts(date.container)).toEqual(["1 起"]);
+    expect(gluedParts(date.container)).toEqual(["10/1 起"]);
     expect(date.container.textContent).toBe("YouTube 全年 · Twitch 10/1 起");
     date.unmount();
     const decimal = render(<p><NoBreakUnits text="最長的一場 11.6 小時" /></p>);
-    expect(gluedParts(decimal.container)).toEqual(["6 小時"]);
+    expect(gluedParts(decimal.container)).toEqual(["11.6 小時"]);
     decimal.unmount();
     const thousands = render(<p><NoBreakUnits text="這一年一共播了 1,620 小時" /></p>);
-    expect(gluedParts(thousands.container)).toEqual(["620 小時"]);
+    expect(gluedParts(thousands.container)).toEqual(["1,620 小時"]);
+  });
+
+  it.each([
+    ["1,620 小時", ["1,620 小時"]],
+    ["平均每週 4.1 場", ["4.1 場"]],
+    ["連續 3/15 天", ["3/15 天"]],
+    ["Twitch 10/1 起", ["10/1 起"]],
+    ["累計 5,000 小時", ["5,000 小時"]],
+    ["累計 1,000,000 場", ["1,000,000 場"]],
+    ["從 2023/8/20 開始收錄", ["2023/8/20 開"]],
+    ["12/28 在 timeline 上累計到 5,000 小時", ["12/28 在", "5,000 小時"]],
+    ["10/1 到 12/31 的直播", ["10/1 到", "12/31 的"]],
+  ])("glues 「%s」 whole, in one span, and leaves its string as it is", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-nowrap");
+  });
+
+  it("still glues only the first character of a word that begins with a unit, after a whole number as after a small one", () => {
+    expect(gluedParts(render(<p><NoBreakUnits text="過了 2 週末" /></p>).container)).toEqual(["2 週"]);
+    expect(gluedParts(render(<p><NoBreakUnits text="過了 1,620 週末" /></p>).container)).toEqual(["1,620 週"]);
+    expect(gluedParts(render(<p><NoBreakUnits text="來了 4.1 小朋友" /></p>).container)).toEqual(["4.1 小"]);
+  });
+
+  it("ends a number where its separator has no digit after it, so that 「3, 5 場」 holds the 5 and not the 3", () => {
+    const { container } = render(<p><NoBreakUnits text="第 3, 5 場" /></p>);
+    expect(gluedParts(container)).toEqual(["5 場"]);
+    expect(container.textContent).toBe("第 3, 5 場");
+  });
+
+  it("leaves a number that has a separator and no CJK character after its space alone", () => {
+    const { container } = render(<p><NoBreakUnits text="1,620 hours · 3/15 on · 4.1 ·" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
   });
 
   // The unit of an hour has two characters, and a line that broke between them left a lone 「時」 (the review of Task 12, R28).

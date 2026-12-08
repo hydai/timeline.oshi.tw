@@ -569,14 +569,15 @@ describe("the summary card", () => {
     expect(name).not.toHaveClass("whitespace-nowrap");
   });
 
-  // 「3 週年」 ends the anniversary a month's highlight tells, and 「18 出」 is held as well: a digit, a space and a CJK character.
+  // 「3 週年」 ends the anniversary a month's highlight tells, and 「11/18 出」 is held as well: a number, a space and a CJK character,
+  // and a date is one number (Ruling R35).
   it("keeps the 「3 週年」 of an anniversary highlight whole", () => {
     const doc = monthDocument();
     doc.summary.highlight = { type: "anniversary", date: "2026-11-18", years: 3, stream: null };
     render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
     const sentence = byWholeText("11/18 出道 3 週年");
     expect(sentence).toHaveClass("text-balance");
-    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["18 出", "3 週年"]);
+    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["11/18 出", "3 週年"]);
   });
 
   it("draws two boxes when the year has no longest stream", () => {
@@ -625,8 +626,8 @@ describe("the summary card", () => {
     render(<SummaryCard view={summaryView(recapContext(monthDocument()))} mode="page" />);
     const sentence = byWholeText("11/24 是 timeline 上的第 500 場");
     expect(sentence).toHaveClass("text-balance");
-    // 「24 是」 is held as well: a digit, a space and a CJK character, whatever the character is.
-    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["24 是", "500 場"]);
+    // 「11/24 是」 is held as well: a number, a space and a CJK character, whatever the character is, and a date is one number (Ruling R35).
+    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
     // The headline holds its period whole (R32), and the numbers inside it keep their own pairs.
     const headline = screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" });
     expect([...headline.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["的 2026 年 11 月", "2026 年", "11 月"]);
