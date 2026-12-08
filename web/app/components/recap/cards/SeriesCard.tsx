@@ -21,10 +21,16 @@ interface Sizes {
  * and no size that reads takes a long one on a line, so it wraps, balanced, under HEADLINE, with the tag set apart so that it
  * breaks between its characters (two or three lines; the post has the room, its list is three rows). It is never held to a line
  * with nowrap, which would run it out of the image, and never cut. (Measured in Chromium 151.)
+ *
+ * In the story frame, whose body is 506 px high, the worst the view can make is three shows and three categories that are all of
+ * twenty characters or more, with a tag of the same length in the headline: 564 px at the page's gaps and a list that gives its names
+ * 42% of its width. The lists are `wide` in an image (BarList), which takes the names to two lines, and the story's gaps and panel are
+ * a little closer than the page's: 486 px, which leaves 10 px under a name of two lines in the identity row, where the identity row
+ * takes 11 px more. (Measured in Chromium 156 and WebKit 27.)
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { gap: "gap-3.5", headline: "text-[30px]", panel: "px-4 py-3.5" },
-  story: { gap: "gap-3", headline: "text-[32px]", panel: "px-4 py-3.5" },
+  story: { gap: "gap-2.5", headline: "text-[32px]", panel: "px-3.5 py-3" },
   post: { gap: "gap-2.5", headline: "text-[24px]", panel: "px-3.5 py-3" },
 };
 
@@ -57,6 +63,8 @@ function Headline({ view }: { view: SeriesView }) {
 export function SeriesCard({ view, mode }: { view: SeriesView; mode: CardMode }) {
   const sizes = SIZES[mode];
   const post = mode === "post";
+  // The image has no scrolling: its lists give their names the wide column (BarList), which keeps the longest names to two lines.
+  const wide = mode !== "page";
   const shows = view.series.length > 0;
   const categories = view.categories && (!post || !shows) ? view.categories : null;
   return (
@@ -71,13 +79,13 @@ export function SeriesCard({ view, mode }: { view: SeriesView; mode: CardMode })
         </p>
       )}
       <div className={`flex flex-col gap-3 rounded-[24px] ${PANEL} ${sizes.panel}`}>
-        {shows && <BarList bars={view.series} color="#F472B6" />}
+        {shows && <BarList bars={view.series} color="#F472B6" wide={wide} />}
         {categories && (
           <div className="flex flex-col gap-2">
             <p className="text-[12.5px] font-bold text-balance text-[#CBD5E1]">
               <NoBreakUnits text={categories.heading} />
             </p>
-            <BarList bars={categories.bars} color="#3B82F6" />
+            <BarList bars={categories.bars} color="#3B82F6" wide={wide} />
           </div>
         )}
       </div>

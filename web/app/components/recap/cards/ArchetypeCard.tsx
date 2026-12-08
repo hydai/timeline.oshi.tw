@@ -24,6 +24,11 @@ interface Sizes {
  * less room around and between them, and the weekly average on the line of its panel's name, which saves a line. At a body of 312 px
  * the typical post is 284 px high, as high as the posts of the rhythm and the records (283), and the story 376. The capsule 歌回系
  * adds 28 px to the post and 34 to the story.
+ *
+ * In the post frame, whose body is 320 px wide and 316 high (306 under a name of two lines in the identity row), a VTuber who streams
+ * all day, with the note of both platforms under the headline, is 316 px, and one with the capsule 312. The post leaves out the
+ * second part of that note (`firstClause`, UI §7.3), which takes them to 296 and 291, and the typical post, 284, to 263. (Measured
+ * in Chromium 156 and WebKit 27.)
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { gap: "gap-3.5", headline: "text-[36px]", window: "text-[15px]", panel: "gap-1.5 px-4 py-3.5", bar: "h-[10px]", marker: "h-4 w-4" },
@@ -36,6 +41,16 @@ const DAY_FILLS = ["bg-[#F9A8D4]", "bg-[#F472B6]", "bg-[#EC4899]", "bg-[#DB2777]
 
 /** A share of a track as a CSS percentage that is exact to the hundredth. */
 const percent = (fraction: number): string => `${Math.round(fraction * 10000) / 100}%`;
+
+/**
+ * The note under the headline, for a post (UI §7.3: a post leaves out the second part of the note). The sentence of the stretch says
+ * which days were judged, and for a VTuber whose Twitch data starts in the year it goes on after a comma to say that both platforms
+ * had data in it. A post keeps the first part, which is what was judged, and that is the line of 20 px the post does not have to spare.
+ */
+const firstClause = (sentence: string): string => {
+  const comma = sentence.indexOf("，");
+  return comma < 0 ? sentence : `${sentence.slice(0, comma)}。`;
+};
 
 /** A panel of the night, which is what a time and a rhythm are each drawn on. */
 function Panel({ testid, label, aside, sizes, children }: { testid: string; label: string; aside?: string; sizes: Sizes; children: ReactNode }) {
@@ -205,7 +220,7 @@ export function ArchetypeCard({ view, mode }: { view: ArchetypeView; mode: CardM
         <span className={`self-start px-3 py-1 text-[12.5px] leading-none font-bold text-[#F9A8D4] ${PANEL_PILL}`}>{view.flavor}</span>
       )}
       <p className={`${sizes.window} leading-[1.6] text-balance text-[#CBD5E1]`}>
-        <NoBreakUnits text={view.window} />
+        <NoBreakUnits text={mode === "post" ? firstClause(view.window) : view.window} />
       </p>
       {view.time.kind === "band" ? <BandPanel panel={view.time} sizes={sizes} /> : <AlldayPanel panel={view.time} sizes={sizes} />}
       <Panel testid="cadence-panel" label="節奏" aside={mode === "post" ? view.cadence.label : undefined} sizes={sizes}>

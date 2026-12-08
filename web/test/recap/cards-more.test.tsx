@@ -111,6 +111,19 @@ describe("the bar list", () => {
     for (const row of screen.getAllByRole("listitem")) expect(row).toHaveClass("contents");
   });
 
+  // The frame of an image is 320 px wide and has no scrolling: a name of twenty characters takes three lines in a column of 42% of the
+  // list (120 px) and two in 56% (160 px), which is what lets the list of the longest names stay inside the frame. The names that are
+  // shorter than the column do not make it wider, so it costs the bars nothing when the names are short.
+  it("gives the names up to 56% of the list, and not 42%, when it is asked to be wide", () => {
+    const bars = [{ label: "a", value: "1 場", ratio: 1 }];
+    const narrow = render(<BarList bars={bars} color="#F472B6" />);
+    expect(screen.getByRole("list")).toHaveClass("grid-cols-[fit-content(42%)_minmax(0,1fr)_max-content]");
+    narrow.unmount();
+    render(<BarList bars={bars} color="#F472B6" wide />);
+    expect(screen.getByRole("list")).toHaveClass("grid-cols-[fit-content(56%)_minmax(0,1fr)_max-content]");
+    expect(screen.getByRole("list").className).not.toContain("42%");
+  });
+
   it("lets a long name wrap inside its column, and never cuts it off", () => {
     render(<BarList bars={[{ label: "ドラゴンクエストXI過ぎ去りし時を求めて", value: "4 場", ratio: 1 }]} color="#F472B6" />);
     const name = screen.getByText("ドラゴンクエストXI過ぎ去りし時を求めて");
@@ -206,6 +219,18 @@ describe("the series card", () => {
     render(seriesCard("post", year((doc) => { doc.content!.series = []; })));
     expect(screen.getAllByRole("list")).toHaveLength(1);
     expect(within(screen.getByRole("list")).getAllByRole("listitem")[0]!.textContent).toBe("Just Chatting40 小時");
+  });
+
+  it("gives the names of the story and the post the wide column of the list, and the page the narrow one", () => {
+    const columns = (mode: CardMode) => {
+      const { unmount } = render(seriesCard(mode));
+      const classes = screen.getAllByRole("list").map((list) => list.className.match(/fit-content\((\d+)%\)/)?.[1]);
+      unmount();
+      return classes;
+    };
+    expect(columns("page")).toEqual(["42", "42"]);
+    expect(columns("story")).toEqual(["56", "56"]);
+    expect(columns("post")).toEqual(["56"]);
   });
 
   it("draws the panel of the lists, 24 px round", () => {
@@ -608,10 +633,28 @@ describe("the archetype card", () => {
   it("draws the post image with a headline of one line and the same two panels, smaller", () => {
     render(archetypeCard("post"));
     expect(screen.getByRole("heading", { name: "黃金時段 × 穩定" })).toHaveClass("whitespace-nowrap", "text-[28px]");
-    expect(byWholeText("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。")).toBeInTheDocument();
+    expect(byWholeText("看的是 10/1 到 12/31 的直播。")).toBeInTheDocument();
     expect(screen.getByTestId("time-panel")).toBeInTheDocument();
     expect(screen.getByTestId("cadence-panel")).toBeInTheDocument();
     expect(screen.queryByText(/怎麼分的/)).toBeNull();
+  });
+
+  // UI §7.3: a post leaves out the second part of the note under the headline. For the stretch that is what it adds after the comma,
+  // that both platforms had data in it, which is a line of the 20 px the post does not have to spare (the type is 316 px of 306).
+  it("leaves out what the sentence of the stretch says after its comma in the post, and keeps the whole sentence in the story", () => {
+    const post = render(archetypeCard("post"));
+    expect(screen.queryByText(/這段期間兩個平台都有資料/)).toBeNull();
+    post.unmount();
+    render(archetypeCard("story"));
+    expect(byWholeText("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。")).toBeInTheDocument();
+  });
+
+  it("keeps a sentence of the stretch that has no comma as it is in the post", () => {
+    const whole = render(archetypeCard("post", year((doc) => { doc.archetype!.window.from = doc.period.from; })));
+    expect(byWholeText("看的是這一年所有的直播。")).toBeInTheDocument();
+    whole.unmount();
+    render(archetypeCard("post", year((doc) => { doc.coverage.twitch = null; })));
+    expect(byWholeText("看的是 10/1 到 12/31 的直播。")).toBeInTheDocument();
   });
 
   it("puts the weekly average on the line of the name of its panel in the post, to save the line, and under the name in the others", () => {
@@ -726,6 +769,38 @@ describe("the badges card", () => {
     expect(container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
   });
 
+  // Three to a row, a cell is 101 px wide and its description takes two or three lines of 11 px: eleven badges are four rows of cells
+  // that are 103 to 135 px high, which is 590 px against the 506 px that the body of a story has. So from seven badges, which are
+  // three to a row, the story keeps the icon and the name of each badge, and the description stays on the page.
+  it("draws the story image of seven or more badges, which are three to a row, with the icon and the name and no description", () => {
+    const seven = year((doc) => { doc.badges!.push({ id: "marathon", tier: 1, value: 744, from: null, to: null }); });
+    const { container } = render(badgesCard("story", seven));
+    expect(screen.getByTestId("badge-grid")).toHaveAttribute("data-columns", "3");
+    expect(screen.getAllByTestId("badge")).toHaveLength(7);
+    expect(screen.getAllByTestId("badge-name").map((name) => name.textContent)).toContain("12 小時耐久");
+    expect(container.querySelectorAll("[data-icon]")).toHaveLength(7);
+    expect(screen.queryByText(/這一年播了/)).toBeNull();
+    expect(screen.queryByText(/天天開台/)).toBeNull();
+    expect(container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
+  });
+
+  it("keeps the descriptions in the story image of six badges or fewer, which are two to a row", () => {
+    const { container } = render(badgesCard("story"));
+    expect(screen.getByTestId("badge-grid")).toHaveAttribute("data-columns", "2");
+    expect(byWholeText("這一年播了 512 小時")).toBeInTheDocument();
+    expect(container.querySelectorAll("[data-icon]")).toHaveLength(6);
+  });
+
+  // The post's names are chips in the same three columns, 79 px inside a cell of 101 with its border and 10 px sides, and 「累計 1,000 場」
+  // is 81 px in WebKit, which does not break the 「1,000 場」 of its glued pair. With 8 px sides, like the cells of the page, it is 83.
+  it("gives the chips of the post the 8 px sides of the cells of three columns", () => {
+    render(badgesCard("post", year((doc) => { doc.badges!.push({ id: "marathon", tier: 1, value: 744, from: null, to: null }); })));
+    for (const badge of screen.getAllByTestId("badge")) {
+      expect(badge).toHaveClass("px-2");
+      expect(badge).not.toHaveClass("px-2.5");
+    }
+  });
+
   it("draws the post image with the names of the badges only, and a headline of one line", () => {
     const { container } = render(badgesCard("post"));
     expect(screen.getByRole("heading", { name: "拿到 6 個成就" })).toHaveClass("whitespace-nowrap", "text-[24px]");
@@ -775,7 +850,10 @@ describe("the five cards together", () => {
         return texts;
       });
       expect(story!.filter((text) => !page!.includes(text))).toEqual([]);
-      expect(post!.filter((text) => !story!.includes(text))).toEqual([]);
+      // A sentence that the post cuts short after its first clause (the stretch of the type, 「…的直播，這段期間…」 to 「…的直播。」) shows
+      // less than the story's whole sentence: its words are the story's, and its period closes the clause.
+      const lessThanStory = (text: string) => story!.includes(text) || (text.endsWith("。") && story!.some((other) => other.startsWith(text.slice(0, -1))));
+      expect(post!.filter((text) => !lessThanStory(text))).toEqual([]);
     }
   });
 
