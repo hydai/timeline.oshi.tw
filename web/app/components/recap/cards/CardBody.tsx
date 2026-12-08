@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { RecapContext } from "@/lib/recap/views/context";
 import type { CardView } from "@/lib/recap/views/labels";
 import { BookendsCard } from "./BookendsCard";
@@ -11,8 +12,12 @@ export type CardMode = "page" | "story" | "post";
 /**
  * The body of one card, which the page and each share image draw from the same view (Tasks 12 to 15). `view.id` narrows the view
  * to the one card that draws it. A card that is not drawn yet is the words of the view: its label, its headline and its share line.
+ *
+ * It is memoized. The deck holds every card of a recap and draws itself again each time the card in view changes (its counter and
+ * its dots are state). A body is a pure function of its view, which the viewer builds once, so a swipe draws none of the other
+ * cards again.
  */
-export function CardBody({ view, mode }: { view: CardView; mode: CardMode; ctx: RecapContext }) {
+export const CardBody = memo(function CardBody({ view, mode }: { view: CardView; mode: CardMode; ctx: RecapContext }) {
   switch (view.id) {
     case "cover": return <CoverCard view={view} mode={mode} />;
     case "totals": return <TotalsCard view={view} mode={mode} />;
@@ -27,4 +32,4 @@ export function CardBody({ view, mode }: { view: CardView; mode: CardMode; ctx: 
         </div>
       );
   }
-}
+});
