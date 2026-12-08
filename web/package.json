@@ -16,10 +16,12 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@zumer/snapdom": "^3.10.0",
+    "lucide-react": "^1.49.0",
+    "modern-screenshot": "^4.7.0",
     "next": "^16.3.8",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "lucide-react": "^1.49.0"
+    "react-dom": "^19.3.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { domToBlob } from "modern-screenshot";
+import { snapdom } from "@zumer/snapdom";
+import { cjkSubsetCssUrl, loadShareFonts, renderToPng, SHARE_FONT_STACK } from "@/lib/recap/share-image";
+
+vi.mock("modern-screenshot", () => ({ domToBlob: vi.fn() }));
+vi.mock("@zumer/snapdom", () => ({ snapdom: vi.fn() }));
+
+const FONT_CSS = "@font-face { font-family: 'Noto Sans TC'; font-weight: 700; src: url(https://fonts.gstatic.com/x.woff2) format('woff2'); }";
+
+// jsdom ships no FontFaceSet, so a test that needs one installs it and takes it away again.
+function stubFontFaceSet(load: (font: string, text?: string) => Promise<unknown[]>) {
+  Object.defineProperty(document, "fonts", { value: { load }, configurable: true });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.mocked(domToBlob).mockReset();
+  vi.mocked(snapdom).mockReset();
+  Reflect.deleteProperty(document, "fonts");
+  document.head.querySelectorAll("style[data-recap-fonts]").forEach((style) => style.remove());
+});
+
+describe("cjkSubsetCssUrl", () => {
+  it("asks Google Fonts for each distinct character once, in three weights", () => {
+    const url = new URL(cjkSubsetCssUrl("直播直播 512"));
+    expect(url.origin + url.pathname).toBe("https://fonts.googleapis.com/css2");
+    expect(url.searchParams.get("family")).toBe("Noto Sans TC:wght@400;700;900");
+    expect(url.searchParams.get("text")).toBe("直播 512");
+    expect(url.searchParams.get("display")).toBe("block");
+  });
+});
+
+describe("loadShareFonts", () => {
+  it("resolves false when the font CSS cannot be fetched", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    await expect(loadShareFonts("直播")).resolves.toBe(false);
+    expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+  });
+
+  it("resolves false when Google Fonts answers with an error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 400 }));
+    await expect(loadShareFonts("直播")).resolves.toBe(false);
+    expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+  });
+
+  it("injects the subset under its own family name", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
+    await expect(loadShareFonts("直播")).resolves.toBe(true);
+    const style = document.querySelector("style[data-recap-fonts]")!;
+    expect(style.textContent).toContain("'Recap Noto Sans TC'");
+    expect(style.textContent).not.toContain("'Noto Sans TC'");
+  });
+
+  it("keeps one style element, the newest", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockImplementationOnce(async () => new Response(FONT_CSS.replace("x.woff2", "first.woff2")));
+    fetchMock.mockImplementationOnce(async () => new Response(FONT_CSS.replace("x.woff2", "second.woff2")));
+    await loadShareFonts("直播");
+    await loadShareFonts("回顧");
+    const styles = document.querySelectorAll("style[data-recap-fonts]");
+    expect(styles).toHaveLength(1);
+    expect(styles[0]!.textContent).toContain("second.woff2");
+  });
+
+  it("waits for the three weights of the subset to load", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
+    const load = vi.fn(async () => [{}]);
+    stubFontFaceSet(load);
+    await expect(loadShareFonts("直播")).resolves.toBe(true);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load).toHaveBeenCalledWith('400 16px "Recap Noto Sans TC"', "直播");
+    expect(load).toHaveBeenCalledWith('700 16px "Recap Noto Sans TC"', "直播");
+    expect(load).toHaveBeenCalledWith('900 16px "Recap Noto Sans TC"', "直播");
+  });
+
+  it("resolves false when a font file cannot be loaded", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
+    stubFontFaceSet(async () => { throw new DOMException("font failed", "NetworkError"); });
+    await expect(loadShareFonts("直播")).resolves.toBe(false);
+  });
+
+  it("resolves false when the injected CSS defines no face for the family", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("/* nothing */"));
+    stubFontFaceSet(async () => []);
+    await expect(loadShareFonts("直播")).resolves.toBe(false);
+  });
+});
+
+describe("SHARE_FONT_STACK", () => {
+  it("lists DM Sans, then the subset, then the system fonts", () => {
+    expect(SHARE_FONT_STACK).toBe(
+      'var(--font-dm-sans), "DM Sans", "Recap Noto Sans TC", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif',
+    );
+  });
+});
+
+describe("renderToPng", () => {
+  const png = new Blob(["png"], { type: "image/png" });
+  const size = { width: 1080, height: 1920 };
+
+  it("renders with modern-screenshot at 3x from the node's CSS size", async () => {
+    vi.mocked(domToBlob).mockResolvedValue(png);
+    const node = document.createElement("div");
+    await expect(renderToPng(node, size, "modern-screenshot")).resolves.toBe(png);
+    expect(domToBlob).toHaveBeenCalledWith(node, expect.objectContaining({ scale: 3, width: 360, height: 640, type: "image/png" }));
+  });
+
+  it("renders with snapdom at 3x, one pixel per pixel, and asks for a PNG instead of its SVG default", async () => {
+    const toBlob = vi.fn(async () => png);
+    vi.mocked(snapdom).mockResolvedValue({ toBlob } as never);
+    const node = document.createElement("div");
+    await expect(renderToPng(node, size, "snapdom")).resolves.toBe(png);
+    expect(snapdom).toHaveBeenCalledWith(node, expect.objectContaining({ scale: 3, dpr: 1, invalidate: true }));
+    expect(toBlob).toHaveBeenCalledWith({ format: "png" });
+  });
+
+  it("waits for the page's fonts before it draws", async () => {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => { release = resolve; });
+    Object.defineProperty(document, "fonts", { value: { ready }, configurable: true });
+    vi.mocked(domToBlob).mockResolvedValue(png);
+    const drawing = renderToPng(document.createElement("div"), size, "modern-screenshot");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(domToBlob).not.toHaveBeenCalled();
+    release();
+    await drawing;
+    expect(domToBlob).toHaveBeenCalledOnce();
+  });
+
+  it("sizes a post frame the same way", async () => {
+    vi.mocked(domToBlob).mockResolvedValue(png);
+    await renderToPng(document.createElement("div"), { width: 1080, height: 1350 }, "modern-screenshot");
+    expect(domToBlob).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scale: 3, width: 360, height: 450 }));
+  });
+});
