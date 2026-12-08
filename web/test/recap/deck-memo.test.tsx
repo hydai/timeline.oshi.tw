@@ -6,11 +6,11 @@ import { cardViews } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext } from "../fixtures/recap";
 
 // A deck holds every card of a recap and re-renders each time the card in view changes (the counter, the dots and the button
-// are its state). A card's body is a pure function of its view, so the cards that did not change must not be drawn again: a
-// swipe would otherwise draw every body of the deck again. Two bodies are counted here, the totals card (before the one in
-// view) and the first and last card (after it).
+// are its state). A card's body is a pure function of its view, so the cards that did not change must not be drawn again:
+// the rhythm and the calendar cards hold their own state and draw hundreds of cells, which a swipe would otherwise redraw
+// eleven times over. Two bodies are counted here, the totals card (before the one in view) and the rhythm card (after it).
 
-const draws = vi.hoisted(() => ({ totals: 0, bookends: 0 }));
+const draws = vi.hoisted(() => ({ totals: 0, rhythm: 0 }));
 
 vi.mock("@/app/components/recap/cards/TotalsCard", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/app/components/recap/cards/TotalsCard")>();
@@ -23,13 +23,13 @@ vi.mock("@/app/components/recap/cards/TotalsCard", async (importOriginal) => {
   };
 });
 
-vi.mock("@/app/components/recap/cards/BookendsCard", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/app/components/recap/cards/BookendsCard")>();
+vi.mock("@/app/components/recap/cards/RhythmCard", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/app/components/recap/cards/RhythmCard")>();
   return {
     ...actual,
-    BookendsCard: (props: ComponentProps<typeof actual.BookendsCard>) => {
-      draws.bookends += 1;
-      return createElement(actual.BookendsCard, props);
+    RhythmCard: (props: ComponentProps<typeof actual.RhythmCard>) => {
+      draws.rhythm += 1;
+      return createElement(actual.RhythmCard, props);
     },
   };
 });
@@ -39,7 +39,7 @@ const CARD = 660;
 
 beforeEach(() => {
   draws.totals = 0;
-  draws.bookends = 0;
+  draws.rhythm = 0;
   // The deck opens on the card that the address names, and a scroll of the test before this one wrote its card there.
   window.history.replaceState(null, "", "/recap/2026/mina");
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
@@ -66,7 +66,7 @@ describe("the deck's card bodies", () => {
   it("draws each body once, and none again when the deck moves to another card", () => {
     const ctx = recapContext();
     render(<RecapDeck ctx={ctx} views={cardViews(ctx)} />);
-    expect(draws).toEqual({ totals: 1, bookends: 1 });
+    expect(draws).toEqual({ totals: 1, rhythm: 1 });
     scrollToCard(2);
     // The deck did move (its counter is state of its own), and still no card's body was drawn again.
     expect(screen.getByText("3 / 12")).toBeInTheDocument();
@@ -74,17 +74,17 @@ describe("the deck's card bodies", () => {
     expect(screen.getByText("2 / 12")).toBeInTheDocument();
     scrollToCard(3);
     expect(screen.getByText("4 / 12")).toBeInTheDocument();
-    expect(draws).toEqual({ totals: 1, bookends: 1 });
+    expect(draws).toEqual({ totals: 1, rhythm: 1 });
   });
 
   it("draws a body again when its view is another one, which memoizing must not hide", () => {
     const ctx = recapContext();
     const { rerender } = render(<RecapDeck ctx={ctx} views={cardViews(ctx)} />);
-    expect(draws).toEqual({ totals: 1, bookends: 1 });
+    expect(draws).toEqual({ totals: 1, rhythm: 1 });
     const month = recapContext(monthDocument());
     rerender(<RecapDeck ctx={month} views={cardViews(month)} />);
-    // The bodies of a month are other views: both cards are drawn again for the other document, and its deck has no rhythm card.
-    expect(draws).toEqual({ totals: 2, bookends: 2 });
+    // A month has no rhythm card: its totals card is drawn again for the other document, and its deck has no rhythm card.
+    expect(draws).toEqual({ totals: 2, rhythm: 1 });
     expect(screen.queryByRole("region", { name: "作息" })).toBeNull();
   });
 });
