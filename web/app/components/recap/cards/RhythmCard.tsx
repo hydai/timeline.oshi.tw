@@ -21,10 +21,14 @@ interface Sizes {
  * two lines in a 312 px body however the hour is worded, and the longest wording, 「最常在半夜 12 點半開台」, still fits in two.
  * The post's stays on one line (UI §7.4), at the size where that longest wording fits 312 px with room to spare, and its chart is
  * shorter, as a post is. How a headline breaks its lines, whatever its size, is HEADLINE's.
+ *
+ * The story is 38 px in its frame, whose body is 320 px. The wording for starts that are scattered has one character, 「播」, where the
+ * other has 「開台」, and 「最常在晚上 8 點播」 is 324 px at 40: 4 px more than the body, which Chromium wraps and WebKit leaves on one
+ * line, out past the edge. At 38 it is 308 and is one line in both, and 「開台」 (346 px) and the longest hour take two as before.
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { gap: "gap-3.5", headline: "text-[30px]", weekday: "text-[15px]", chart: "h-[130px]" },
-  story: { gap: "gap-3", headline: "text-[40px]", weekday: "text-[15px]", chart: "h-[124px]" },
+  story: { gap: "gap-3", headline: "text-[38px]", weekday: "text-[15px]", chart: "h-[124px]" },
   post: { gap: "gap-2.5", headline: "text-[26px] whitespace-nowrap", weekday: "text-[14px]", chart: "h-[100px]" },
 };
 

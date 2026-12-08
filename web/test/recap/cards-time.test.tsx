@@ -231,7 +231,10 @@ describe("the rhythm card", () => {
 
   it("draws the story image with the chart, the note without the hint to tap, and nothing to press", async () => {
     const { container } = render(rhythmCard("story"));
-    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toHaveClass("text-[40px]");
+    // 38 px, not 40: the wording for starts that are scattered, 「最常在晚上 8 點播」, is 324 px at 40, 4 px more than the 320 px of the
+    // frame's body, and WebKit leaves it on one line, past the edge, where Chromium wraps it. At 38 it is 308 and goes on one line in
+    // both, and the wording that has 「開台」 (346 px) and the longest hour (「最常在半夜 12 點半開台」) still take two.
+    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toHaveClass("text-[38px]");
     expect(byWholeText("週四開得最勤，這一年開了 33 場。")).toBeInTheDocument();
     expect(byWholeText("晚上 10 點播最多")).toBeInTheDocument();
     expect(screen.getAllByTestId(/^hour-bar-/)).toHaveLength(12);

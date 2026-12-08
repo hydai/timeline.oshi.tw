@@ -28,6 +28,12 @@ interface Sizes {
  * The page is RecapRecords of the design. The story takes a little less of each row, so that three rows fit under the headline
  * (UI §7.4) with a title of up to three lines whole; a longer one is cut there, which bounds the height of the three rows.
  * The post is the compact one: the name of the record and its number share a line, and the title is clamped to one.
+ *
+ * The cut stays in the story frame (Task 15). Its body is 506 px, 496 under a name of two lines in the identity row, and the worst
+ * the view can make, a longest stream and a latest sign-off whose titles take three lines each, is 480: a fourth line is 19.5 px, so
+ * a title of any length whole would not fit, and one more line on either row would not either. A title is whole up to about 43
+ * full-width characters, since the date and the time before it take 12 of the 56 em that three lines of the row's 242 px hold.
+ * (Measured in Chromium 156 and WebKit 27.)
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: {
