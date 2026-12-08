@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 
 /**
  * Where the stars are (UI §11.1): nine white dots of 1 to 1.5 px at 0.5 to 0.9 opacity. They stay where they are and never
- * twinkle, so a screenshot or a recording of the page shows the same sky as the page.
+ * twinkle, so a screenshot or a recording of the page shows the same sky as the page. The link previews draw the same sky.
  */
-const STARS = [
+export const STARS = [
   { left: "8%", top: "6%", size: 1.5, opacity: 0.9 },
   { left: "27%", top: "12%", size: 1, opacity: 0.6 },
   { left: "46%", top: "4%", size: 1.5, opacity: 0.75 },
