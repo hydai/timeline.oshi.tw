@@ -411,6 +411,21 @@ describe("the link on the page of a VTuber", () => {
     expect(link.textContent).toBe("Hitomi的 2026 年 12 月直播回顧");
   });
 
+  // hydai, 2026-12-09: a lone character on the last line of a title is a defect. The title is the name of the VTuber and the words of the
+  // period, so it wraps at a name of some length: it is balanced, and each number in it is held to its unit.
+  it.each([
+    ["a year's", JANUARY, "Hitomi的 2026 直播回顧", ["2026 直"]],
+    ["a month's", MARCH, "Hitomi的 2026 年 12 月直播回顧", ["2026 年", "12 月"]],
+  ])("balances its title, and holds the numbers of %s to their units", async (_which, now, words, pairs) => {
+    vi.setSystemTime(now);
+    serve(json(indexOfHitomi()));
+    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    const title = screen.getByRole("link", { name: /的 2026 / }).querySelector("span.block")!;
+    expect(title).toHaveTextContent(words);
+    expect(title).toHaveClass("text-balance");
+    expect([...title.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(pairs);
+  });
+
   it("is not there for a VTuber the index does not list", async () => {
     serve(json(recapIndex()));
     await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi(recapIndex()) });

@@ -522,6 +522,49 @@ describe("when there is nothing to show", () => {
   });
 });
 
+// hydai, 2026-12-09: a lone character on the last line of a heading, a label or a short sentence is a defect. A heading and a name that
+// wrap are balanced, and a number is held to its unit.
+describe("where its lines break", () => {
+  /** The pairs of a number and its unit that the text holds together: the spans that a line does not break in. */
+  const held = (element: HTMLElement) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+
+  it("balances the heading, and holds the numbers of a year's and of a month's to their units", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    const year = screen.getByRole("heading", { level: 1, name: "2026 直播回顧" });
+    expect(year).toHaveClass("text-balance");
+    expect(held(year)).toEqual(["2026 直"]);
+    await user.click(chip("11 月"));
+    const month = screen.getByRole("heading", { level: 1, name: "2026 年 11 月直播回顧" });
+    expect(month).toHaveClass("text-balance");
+    expect(held(month)).toEqual(["2026 年", "11 月"]);
+  });
+
+  it.each<[string, Answers]>([
+    ["nothing is published", { [INDEX_URL]: status(404) }],
+    ["the recaps cannot be read", { [INDEX_URL]: status(500) }],
+  ])("balances the bare heading of the hub when %s", async (_why, answers) => {
+    stubFetch(published(answers));
+    render(<RecapHub />);
+    expect(await screen.findByRole("heading", { level: 1, name: "直播回顧" })).toHaveClass("text-balance");
+  });
+
+  it("balances the description of a year and of a month", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    expect(screen.getByText(YEAR_DESCRIPTION)).toHaveClass("text-balance");
+    await user.click(chip("11 月"));
+    expect(screen.getByText(MONTH_DESCRIPTION)).toHaveClass("text-balance");
+  });
+
+  it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {
+    await openHub();
+    for (const name of ["Hitomi", "銀河 Galaxy", NAME_22]) {
+      expect(within(gridLink(name)).getByText(name)).toHaveClass("text-balance", "break-words");
+    }
+  });
+});
+
 describe("while it loads, and in the exported page", () => {
   it("shows the night with where the heading will be, and 「載入中」 for those who cannot see it: no spinner, and no list yet", async () => {
     let release!: (response: Response) => void;

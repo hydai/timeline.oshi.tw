@@ -533,16 +533,69 @@ describe("the summary image", () => {
   it("shows who and when, the coverage, the hours, the four pills, the address and the footnote", () => {
     const text = textOfSummary(AVATAR);
     for (const shown of [
-      "汐月ミナ的 2026", "YouTube 全年 · Twitch 10/1 起", "512", "小時", "182 場", "168 天", "最長 11.6 小時", "黃金時段 × 穩定",
+      "汐月ミナ的\u00a02026", "YouTube 全年 · Twitch 10/1 起", "512", "小時", "182 場", "168 天", "最長 11.6 小時", "黃金時段 × 穩定",
       "timeline.oshi.tw/recap/2026/mina", "非官方統計 · 算到 2026/12/31",
     ]) expect(text).toContain(shown);
   });
 
-  it("is the summary view's own strings: the pills are the shared ones, and nothing is counted again", () => {
+  it("is the summary view's own strings, the period of the headline held whole by no-break spaces: the pills are the shared ones, and nothing is counted again", () => {
     const text = textOfSummary(AVATAR);
     expect(text).toBe(
+      `汐月ミナ的\u00a02026${view.coverage}${view.hours}小時182 場168 天最長 11.6 小時黃金時段 × 穩定${view.url}${view.footnote}`,
+    );
+    expect(text.replaceAll("\u00a0", " ")).toBe(
       `${view.headline}${view.coverage}${view.hours}小時182 場168 天最長 11.6 小時黃金時段 × 穩定${view.url}${view.footnote}`,
     );
+  });
+
+  // Ruling R42: the landscape share image draws the same headline, and both break its lines the same way. Satori breaks a line by the
+  // Unicode line breaking rules, so the period stays whole at its no-break spaces and a number stays with its unit.
+  const headlineStyle = (name: string): string => {
+    const doc = yearDocument();
+    doc.channel.displayName = name;
+    return /style="([^"]*font-weight:900;line-height:1\.15[^"]*)"/.exec(markup(AVATAR, summaryView(recapContext(doc))))![1]!;
+  };
+
+  // Satori's balance measures a text in lines that its clamp has already cut off after two, so with a clamp it cannot tell two lines from
+  // more: it shrinks the width to half of the longest line, and cuts off the end of a headline that fits in two (the review of the whole
+  // branch: 「星野ユメカ 3 週年記念ライブ的 2026」 came out as 「星野ユメカ」 and 「3 週年記念ライ…」). So a headline that goes in two lines is
+  // balanced and has no clamp, and one that does not is clamped and not balanced.
+  it.each([
+    ["汐月ミナ", "a line"],
+    ["音魂ヒビク / Otodama Hibiku", "two lines"],
+    ["星野ユメカ 3 週年記念ライブ", "two lines, with a number in it"],
+  ])("balances the lines of a headline that goes in two, and gives it no clamp: %s (%s)", (name) => {
+    const style = headlineStyle(name);
+    expect(style).toContain("text-wrap:balance");
+    expect(style).not.toContain("line-clamp");
+  });
+
+  it("cuts off a headline that does not go in two lines at 14 px after two, and does not balance it", () => {
+    const style = headlineStyle("あ".repeat(40));
+    expect(style).toContain("line-clamp:2");
+    expect(style).not.toContain("text-wrap");
+    expect(style).toContain("font-size:42px");
+  });
+
+  it("never asks satori for a balance and a clamp together", () => {
+    for (const name of ["汐月ミナ", "音魂ヒビク / Otodama Hibiku", "あ".repeat(31), "あ".repeat(32), LONGEST_NAME, "あ".repeat(80)]) {
+      const style = headlineStyle(name);
+      expect(style.includes("text-wrap:balance") && style.includes("line-clamp"), name).toBe(false);
+      expect(style.includes("text-wrap:balance") || style.includes("line-clamp:2"), name).toBe(true);
+    }
+  });
+
+  // Satori draws U+2060, the word joiner of the share image, as a gap as wide as a space, and U+FEFF, which breaks no line either, as
+  // nothing (Ruling R43, check (d)): the two characters of a unit are held by that one.
+  it("holds a number in a name to its unit, and the two characters of the unit to each other, with no word joiner in it", () => {
+    const named = (name: string) => {
+      const doc = yearDocument();
+      doc.channel.displayName = name;
+      return textOfSummary(AVATAR, summaryView(recapContext(doc)));
+    };
+    expect(named("星見ミナ 3 週年紀念")).toContain("星見ミナ 3\u00a0週\ufeff年紀念的\u00a02026");
+    expect(named("連續 8 小時的星見ミナ")).toContain("連續 8\u00a0小\ufeff時的星見ミナ的\u00a02026");
+    expect(named("星見ミナ 3 週年紀念")).not.toContain("\u2060");
   });
 
   it("leaves out a pill whose value is missing", () => {
