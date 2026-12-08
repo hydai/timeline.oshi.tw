@@ -16,13 +16,17 @@ function barsOf(rows: { label: string; value: string; amount: number }[]): Bar[]
 }
 
 export interface SeriesView extends CardBase {
-  id: "series"; sub: string | null; series: Bar[]; categories: { heading: string; bars: Bar[] } | null;
+  id: "series"; headlineUser: string; sub: string | null; series: Bar[]; categories: { heading: string; bars: Bar[] } | null;
 }
 
 /**
  * The headline is the show that ran the most, or the Twitch category with the most time when there is no show (UI §6.7).
  * Each list runs longest first, and rows with the same number keep the order of the document, which is how the Worker
  * broke the tie. The categories end with 「其他」, the time of the ones that did not make the top.
+ *
+ * `headlineUser` is the part of the headline that is the VTuber's own words, the show in its brackets or the category, and it is
+ * what ends the headline either way. A card sets it apart from the rest, which is fixed copy: a headline is broken for copy of
+ * a known length, and these words can be anything up to 24 characters.
  */
 export function seriesView(ctx: RecapContext): SeriesView {
   const { doc } = ctx;
@@ -34,12 +38,15 @@ export function seriesView(ctx: RecapContext): SeriesView {
   const [topCategory] = categories;
 
   let headline: string;
+  let headlineUser: string;
   let sub: string | null;
   if (topShow) {
-    headline = `最常開的是〈${topShow.tag}〉`;
+    headlineUser = `〈${topShow.tag}〉`;
+    headline = `最常開的是${headlineUser}`;
     sub = `${periodWords(doc.period).span}開了 ${formatCount(topShow.sessions)} 場。`;
   } else if (topCategory) {
-    headline = `在 Twitch 上最常播 ${topCategory.name}`;
+    headlineUser = topCategory.name;
+    headline = `在 Twitch 上最常播 ${headlineUser}`;
     sub = null;
   } else {
     throw new Error("recap card series has no data");
@@ -50,7 +57,7 @@ export function seriesView(ctx: RecapContext): SeriesView {
   const heading = twitchFrom && twitchFrom > doc.period.from ? `Twitch 上的分類 · ${monthDay(twitchFrom)} 起` : "Twitch 上的分類";
   const rest = content.twitchOtherMinutes;
   return {
-    id: "series", label: "招牌節目", headline, shareLine: headline, sub,
+    id: "series", label: "招牌節目", headline, headlineUser, shareLine: headline, sub,
     series: barsOf(series.map((show) => ({ label: `〈${show.tag}〉`, value: `${formatCount(show.sessions)} 場`, amount: show.sessions }))),
     categories: categories.length === 0 ? null : {
       heading,

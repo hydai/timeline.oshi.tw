@@ -1,11 +1,16 @@
 import { memo } from "react";
 import type { RecapContext } from "@/lib/recap/views/context";
 import type { CardView } from "@/lib/recap/views/labels";
+import { ArchetypeCard } from "./ArchetypeCard";
+import { BadgesCard } from "./BadgesCard";
 import { BookendsCard } from "./BookendsCard";
 import { CalendarCard } from "./CalendarCard";
 import { CoverCard } from "./CoverCard";
+import { MilestonesCard } from "./MilestonesCard";
+import { PlatformsCard } from "./PlatformsCard";
 import { RecordsCard } from "./RecordsCard";
 import { RhythmCard } from "./RhythmCard";
+import { SeriesCard } from "./SeriesCard";
 import { SummaryCard } from "./SummaryCard";
 import { TotalsCard } from "./TotalsCard";
 
@@ -14,7 +19,7 @@ export type CardMode = "page" | "story" | "post";
 
 /**
  * The body of one card, which the page and each share image draw from the same view (Tasks 12 to 15). `view.id` narrows the view
- * to the one card that draws it. A card that is not drawn yet is the words of the view: its label, its headline and its share line.
+ * to the one card that draws it, and every card of phase 1 has one, so the switch has no case left over.
  *
  * It is memoized. The deck holds every card of a recap and draws itself again each time the card in view changes (its counter and
  * its dots are state). A body is a pure function of its view, which the viewer builds once, so a swipe draws none of the other
@@ -28,14 +33,11 @@ export const CardBody = memo(function CardBody({ view, mode }: { view: CardView;
     case "calendar": return <CalendarCard view={view} mode={mode} />;
     case "records": return <RecordsCard view={view} mode={mode} />;
     case "bookends": return <BookendsCard view={view} mode={mode} />;
+    case "series": return <SeriesCard view={view} mode={mode} />;
+    case "platforms": return <PlatformsCard view={view} mode={mode} />;
+    case "milestones": return <MilestonesCard view={view} mode={mode} />;
+    case "archetype": return <ArchetypeCard view={view} mode={mode} />;
+    case "badges": return <BadgesCard view={view} mode={mode} />;
     case "summary": return <SummaryCard view={view} mode={mode} />;
-    default:
-      return (
-        <div className="text-center">
-          <p className="text-[13px] font-semibold text-[#CBD5E1]">{view.label}</p>
-          <h2 className="mt-3 text-[28px] leading-tight font-black text-[#F8FAFC]">{view.headline}</h2>
-          {view.shareLine && <p className="mt-4 text-[15px] text-[#E2E8F0]">{view.shareLine}</p>}
-        </div>
-      );
   }
 });

@@ -39,7 +39,17 @@ export type TimePanel =
   | { kind: "band"; name: string; percent: number; threshold: number; note: string }
   | { kind: "allday"; shares: { name: string; percent: number }[]; note: string };
 
-export interface CadencePanel { label: string; position: number; zones: { name: string; from: number; to: number | null }[] }
+/**
+ * One of the three zones of the cadence track: its name, the weekly average it starts at (the number the axis prints under its
+ * start), and where it lies on the track, `start` to `end`, as fractions from 0 at the left end to 1 at the right.
+ */
+export interface CadenceZone { name: string; from: number; start: number; end: number }
+
+/**
+ * The weekly average on a track: the sentence that says it, `position` of the marker on the track, from 0 to 1, the three zones
+ * that cut the track, and the label of the track's right end (UI §6.12). The card draws what it is given and no more.
+ */
+export interface CadencePanel { label: string; position: number; endLabel: string; zones: CadenceZone[] }
 
 export interface ArchetypeView extends CardBase {
   id: "archetype"; flavor: "歌回系" | null; window: string; time: TimePanel; cadence: CadencePanel; footer: string; aboutHref: string;
@@ -68,17 +78,28 @@ function timePanel({ time, evidence, rules }: Archetype): TimePanel {
 /** The track of the cadence panel runs from no sessions a week to this many; a channel past it sits at its end. */
 const TRACK_SESSIONS_PER_WEEK = 7;
 
-/** Three zones cut at the document's own thresholds: under `steady` is 隨性, from `steady` to `high` is 穩定, and from `high` on is 高頻. */
+/** Where a weekly average lies on the track, from 0 at the left end to 1 at the right: one past either end is held to it. */
+const alongTrack = (sessionsPerWeek: number): number =>
+  Math.min(Math.max(sessionsPerWeek, 0), TRACK_SESSIONS_PER_WEEK) / TRACK_SESSIONS_PER_WEEK;
+
+/**
+ * Three zones cut at the document's own thresholds: under `steady` is 隨性, from `steady` to `high` is 穩定, and from `high` on is
+ * 高頻, which runs to the end of the track. The marker is where the weekly average is. Every place on the track is worked out here,
+ * from the one length above, so that the card divides nothing and the zones, the marker and the end label cannot disagree.
+ */
 function cadencePanel({ evidence, rules }: Archetype): CadencePanel {
   const { steady, high } = rules.cadence;
-  const perWeek = evidence.sessionsPerWeek;
+  const steadyAt = alongTrack(steady);
+  // A rule whose `high` is under its `steady` would give a zone of negative length: it has none instead.
+  const highAt = Math.max(alongTrack(high), steadyAt);
   return {
-    label: `平均每週 ${oneDecimal(perWeek)} 場`,
-    position: Math.min(Math.max(perWeek, 0), TRACK_SESSIONS_PER_WEEK) / TRACK_SESSIONS_PER_WEEK,
+    label: `平均每週 ${oneDecimal(evidence.sessionsPerWeek)} 場`,
+    position: alongTrack(evidence.sessionsPerWeek),
+    endLabel: `${TRACK_SESSIONS_PER_WEEK} 場以上`,
     zones: [
-      { name: CADENCE_NAMES.casual, from: 0, to: steady },
-      { name: CADENCE_NAMES.steady, from: steady, to: high },
-      { name: CADENCE_NAMES.high, from: high, to: null },
+      { name: CADENCE_NAMES.casual, from: 0, start: 0, end: steadyAt },
+      { name: CADENCE_NAMES.steady, from: steady, start: steadyAt, end: highAt },
+      { name: CADENCE_NAMES.high, from: high, start: highAt, end: 1 },
     ],
   };
 }

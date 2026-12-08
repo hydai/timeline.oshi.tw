@@ -62,6 +62,23 @@ describe("the series card", () => {
     expect(seriesView(recapContext(twitchOnly)).shareLine).toBe("在 Twitch 上最常播 Just Chatting");
   });
 
+  // The card sets this part of the headline apart (it is the VTuber's own words, which a headline's line breaking suits badly), and
+  // finds it by where the headline ends, so it must be what ends the headline in both wordings.
+  it("gives the part of the headline that is the VTuber's own words, which is what ends it", () => {
+    const show = seriesView(recapContext());
+    expect(show.headlineUser).toBe("〈深夜雜談〉");
+    expect(show.headline.endsWith(show.headlineUser)).toBe(true);
+    const twitchOnly = yearDocument(); twitchOnly.content!.series = [];
+    const category = seriesView(recapContext(twitchOnly));
+    expect(category.headlineUser).toBe("Just Chatting");
+    expect(category.headline.endsWith(category.headlineUser)).toBe(true);
+    // A name that is in the words around it too: the words of the VTuber are still the last of the headline.
+    twitchOnly.content!.twitchCategories[0]!.name = "Twitch";
+    const named = seriesView(recapContext(twitchOnly));
+    expect(named).toMatchObject({ headline: "在 Twitch 上最常播 Twitch", headlineUser: "Twitch" });
+    expect(named.headline.lastIndexOf(named.headlineUser)).toBe("在 Twitch 上最常播 ".length);
+  });
+
   it("adds the date Twitch starts to the categories' heading only when it starts after the period does", () => {
     const heading = (from: string | null) => {
       const doc = yearDocument(); doc.coverage.twitch = from === null ? null : { from };
