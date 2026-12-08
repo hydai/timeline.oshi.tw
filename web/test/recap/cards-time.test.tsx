@@ -344,7 +344,7 @@ describe("the calendar card of a year", () => {
     expect(tip).toBeEmptyDOMElement();
     await userEvent.click(dayOf("2026-03-05"));
     expect(byWholeText("3/5（四）· 4.2 小時")).toBeInTheDocument();
-    expect(gluedIn(byWholeText("3/5（四）· 4.2 小時"))).toEqual(["2 小時"]);
+    expect(gluedIn(byWholeText("3/5（四）· 4.2 小時"))).toEqual(["4.2 小時"]);
     expect(dayOf("2026-03-05")).toHaveAttribute("data-streak", "true");
     await userEvent.hover(dayOf("2026-03-01"));
     expect(tip).toHaveTextContent("3/1（日）· 沒開台");
@@ -397,7 +397,7 @@ describe("the calendar card of a year", () => {
     expect(gluedIn(headline)).toEqual(["14 天"]);
     const sub = byWholeText("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。");
     expect(sub).toHaveClass("text-balance");
-    expect(gluedIn(sub)).toEqual(["2 到", "15 天", "10 月", "22 場", "1 起"]);
+    expect(gluedIn(sub)).toEqual(["3/2 到", "3/15 天", "10 月", "22 場", "10/1 起"]);
     expect(screen.getByText("年曆")).toHaveClass("text-balance");
   });
 
@@ -634,9 +634,10 @@ describe("the records card", () => {
     const headline = screen.getByRole("heading", { name: "這一年最拚的時候" });
     expect(headline).toHaveClass("text-balance", "font-black", "break-keep");
     for (const label of ["最長的一場", "播最久的一天", "最晚收播", "紀錄"]) expect(screen.getByText(label)).toHaveClass("text-balance");
-    const value = byWholeText("11.6 小時");
+    // The whole of 「11.6 小時」 is one glued span (Ruling R35), so the query finds that span, and the value is the paragraph around it.
+    const value = byWholeText("11.6 小時").closest("p")!;
     expect(value).toHaveClass("text-balance", "text-[24px]", "font-black", "tabular-nums");
-    expect(gluedIn(value)).toEqual(["6 小時"]);
+    expect(gluedIn(value)).toEqual(["11.6 小時"]);
     expect(gluedIn(byWholeText("8/15（六）開的 2 場加起來"))).toEqual(["2 場"]);
     // A stream's title is not balanced (that would cut it in two), but a browser that can keeps its last line from being a character or two.
     expect(byWholeText(LONGEST)).toHaveClass("text-pretty");
