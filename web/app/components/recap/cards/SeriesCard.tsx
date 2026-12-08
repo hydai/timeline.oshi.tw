@@ -13,7 +13,8 @@ interface Sizes {
 
 /**
  * The page is RecapSeries of the design (the headline 30 px). The story's headline is 32 px: 「最常開的是〈深夜雜談〉」 is 352 px on a
- * line, in a body of 312, so it takes two. A tag of one or two characters takes one line, and a long one three or four.
+ * line, in a body of 312, so it takes two. By the length of the tag in full-width characters, one or two take one line, three to
+ * twelve take two, thirteen to twenty-one take three, and twenty-two to twenty-four take four. (Measured in Chromium 151.)
  *
  * The post's is 24 px and keeps it (Ruling R37). It is sized for a short tag: 「最常開的是〈深夜雜談〉」 is 264 px of the 312, one
  * line, and so is any tag of up to five full-width characters, 24 px each. The tag is the VTuber's own words, up to 24 characters,

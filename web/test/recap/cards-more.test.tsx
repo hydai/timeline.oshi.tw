@@ -329,7 +329,7 @@ describe("the platforms card", () => {
     ["a start in the middle of a month, and almost all of the time", (doc) => {
       doc.platforms!.window.from = "2026-10-15"; doc.platforms!.youtube.minutes = 100; doc.platforms!.twitch.minutes = 5000;
     }, "10/15 起，幾乎全部的時間在 Twitch"],
-  ])("writes %s as one whole headline in the post", (_name, change, wording) => {
+  ])("writes %s in full, at the post size and under HEADLINE, held to no line and cut by nothing", (_name, change, wording) => {
     render(platformsCard("post", year(change)));
     const headline = screen.getByRole("heading", { name: wording });
     expect(headline.textContent).toBe(wording);
@@ -573,6 +573,8 @@ describe("the archetype card", () => {
     expect(segments.map((segment) => segment.style.flexGrow)).toEqual(["24", "26", "27", "23"]);
     expect(segments.map((segment) => segment.getAttribute("data-band"))).toEqual(["晨間", "午後", "黃金時段", "深夜"]);
     expect(within(panel).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["晨間 24%", "午後 26%", "黃金時段 27%", "深夜 23%"]);
+    // Ruling R38: the shares are counters like the percent of the band, so they are set in tabular figures.
+    for (const item of within(panel).getAllByRole("listitem")) expect(item).toHaveClass("tabular-nums");
     expect(within(panel).getByText("每個時段都有播，沒有特別集中在哪一段")).toBeInTheDocument();
     expect(within(panel).queryByTestId("threshold-tick")).toBeNull();
   });

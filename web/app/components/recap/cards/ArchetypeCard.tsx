@@ -116,7 +116,7 @@ function AlldayPanel({ panel, sizes }: { panel: Extract<TimePanel, { kind: "alld
       </div>
       <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
         {panel.shares.map((share, index) => (
-          <li key={share.name} className="flex items-center gap-1.5 text-[12px] leading-[1.4] font-semibold text-[#E2E8F0]">
+          <li key={share.name} className="flex items-center gap-1.5 text-[12px] leading-[1.4] font-semibold text-[#E2E8F0] tabular-nums">
             <span aria-hidden="true" className={`h-2 w-2 flex-none rounded-[2px] ${DAY_FILLS[index] ?? DAY_FILLS[0]}`} />
             {share.name} {share.percent}%
           </li>
