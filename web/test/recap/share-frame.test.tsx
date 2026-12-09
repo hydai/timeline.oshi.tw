@@ -339,9 +339,19 @@ describe("no box-shadow", () => {
       eachCard(context, (container, where) => {
         frames += 1;
         expect(container.innerHTML, where).not.toMatch(/shadow/i);
+        // A ring utility is a box-shadow too (`ring-2`, `inset-ring`): it does not say "shadow" anywhere in the markup.
+        const rings = [...container.querySelectorAll("[class]")].flatMap((element) => [...element.classList].filter((token) => /^(?:[\w-]+:)*(?:inset-)?ring(?:-|$)/.test(token)));
+        expect(rings, where).toEqual([]);
       });
     }
     expect(frames).toBeGreaterThan(20);
+  });
+
+  it("catches a ring utility, which is a box-shadow that does not say so", () => {
+    const element = document.createElement("div");
+    element.className = "rounded-full focus-visible:ring-2 inset-ring-1 ring-white/10 ringed";
+    const rings = [...element.classList].filter((token) => /^(?:[\w-]+:)*(?:inset-)?ring(?:-|$)/.test(token));
+    expect(rings).toEqual(["focus-visible:ring-2", "inset-ring-1", "ring-white/10"]);
   });
 
   it("rings the avatar of the identity row with a wrapper of 2 px", () => {
