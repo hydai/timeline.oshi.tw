@@ -255,7 +255,7 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
         <div className="mx-auto flex w-full max-w-[420px] flex-col gap-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 pt-1">
-              <h2 id={titleId} className="text-[18px] leading-[1.3] font-extrabold">分享這張卡</h2>
+              <h2 id={titleId} className="text-[18px] leading-[1.3] font-black">分享這張卡</h2>
               <p className="mt-0.5 text-[13px] leading-[1.4] whitespace-nowrap text-[#CBD5E1]">{`${view.label} · 第 ${position} 張，共 ${total} 張`}</p>
             </div>
             <button

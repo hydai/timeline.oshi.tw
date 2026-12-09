@@ -118,6 +118,16 @@ describe("the dialog", () => {
     expect(byWholeText("作息 · 第 3 張，共 12 張")).toBeInTheDocument();
   });
 
+  // The review of Task 15 (M1): the site loads DM Sans in 400, 500, 600, 700 and 900, and the UI design says to use 900 where the
+  // canvas has 800 (§11.4). The title is a heading of the night look, as the headline of a card is: 900.
+  it("never sets a weight of 800, and its title is as heavy as the headlines of the cards", async () => {
+    await renderPanel();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "分享這張卡" })).toHaveClass("font-black");
+    const heavy = [dialog, ...dialog.querySelectorAll("[class]")].filter((element) => /font-extrabold|font-\[800\]/.test(element.getAttribute("class") ?? ""));
+    expect(heavy.map((element) => element.outerHTML.slice(0, 80))).toEqual([]);
+  });
+
   it("is the share sheet's color, a sheet on a phone and a dialog 420 px wide from 768 px", async () => {
     await renderPanel();
     const dialog = screen.getByRole("dialog");
