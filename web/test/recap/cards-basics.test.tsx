@@ -27,9 +27,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // No React warning from any of these renders: a missing key, an unknown prop, a state update outside act().
-  expect(console.error).not.toHaveBeenCalled();
+  // What was logged is read before the spy is taken off, and checked after: a test that fails does not hand its spy to the next one.
+  const errors = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
   vi.restoreAllMocks();
+  // No React warning from any of these renders: a missing key, an unknown prop, a state update outside act().
+  expect(errors).toEqual([]);
 });
 
 /** The index of the fixture with no month of 汐月ミナ's published: only her year. */
