@@ -8,8 +8,9 @@
 // left; on the right the name and period, the coverage, the hours and the pills; under both, the address and the footnote.
 import type { ReactNode } from "react";
 import { STARS } from "@/app/components/recap/NightBackground";
+import { ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
 import { displayUrl } from "@/lib/recap/format";
-import { landscapeHeadlineSize } from "@/lib/recap/landscape";
+import { landscapeHeadline, landscapeHeadlineFits, landscapeHeadlineSize } from "@/lib/recap/landscape";
 import { GENERIC_PREVIEW_LINE } from "@/lib/recap/og";
 import { landscapePills } from "@/lib/recap/share";
 import type { SummaryView } from "@/lib/recap/views/labels";
@@ -88,7 +89,10 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
  * A channel's year (UI §8): the avatar, who and which year, the coverage, the hours, the pills, the address and the footnote. Every
  * string is the summary view's. `avatar` is the picture as a data URL, or null for the initial. A headline that does not go on a line at
  * full size is set smaller and wraps (`landscapeHeadlineSize`, which the share panel's landscape image takes its size from too), and
- * one that is still too long is cut off after two lines, with an ellipsis, rather than let a third push the rest off the image.
+ * one that is still too long is cut off after two lines, with an ellipsis, rather than let a third push the rest off the image. The lines
+ * of a headline that goes in two are balanced, and the period and the numbers of the name are held whole (`landscapeHeadline`, which the
+ * share panel's image writes it with too), so that no line ends on a lone character. The two characters of 「小時」 and 「週年」 are held
+ * by a zero width no-break space: satori draws the word joiner of the share image as a gap as wide as a space.
  */
 export function OgSummary({ view, avatar }: { view: SummaryView; avatar: string | null }) {
   return (
@@ -96,8 +100,15 @@ export function OgSummary({ view, avatar }: { view: SummaryView; avatar: string 
       <div style={{ display: "flex", flex: 1, alignItems: "center" }}>
         <Avatar src={avatar} name={view.name} size={u(AVATAR)} />
         <div style={{ display: "flex", flexDirection: "column", flex: 1, marginLeft: u(AVATAR_GAP) }}>
-          {/* Satori clamps the lines of a block, and not of a flex box. */}
-          <div style={{ display: "block", fontSize: u(landscapeHeadlineSize(view.headline)), fontWeight: 900, lineHeight: 1.15, lineClamp: 2 }}>{view.headline}</div>
+          {/* Satori clamps the lines of a block, and not of a flex box. A clamp and a balance cannot be asked for together: see landscapeHeadlineFits. */}
+          <div
+            style={{
+              display: "block", fontSize: u(landscapeHeadlineSize(view.headline)), fontWeight: 900, lineHeight: 1.15,
+              ...(landscapeHeadlineFits(view.headline) ? { textWrap: "balance" } : { lineClamp: 2 }),
+            }}
+          >
+            {landscapeHeadline(view, { joiner: ZERO_WIDTH_NO_BREAK_SPACE })}
+          </div>
           <div style={{ display: "flex", marginTop: u(3), fontSize: u(11), color: "#CBD5E1" }}>{view.coverage}</div>
           <div style={{ display: "flex", alignItems: "baseline", marginTop: u(6) }}>
             <div
