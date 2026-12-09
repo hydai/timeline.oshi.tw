@@ -232,9 +232,22 @@ body {
   animation: picker-dropdown-in 120ms ease-out;
 }
 
+/* The recap's share panel fades in and slides up 150 ms, as a sheet and as a dialog (UI §11.6). */
+@keyframes share-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.share-sheet {
+  animation: share-sheet-in 150ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .picker-panel,
-  .menu-panel {
+  .menu-panel,
+  .share-sheet {
     animation: none;
   }
 }
@@ -265,10 +278,24 @@ body {
   outline-offset: 2px;
 }
 
+/* The share panel takes the focus when it opens, so that a screen reader starts at its heading. The sheet is not a control: the ring
+   belongs to the buttons and links in it, and a sheet opened by the keyboard would otherwise be outlined as a whole. */
+.recap-night .share-sheet:focus-visible {
+  outline: none;
+}
+
 /* A card's content area fades its last 24 px with a mask, and a mask clips an element's own outline to its border box, so a
    ring 2 px out would not show on it. This one is drawn 2 px in, over the padding that the area keeps clear of its content. */
 .recap-night [data-overflow]:focus-visible {
   outline-offset: -2px;
+}
+
+/* The dismiss button of a share link's manual fallback (useShareLink) belongs to the whole site, and it draws a ring of its own, a
+   box-shadow, when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer
+   cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the attribute that the
+   hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
+.recap-night [data-share-dismiss]:focus-visible {
+  box-shadow: none;
 }
 
 /* Text in the gradient of the night's two accents (UI §11.1). */

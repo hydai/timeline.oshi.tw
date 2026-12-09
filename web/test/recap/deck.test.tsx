@@ -10,6 +10,14 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
 
+// The share panel draws an image when it opens, with an engine that needs a real browser: here it draws a blob at once.
+vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/recap/share-image")>()),
+  renderToPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+  loadShareFonts: vi.fn(async () => true),
+  warmShareEngine: vi.fn(),
+}));
+
 // The deck of a recap (UI §5.2 to §5.4): one full-height card at a time, snapped into place, with a top bar, a row of
 // dots and a 「下一張」 button over it. jsdom lays nothing out, so the tests give the scroller the height of the visible
 // part of an iPhone's Safari, 660 px (UI §5.2), and read its position back as card = scrollTop / 660.
@@ -639,6 +647,19 @@ describe("a card's content area", () => {
     expect(declarationsOf(".recap-night [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
   });
 
+  // The review of Task 15, M3: the dismiss button of a share link (useShareLink) is the site's, and it draws a ring of its own, a box-shadow,
+  // when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer cannot undo the
+  // outline, since the rule above is in none, so the button's own ring goes by its attribute, and the night's outline is the ring that stays.
+  it("draws one ring on the dismiss button of a share link: the night's outline, with none of the button's own", () => {
+    expect(declarationsOf(".recap-night [data-share-dismiss]:focus-visible")).toBe("box-shadow: none;");
+  });
+
+  it("leaves the rest of the site its ring: nothing outside the night is told to take one off", () => {
+    expect(GLOBALS_CSS.match(/[^{}]*data-share-dismiss[^{]*\{/g)?.map((selector) => selector.trim())).toEqual([
+      ".recap-night [data-share-dismiss]:focus-visible {",
+    ]);
+  });
+
   it("is in every card, and only one in each", () => {
     renderDeck();
     for (const section of screen.getAllByRole("region")) expect(section.querySelectorAll("[data-overflow]")).toHaveLength(1);
@@ -693,5 +714,175 @@ describe("a card's content area", () => {
     link.focus();
     await userEvent.keyboard("{ArrowDown}");
     expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sharing from the deck", () => {
+  beforeEach(() => {
+    let blobs = 0;
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: vi.fn(() => `blob:deck-${++blobs}`) });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: vi.fn() });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  const clipboard = () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    return writeText;
+  };
+
+  it("puts 「分享這張」 in the bottom bar as a pink capsule that fills it, beside the round 「下一張」", () => {
+    renderDeck();
+    const share = screen.getByRole("button", { name: "分享這張" });
+    const next = screen.getByRole("button", { name: "下一張" });
+    expect(share.parentElement).toBe(next.parentElement);
+    expect(share.parentElement).toHaveClass("gap-3", "h-12", "bottom-4");
+    expect(share).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-[28px]", "bg-[#DB2777]", "text-white");
+    expect(share).toHaveClass("shadow-[0_10px_30px_rgba(219,39,119,0.45)]");
+    // The share is the main thing to do, so it comes first; the round button for the next card is at the end of the bar.
+    expect(share.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("opens the share panel for the card in view", async () => {
+    const user = userEvent.setup();
+    const { scroller } = renderDeck();
+    scrollToCard(scroller, 2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    const dialog = screen.getByRole("dialog", { name: "分享這張卡" });
+    expect(within(dialog).getByText("作息 · 第 3 張，共 12 張")).toBeInTheDocument();
+    expect(dialog).toHaveFocus();
+    expect(await screen.findByRole("img", { name: "作息的分享圖" })).toBeInTheDocument();
+  });
+
+  it("opens it for another card when another card is in view", async () => {
+    const user = userEvent.setup();
+    const { scroller } = renderDeck();
+    scrollToCard(scroller, 3);
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    expect(within(screen.getByRole("dialog")).getByText("年曆 · 第 4 張，共 12 張")).toBeInTheDocument();
+    await screen.findByRole("img", { name: "年曆的分享圖" });
+  });
+
+  it("opens it inside the night, as a sibling of the column, so that the focus ring is the night's and the column can be left as it is", async () => {
+    const user = userEvent.setup();
+    renderDeck();
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.closest(".recap-night")).not.toBeNull();
+    expect(dialog.closest("main")).toBeNull();
+    await screen.findByRole("img", { name: "封面的分享圖" });
+  });
+
+  it.each([
+    ["Escape", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+    ["「關閉」", (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "關閉" }))],
+    ["the backdrop", (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByTestId("share-backdrop"))],
+  ])("gives the focus back to 「分享這張」 when %s closes the panel", async (_, close) => {
+    const user = userEvent.setup();
+    renderDeck();
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    await screen.findByRole("img", { name: "封面的分享圖" });
+    await close(user);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "分享這張" })).toHaveFocus();
+  });
+
+  it("gives the focus back to the button that was pressed even when the press did not focus it, as a tap in Safari does not", async () => {
+    const user = userEvent.setup();
+    renderDeck();
+    const share = screen.getByRole("button", { name: "分享這張" });
+    fireEvent.click(share);
+    expect(share).not.toHaveFocus();
+    await screen.findByRole("img", { name: "封面的分享圖" });
+    await user.keyboard("{Escape}");
+    expect(share).toHaveFocus();
+  });
+
+  it("leaves the keys to the panel while it is open", async () => {
+    const user = userEvent.setup();
+    const { scrollTo } = renderDeck();
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    await user.keyboard("{ArrowDown}{PageDown}{End} ");
+    expect(scrollTo).not.toHaveBeenCalled();
+    await screen.findByRole("img", { name: "封面的分享圖" });
+  });
+
+  it("opens the panel again, for the card then in view, after it has been closed", async () => {
+    const user = userEvent.setup();
+    const { scroller } = renderDeck();
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    await screen.findByRole("img", { name: "封面的分享圖" });
+    await user.keyboard("{Escape}");
+    scrollToCard(scroller, 4);
+    await user.click(screen.getByRole("button", { name: "分享這張" }));
+    expect(within(screen.getByRole("dialog")).getByText("紀錄 · 第 5 張，共 12 張")).toBeInTheDocument();
+    await screen.findByRole("img", { name: "紀錄的分享圖" });
+  });
+
+  describe("on the summary", () => {
+    it("has 「分享圖片」 and 「複製連結」 in the bar, in place of 「分享這張」 and 「下一張」", () => {
+      const { scroller } = renderDeck();
+      scrollToCard(scroller, 11);
+      expect(screen.queryByRole("button", { name: "分享這張" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "下一張" })).toBeNull();
+      const share = screen.getByRole("button", { name: "分享圖片" });
+      const copy = screen.getByRole("button", { name: "複製連結" });
+      expect(share.parentElement).toBe(copy.parentElement);
+      expect(share.parentElement).toHaveClass("gap-3", "h-12", "bottom-4", "pointer-events-none");
+      expect(share).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-[28px]", "bg-[#DB2777]", "text-white");
+      expect(copy).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-[28px]", "text-[#F8FAFC]");
+      expect(copy).not.toHaveClass("bg-[#DB2777]");
+    });
+
+    it("opens the share panel for the summary, which has the landscape image too", async () => {
+      const user = userEvent.setup();
+      const { scroller } = renderDeck();
+      scrollToCard(scroller, 11);
+      await user.click(screen.getByRole("button", { name: "分享圖片" }));
+      const dialog = screen.getByRole("dialog", { name: "分享這張卡" });
+      expect(within(dialog).getByText("總結 · 第 12 張，共 12 張")).toBeInTheDocument();
+      expect(within(within(dialog).getByRole("radiogroup", { name: "圖片尺寸" })).getAllByRole("radio")).toHaveLength(3);
+      await screen.findByRole("img", { name: "總結的分享圖" });
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "分享圖片" })).toHaveFocus();
+    });
+
+    it("copies the summary's address with 「複製連結」, and says so", async () => {
+      const user = userEvent.setup();
+      const writeText = clipboard();
+      const { scroller } = renderDeck();
+      scrollToCard(scroller, 11);
+      await user.click(screen.getByRole("button", { name: "複製連結" }));
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/recap/2026/mina#summary`);
+      expect(await screen.findByText("已複製分享連結")).toBeInTheDocument();
+    });
+
+    it("copies a month's with its month", async () => {
+      const user = userEvent.setup();
+      const writeText = clipboard();
+      const ctx = recapContext(monthDocument());
+      const { scroller } = renderDeck({ ctx, url: "/recap/2026/mina?month=11" });
+      scrollToCard(scroller, 5);
+      await user.click(screen.getByRole("button", { name: "複製連結" }));
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/recap/2026/mina?month=11#summary`);
+      await screen.findByText("已複製分享連結");
+    });
+
+    it("clears what the copy said when the deck moves to another card", async () => {
+      const user = userEvent.setup();
+      clipboard();
+      const { scroller } = renderDeck();
+      scrollToCard(scroller, 11);
+      await user.click(screen.getByRole("button", { name: "複製連結" }));
+      await screen.findByText("已複製分享連結");
+      scrollToCard(scroller, 10);
+      expect(screen.queryByText("已複製分享連結")).toBeNull();
+    });
   });
 });
