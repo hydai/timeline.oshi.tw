@@ -369,20 +369,44 @@ async function readMirrorFile(root, requestUrl) {
 }
 
 /**
- * The mirror as a static site: GET and HEAD for the files under `root`, with `Access-Control-Allow-Origin: *` on every
- * answer (a 404 as well, so that the page can tell a recap that is missing from one that is blocked), and no caching.
- * Everything in the mirror is JSON.
+ * Whether a page of this origin may read the mirror (Ruling R41): a page of this machine, the dev server that the operator checks the
+ * recaps in, by any of the names of this machine, on any port. The origin is written the way a browser writes it, with the scheme in
+ * lower case and no path, so nothing else is let in: not another site, not a host that only starts or ends like these (`localhost.example.com`),
+ * not an origin with no port, and not `null`, which a file or a sandboxed frame sends.
+ */
+function isLocalOrigin(origin) {
+  return typeof origin === "string" && /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9][0-9]{0,4}$/.test(origin) && Number(origin.slice(origin.lastIndexOf(":") + 1)) <= 65535;
+}
+
+/**
+ * The headers every answer of the mirror has: no caching, `Vary: Origin` because what the answer lets in depends on it, and, for a page
+ * of this machine, `Access-Control-Allow-Origin` with the origin of that page. No other origin gets an access-control header at all.
+ */
+function mirrorHeaders(request) {
+  const origin = request.headers.origin;
+  return { "Cache-Control": "no-store", Vary: "Origin", ...(isLocalOrigin(origin) ? { "Access-Control-Allow-Origin": origin } : {}) };
+}
+
+/**
+ * The mirror as a static site: GET and HEAD for the files under `root`, which the pages of this machine may read (`mirrorHeaders`) on
+ * every answer (a 404 as well, so that the page can tell a recap that is missing from one that is blocked), and no caching.
+ * Everything in the mirror is JSON. The recaps in it are not published, so no page of another site may read them.
  */
 function createMirrorServer(root) {
-  const headers = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
   return createServer(async (request, response) => {
+    const headers = mirrorHeaders(request);
     try {
       if (request.method === "OPTIONS") {
         response.writeHead(204, {
           ...headers,
-          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-          "Access-Control-Allow-Headers": request.headers["access-control-request-headers"] ?? "*",
-          "Access-Control-Max-Age": "600",
+          // What a preflight asks for is granted to the pages that were let in, and to nobody else.
+          ...(headers["Access-Control-Allow-Origin"] === undefined
+            ? {}
+            : {
+                "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+                "Access-Control-Allow-Headers": request.headers["access-control-request-headers"] ?? "*",
+                "Access-Control-Max-Age": "600",
+              }),
         });
         response.end();
         return;

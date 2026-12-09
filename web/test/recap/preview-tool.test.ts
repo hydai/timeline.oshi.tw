@@ -357,6 +357,18 @@ function raw(preview: Preview, path: string, method = "GET", headers: Record<str
   });
 }
 
+/** The origins of the pages of this machine, which the mirror lets read it: the dev server, by any of the names of this machine (Ruling R41). */
+const LOCAL_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000", "http://localhost:4321", "http://127.0.0.1:8080", "http://[::1]:65535"];
+
+/** What a page of another site, a page of a look-alike host and a page with no origin of its own send: none of them may read the mirror. */
+const OTHER_ORIGINS = [
+  "https://example.com", "http://example.com", "http://example.com:3000", "https://localhost:3000", "https://127.0.0.1:3000", "https://[::1]:3000",
+  "http://localhost", "http://127.0.0.1", "http://localhost.example.com:3000", "http://127.0.0.1.example.com:3000", "http://example.com:3000/localhost:3000",
+  "http://evil-localhost:3000", "http://localhost:3000.example.com", "http://localhost:3000/", "http://localhost:3000/x", "http://user@localhost:3000",
+  "http://localhost:0", "http://localhost:65536", "http://localhost:99999", "http://localhost:030", "http://localhost:abc", "http://[::2]:3000",
+  "http://0.0.0.0:3000", "http://127.0.0.2:3000", "http://LOCALHOST:3000", "http://localhost:3000, http://example.com", "null", "file://", "*", "",
+];
+
 describe("startPreview", () => {
   it("mirrors the public data, every recap that is not held, and the index, where the page looks for them", async () => {
     const { started, tmpRoot } = start();
@@ -442,36 +454,68 @@ describe("startPreview", () => {
     expect(preview.port).toBeGreaterThan(0);
   });
 
-  it("lets any page read what it serves, a 404 and a refusal included, so that the page tells a missing recap from a blocked one", async () => {
+  // The review of the whole branch, Ruling R41: the mirror answered `Access-Control-Allow-Origin: *`, so any page that the browser had open
+  // (a tab on any site) could read the recaps that were not published. It lets the pages of this machine read it, which are the pages
+  // of the dev server that the operator checks the recaps in, and nobody else; it says whose page it let in, and that it did, by origin.
+  it.each(LOCAL_ORIGINS)("lets the page of %s read what it serves, a 404 and a refusal included, so that the page tells a missing recap from a blocked one", async (origin) => {
     const preview = await start().started;
-    const found = await fetch(urlOf(preview, INDEX_PATH));
-    const missing = await fetch(urlOf(preview, documentPath("2026", "UCnobodyFictional00000000")));
-    const refused = await fetch(urlOf(preview, INDEX_PATH), { method: "POST" });
+    const found = await raw(preview, INDEX_PATH, "GET", { Origin: origin });
+    const missing = await raw(preview, documentPath("2026", "UCnobodyFictional00000000"), "GET", { Origin: origin });
+    const refused = await raw(preview, INDEX_PATH, "POST", { Origin: origin });
     expect([found.status, missing.status, refused.status]).toEqual([200, 404, 405]);
     for (const response of [found, missing, refused]) {
-      expect(response.headers.get("access-control-allow-origin")).toBe("*");
-      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers["access-control-allow-origin"]).toBe(origin);
+      expect(response.headers.vary).toBe("Origin");
+      expect(response.headers["cache-control"]).toBe("no-store");
     }
-    expect(refused.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
+    expect(refused.headers.allow).toBe("GET, HEAD, OPTIONS");
   });
 
-  it("answers a preflight", async () => {
+  it.each(OTHER_ORIGINS)("lets the page of %j read nothing: no access-control header on any answer", async (origin) => {
     const preview = await start().started;
-    const response = await raw(preview, INDEX_PATH, "OPTIONS", { "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "cache-control" });
+    const answers = [
+      await raw(preview, INDEX_PATH, "GET", { Origin: origin }),
+      await raw(preview, documentPath("2026", "UCnobodyFictional00000000"), "GET", { Origin: origin }),
+      await raw(preview, INDEX_PATH, "POST", { Origin: origin }),
+      await raw(preview, INDEX_PATH, "HEAD", { Origin: origin }),
+      await raw(preview, INDEX_PATH, "OPTIONS", { Origin: origin, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "cache-control" }),
+    ];
+    expect(answers.map((answer) => answer.status)).toEqual([200, 404, 405, 200, 204]);
+    for (const answer of answers) {
+      expect(Object.keys(answer.headers).filter((name) => name.startsWith("access-control-"))).toEqual([]);
+      expect(answer.headers.vary).toBe("Origin");
+    }
+  });
+
+  it("sends no access-control header to a request with no origin (a script, a curl), and still says that the answer varies by origin", async () => {
+    const preview = await start().started;
+    for (const answer of [await raw(preview, INDEX_PATH), await raw(preview, INDEX_PATH, "OPTIONS")]) {
+      expect(Object.keys(answer.headers).filter((name) => name.startsWith("access-control-"))).toEqual([]);
+      expect(answer.headers.vary).toBe("Origin");
+    }
+  });
+
+  it("answers a preflight from the page of this machine, with the origin, what it may ask for and for how long", async () => {
+    const preview = await start().started;
+    const response = await raw(preview, INDEX_PATH, "OPTIONS", {
+      Origin: "http://localhost:3000", "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "cache-control",
+    });
     expect(response.status).toBe(204);
-    expect(response.headers["access-control-allow-origin"]).toBe("*");
+    expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
     expect(response.headers["access-control-allow-methods"]).toBe("GET, HEAD, OPTIONS");
     expect(response.headers["access-control-allow-headers"]).toBe("cache-control");
+    expect(response.headers["access-control-max-age"]).toBe("600");
+    expect(response.headers.vary).toBe("Origin");
   });
 
   it("answers HEAD with the headers of a GET and no body", async () => {
     const preview = await start().started;
-    const get = await raw(preview, INDEX_PATH);
-    const head = await raw(preview, INDEX_PATH, "HEAD");
+    const get = await raw(preview, INDEX_PATH, "GET", { Origin: "http://127.0.0.1:3000" });
+    const head = await raw(preview, INDEX_PATH, "HEAD", { Origin: "http://127.0.0.1:3000" });
     expect(head.status).toBe(200);
     expect(head.body).toBe("");
     expect(head.headers["content-length"]).toBe(String(Buffer.byteLength(get.body)));
-    expect(head.headers["access-control-allow-origin"]).toBe("*");
+    expect(head.headers["access-control-allow-origin"]).toBe("http://127.0.0.1:3000");
   });
 
   it("serves nothing outside the mirror, whichever way the path is written", async () => {
@@ -494,10 +538,10 @@ describe("startPreview", () => {
       "/",
     ];
     for (const path of paths) {
-      const response = await raw(preview, path);
+      const response = await raw(preview, path, "GET", { Origin: "http://localhost:3000" });
       expect(response.status, path).toBe(404);
       expect(response.body, path).not.toContain("not for the browser");
-      expect(response.headers["access-control-allow-origin"], path).toBe("*");
+      expect(response.headers["access-control-allow-origin"], path).toBe("http://localhost:3000");
     }
   });
 
@@ -878,7 +922,12 @@ describe("scripts/recap-preview.mjs", { timeout: 30_000 }, () => {
 
     // What it serves: the index, which holds the rules of the Worker, in the order publish.ts writes it, without the held channel.
     const served = await fetch(`http://127.0.0.1:${port}/streams/v1/recap/index.json`);
-    expect(served.headers.get("access-control-allow-origin")).toBe("*");
+    // Only the pages of this machine may read it (Ruling R41): a request with no origin gets no leave, one from the dev server does.
+    expect(served.headers.get("access-control-allow-origin")).toBeNull();
+    expect(served.headers.get("vary")).toBe("Origin");
+    const mirror = { port: Number(port) } as Preview;
+    expect((await raw(mirror, "/streams/v1/recap/index.json", "GET", { Origin: "http://localhost:3000" })).headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+    expect((await raw(mirror, "/streams/v1/recap/index.json", "GET", { Origin: "https://example.com" })).headers["access-control-allow-origin"]).toBeUndefined();
     const index = await served.json();
     expect(index.periods.map((period: { id: string; channels: { id: string }[] }) => [period.id, period.channels.map((channel) => channel.id)])).toEqual([
       ["2026", [MINA_ID, REAL_ID].sort()],
