@@ -471,7 +471,10 @@ describe("the milestones card", () => {
     const { container } = render(milestonesCard(mode, ctx));
     const detail = container.querySelector<HTMLElement>("p[title]")!;
     expect(detail).toHaveAttribute("title", `當天開了週年台〈${title}〉`);
-    expect(detail.textContent).toBe("當天開了週年台〈【3 週年】感謝 3 年來的陪伴〉");
+    // Ruling R43: the two characters of 「週年」 are held to each other by a word joiner, and the attribute holds none.
+    expect(detail.textContent).toBe("當天開了週年台〈【3\u00a0週\u2060年】感謝 3\u00a0年來的陪伴〉");
+    expect(detail.getAttribute("title")).not.toContain("\u2060");
+    expect(detail.getAttribute("title")).not.toContain("\u00a0");
     expect(detail.childElementCount).toBe(0);
     expect(detail.childNodes).toHaveLength(1);
     expect(detail.className.includes("line-clamp-2")).toBe(mode === "story");
