@@ -293,6 +293,20 @@ describe("the first and last streams card", () => {
     }
   });
 
+  // The release check (Task 20): at 320 px the title column beside the picture is 118 px, and 「前往 Twitch 頻道」 with its icon (117 px)
+  // and the 12 px of room to tap after it (`pr-3`) came to 129, so the card scrolled sideways by 7 px. A link is never wider than its
+  // column: where the column has no room for that padding, the link gives it up, and its words and icon still fit. The icon never gives
+  // way (`shrink-0`): held to its column, the link squeezed it to 2 px.
+  it("keeps each link no wider than the column beside the picture, with its icon whole", () => {
+    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["看這一場", "前往 Twitch 頻道"]);
+    for (const link of links) {
+      expect(link).toHaveClass("max-w-full", "pr-3");
+      expect(link.querySelector("svg")).toHaveClass("shrink-0");
+    }
+  });
+
   it("shows the picture of a YouTube stream, which the host may not see the page that asks for it", () => {
     const { container } = render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
     const pictures = container.querySelectorAll("img");

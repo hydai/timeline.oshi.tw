@@ -36,7 +36,13 @@ function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
 /** When a stream began, with the place it holds when there are two: 「第一場 · 1/1（四）20:58」. */
 const whenOf = (item: StreamItem, role: string | null): string => (role === null ? item.when : `${role} · ${item.when}`);
 
-/** One stream on the page or in the story: when it began, its picture, its title and, on the page only, the link to it. */
+/**
+ * One stream on the page or in the story: when it began, its picture, its title and, on the page only, the link to it. The link has
+ * 12 px of room to tap after its icon (`pr-3`), and is never wider than the column beside the picture (`max-w-full`): at 320 px that
+ * column is 118 px, 「前往 Twitch 頻道」 and its icon take 117 of it, and the padding made the card scroll sideways by 7 px (Task 20).
+ * Held to the column, the link would squeeze its icon to 2 px to make room for the padding, so the icon never shrinks (`shrink-0`) and
+ * the words and icon run on into the padding instead.
+ */
 function StreamRow({ item, role, mode }: { item: StreamItem; role: string | null; mode: CardMode }) {
   const page = mode === "page";
   return (
@@ -51,10 +57,10 @@ function StreamRow({ item, role, mode }: { item: StreamItem; role: string | null
               href={item.link.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="-my-3 inline-flex items-center gap-[3px] self-start py-3 pr-3 text-[13px] font-bold whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]"
+              className="-my-3 inline-flex max-w-full items-center gap-[3px] self-start py-3 pr-3 text-[13px] font-bold whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]"
             >
               {item.link.label}
-              <ExternalLink size={13} strokeWidth={2.2} aria-hidden />
+              <ExternalLink size={13} strokeWidth={2.2} className="shrink-0" aria-hidden />
             </a>
           )}
         </div>
