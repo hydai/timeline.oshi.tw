@@ -11,6 +11,7 @@ import { periodWords } from "@/lib/recap/views/context";
 import { fetchSnapshot, SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot } from "@/lib/types";
 import NightBackground from "./NightBackground";
+import { NoBreakUnits } from "./NoBreakUnits";
 
 // The words of a promotion talk to the reader (UI §12), which is why the entry point says 「你推」 where a card never says 「你」.
 const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
@@ -18,7 +19,7 @@ const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、�
 const NO_MATCH = "找不到符合的 VTuber";
 
 const EYEBROW = "text-[13px] font-semibold text-[#F9A8D4]";
-const HEADING = "text-[32px] leading-tight font-black text-[#F8FAFC]";
+const HEADING = "text-[32px] leading-tight font-black text-balance text-[#F8FAFC]";
 const BAR = "block rounded-full bg-[rgba(255,255,255,0.10)]";
 const BUTTON = "min-h-12 rounded-[28px] px-8 text-[15px] font-semibold bg-[#DB2777] text-white shadow-[0_10px_30px_rgba(219,39,119,0.45)]";
 const CHIP = "min-h-11 rounded-[28px] border px-4 text-[14px] font-semibold";
@@ -116,8 +117,8 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
   return (
     <HubFrame>
       <p className={`mt-8 ${EYEBROW}`}>直播回顧</p>
-      <h1 className={`mt-2 ${HEADING}`}>{words.title}</h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-[#E2E8F0]">{words.isMonth ? MONTH_DESCRIPTION : YEAR_DESCRIPTION}</p>
+      <h1 className={`mt-2 ${HEADING}`}><NoBreakUnits text={words.title} /></h1>
+      <p className="mt-3 text-[15px] leading-relaxed text-balance text-[#E2E8F0]">{words.isMonth ? MONTH_DESCRIPTION : YEAR_DESCRIPTION}</p>
       {coverage && (
         <p className="mt-4 inline-flex min-h-8 items-center rounded-[28px] border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)] px-4 text-[13px] font-semibold text-[#CBD5E1]">
           {coverage}
@@ -159,7 +160,7 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
             <li key={channel.channelId}>
               <a href={channel.href} className="flex flex-col items-center gap-2 rounded-[16px] px-1 py-2 text-center">
                 <ChannelAvatar src={channel.avatar} name={channel.displayName} size={64} />
-                <span className="text-[14px] leading-snug font-semibold break-words text-[#F8FAFC]">{channel.displayName}</span>
+                <span className="text-[14px] leading-snug font-semibold break-words text-balance text-[#F8FAFC]">{channel.displayName}</span>
               </a>
             </li>
           ))}
