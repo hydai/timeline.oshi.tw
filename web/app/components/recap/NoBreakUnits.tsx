@@ -38,3 +38,21 @@ export function NoBreakUnits({ text }: { text: string }) {
   if (from < text.length) parts.push(text.slice(from));
   return <>{parts}</>;
 }
+
+/** The space that a line does not break at. A browser lays it out as a space. */
+export const NO_BREAK_SPACE = " ";
+
+/**
+ * The same pairs as `NoBreakUnits`, held in the text itself: the plain space of each pair is a no-break space, and no element is made.
+ * For a paragraph that is cut off after some lines (`line-clamp`), which has to hold nothing but text. The share image is drawn by
+ * snapdom, and in Chromium it puts the 「…」 of a clamp only on an element with no element inside it: a span for a pair would leave the
+ * text cut off with nothing to say so (the review of Task 15, Ruling R39). The attribute that holds the whole text stays plain, and
+ * a test or a reader that looks for the view's own words finds them, since both take a no-break space for a space.
+ *
+ * A pair is held at its space: a line does not break between the number and the character after it. The two characters of 「小時」
+ * and 「週年」 are not held to each other as the component's span holds them; they are the words of a title there, which a line may
+ * break between as it does between any two characters of one.
+ */
+export function glueUnits(text: string): string {
+  return text.replace(NUMBER_AND_UNIT, (pair) => pair.replace(" ", NO_BREAK_SPACE));
+}

@@ -535,6 +535,21 @@ describe("the summary card", () => {
     }
   });
 
+  // The review of Task 15, Ruling R39: snapdom puts the 「…」 of a clamp only on an element with nothing but text in it, so a name that
+  // holds a number and its unit is held by a no-break space and not by a span, and the clamped name has no element inside it.
+  it("clamps the name as plain text, with a number in it held to its unit by a no-break space", () => {
+    const doc = yearDocument();
+    doc.channel.displayName = "星見ミナ 2 號機 / Mina Unit 2";
+    for (const mode of MODES) {
+      const { unmount } = render(<SummaryCard view={summaryView(recapContext(doc))} mode={mode} />);
+      const name = screen.getByText("星見ミナ 2 號機 / Mina Unit 2");
+      expect(name).toHaveClass("line-clamp-2");
+      expect(name.childElementCount).toBe(0);
+      expect(name.textContent).toBe("星見ミナ 2 號機 / Mina Unit 2");
+      unmount();
+    }
+  });
+
   it("keeps the period of a month outside the clamp as well, with its numbers held to their units", () => {
     const doc = monthDocument();
     doc.channel.displayName = NAME_22;

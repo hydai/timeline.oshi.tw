@@ -1,6 +1,6 @@
 import type { SummaryView } from "@/lib/recap/views/labels";
 import ChannelAvatar from "@/app/components/ChannelAvatar";
-import { NoBreakUnits } from "../NoBreakUnits";
+import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
 import { PANEL } from "./panel";
 
@@ -102,7 +102,8 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
             aria-label={view.headline}
             className={`flex flex-wrap items-start ${sizes.headline} leading-[1.2] font-black text-balance text-[#F8FAFC]`}
           >
-            <span className="line-clamp-2 max-w-full min-w-0"><NoBreakUnits text={name} /></span>
+            {/* The clamp holds nothing but text, so that the share image draws its 「…」 (glueUnits). */}
+            <span className="line-clamp-2 max-w-full min-w-0">{glueUnits(name)}</span>
             {period !== "" && <span className="whitespace-nowrap"><NoBreakUnits text={period} /></span>}
           </h2>
           <p className={`${sizes.small} text-balance text-[#A5B4CB]`}><NoBreakUnits text={view.coverage} /></p>
