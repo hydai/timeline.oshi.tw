@@ -343,11 +343,23 @@ describe("the badges card", () => {
     expect(cardViews(recapContext(doc)).map((v) => v.id)).toContain("badges");
   });
 
-  it("has nothing to show when it knows none of the badges, as it has when there are none", () => {
+  // The final review (S1): the card has nothing to show, and it used to take the whole deck with it, as 「回顧暫時讀不到」.
+  // The card is left out of the deck as a card of a kind the page does not draw is, and the others are drawn.
+  it("has nothing to show when it knows none of the badges, as it has when there are none, and the deck goes on without the card", () => {
     const doc = yearDocument();
     doc.badges = [unknownBadge("nightOwl"), unknownBadge("constructor")];
     expect(() => badgesView(recapContext(doc))).toThrow("recap card badges has no data");
     expect(summaryView(recapContext(doc))).toMatchObject({ badges: [] });
+    expect(cardViews(recapContext(doc)).map((v) => v.id)).toEqual(yearDocument().cards.filter((id) => id !== "badges"));
+  });
+
+  it("leaves the card out of the deck for an empty list of badges as well, but not for a block that is null", () => {
+    const empty = yearDocument();
+    empty.badges = [];
+    expect(cardViews(recapContext(empty)).map((v) => v.id)).toEqual(yearDocument().cards.filter((id) => id !== "badges"));
+    const none = yearDocument();
+    none.badges = null;
+    expect(() => cardViews(recapContext(none))).toThrow("recap card badges has no data");
   });
 });
 

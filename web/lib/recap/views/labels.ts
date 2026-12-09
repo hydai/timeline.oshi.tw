@@ -279,13 +279,16 @@ const BUILDER_OF = new Map<string, (ctx: RecapContext) => CardView>(Object.entri
 
 /**
  * The views of the cards a page shows, in the order of `doc.cards` (UI §6). The cards of phase 2 and any id this page does not
- * know are skipped, so the page counts only the cards it shows. A card the document lists whose block is null throws: the
- * Worker never lists a card it has no data for, so such a document is not one the page can draw.
+ * know are skipped, so the page counts only the cards it shows. So is the badges card of a document whose badges are all of kinds
+ * the page has no words for: it has nothing to show, and one card must not take the others down with it. A card the document lists
+ * whose block is null throws: the Worker never lists a card it has no data for, so such a document is not one the page can draw.
  */
 export function cardViews(ctx: RecapContext): CardView[] {
   return ctx.doc.cards.flatMap((id) => {
     const build = BUILDER_OF.get(id);
-    return build ? [build(ctx)] : [];
+    if (!build) return [];
+    if (id === "badges" && ctx.doc.badges !== null && badgeItems(ctx).length === 0) return [];
+    return [build(ctx)];
   });
 }
 
