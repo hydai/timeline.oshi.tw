@@ -100,7 +100,7 @@ describe("the cover card", () => {
     render(<CoverCard view={coverView(recapContext())} mode="page" />);
     const title = screen.getByRole("heading", { name: "2026 直播回顧" });
     expect(title).toHaveClass("text-balance");
-    expect(title.querySelector("span.whitespace-nowrap")).toHaveTextContent("2026 直");
+    expect(title.querySelector("span.whitespace-pre")).toHaveTextContent("2026 直");
   });
 
   it("balances the note, and keeps the coverage on one line", () => {
@@ -241,7 +241,7 @@ describe("the total hours card", () => {
     render(<TotalsCard view={totalsView(recapContext())} mode="page" />);
     const conversion = byWholeText("等於不吃不睡，連續播了 21 天又 8 小時");
     expect(conversion).toHaveClass("text-balance");
-    expect([...conversion.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["21 天", "8 小時"]);
+    expect([...conversion.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["21 天", "8 小時"]);
     expect(screen.getByText("這一年，汐月ミナ一共播了")).toHaveClass("text-balance");
     // The short lines that are not paragraphs are balanced as well.
     expect(screen.getByText("場直播")).toHaveClass("text-balance");
@@ -293,6 +293,20 @@ describe("the first and last streams card", () => {
     }
   });
 
+  // The release check (Task 20): at 320 px the title column beside the picture is 118 px, and 「前往 Twitch 頻道」 with its icon (117 px)
+  // and the 12 px of room to tap after it (`pr-3`) came to 129, so the card scrolled sideways by 7 px. A link is never wider than its
+  // column: where the column has no room for that padding, the link gives it up, and its words and icon still fit. The icon never gives
+  // way (`shrink-0`): held to its column, the link squeezed it to 2 px.
+  it("keeps each link no wider than the column beside the picture, with its icon whole", () => {
+    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["看這一場", "前往 Twitch 頻道"]);
+    for (const link of links) {
+      expect(link).toHaveClass("max-w-full", "pr-3");
+      expect(link.querySelector("svg")).toHaveClass("shrink-0");
+    }
+  });
+
   it("shows the picture of a YouTube stream, which the host may not see the page that asks for it", () => {
     const { container } = render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
     const pictures = container.querySelectorAll("img");
@@ -339,6 +353,19 @@ describe("the first and last streams card", () => {
     expect(screen.getByText(title)).toHaveAttribute("title", title);
   });
 
+  // The release check (Task 20) found titles that a line broke between a number and its unit, 「12」 at the end of one line and 「月」
+  // at the start of the next. A title is clamped, so it holds nothing but text (Ruling R39), and glueUnits holds its numbers.
+  it.each(MODES)("holds each number of a title to the character after it in the %s, and keeps the title as the VTuber wrote it", (mode) => {
+    const doc = yearDocument();
+    const words = "【雜談】12月的最後一天，24小時耐久";
+    doc.first = { ...doc.first!, title: words };
+    render(<BookendsCard view={bookendsView(recapContext(doc))} mode={mode} />);
+    const title = byWholeText(words);
+    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久");
+    expect(title.childElementCount).toBe(0);
+    expect(title).toHaveAttribute("title", words);
+  });
+
   // A title is the VTuber's own words, so it is not balanced (that would cut 「2026 第一場」 in two), but a browser that can
   // keeps its last line from being a character or two, as 「播！」 was at 375 px.
   it("sets a title so that a browser does not leave a last line of a character or two", () => {
@@ -366,12 +393,26 @@ describe("the first and last streams card", () => {
     expect(byWholeText("中間還有 16 場")).toBeInTheDocument();
   });
 
-  it("balances the headline, and keeps every number with its unit", () => {
+  // The fix PR of the release check: the date was held to the character after it (「6/12 一」), so at 320 px a line broke inside
+  // 「一路」 and the first seemed to end on a dash: 「從 6/12 一 / 路播到 12/8」. The headline is its two phrases, each whole in a
+  // span that does not wrap, and the space between them is the one place a line breaks.
+  it("balances the headline, and breaks it only between where it starts and where it runs to", () => {
     render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
     const headline = screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" });
     expect(headline).toHaveClass("text-balance");
-    expect(headline.querySelector("span.whitespace-nowrap")).toHaveTextContent("1 一");
+    expect([...headline.childNodes].map((node) => [node.nodeName, node.textContent])).toEqual([
+      ["SPAN", "從 1/1"], ["#text", " "], ["SPAN", "一路播到 12/31"],
+    ]);
+    for (const phrase of headline.children) expect(phrase).toHaveClass("whitespace-pre");
     expect(byWholeText("中間還有 180 場")).toHaveClass("text-balance");
+  });
+
+  it("keeps one stream's headline as text, which breaks after its comma", () => {
+    const doc = yearDocument();
+    doc.last = { ...doc.first! };
+    render(<BookendsCard view={bookendsView(recapContext(doc))} mode="page" />);
+    const headline = screen.getByRole("heading", { name: "這一年的第一場，也是最後一場" });
+    expect(headline.children).toHaveLength(0);
   });
 
   it("draws the story image with the titles as text and no link", () => {
@@ -604,7 +645,7 @@ describe("the summary card", () => {
     render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
     const period = byWholeText("的 2026 年 11 月");
     expect(period.closest(".line-clamp-2")).toBeNull();
-    expect([...period.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
+    expect([...period.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
   });
 
   // The review of Task 12, ruling R32: a month's headline may take two lines in a post, but it breaks only between the name and the
@@ -640,7 +681,7 @@ describe("the summary card", () => {
     render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
     const sentence = byWholeText("11/18 出道 3 週年");
     expect(sentence).toHaveClass("text-balance");
-    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["11/18 出", "3 週年"]);
+    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/18 出", "3 週年"]);
   });
 
   it("draws two boxes when the year has no longest stream", () => {
@@ -690,10 +731,11 @@ describe("the summary card", () => {
     const sentence = byWholeText("11/24 是 timeline 上的第 500 場");
     expect(sentence).toHaveClass("text-balance");
     // 「11/24 是」 is held as well: a number, a space and a CJK character, whatever the character is, and a date is one number (Ruling R35).
-    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
+    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
     // The headline holds its period whole (R32), and the numbers inside it keep their own pairs.
     const headline = screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" });
-    expect([...headline.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["的 2026 年 11 月", "2026 年", "11 月"]);
+    expect([...headline.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["的 2026 年 11 月"]);
+    expect([...headline.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
   });
 });
 
@@ -739,7 +781,7 @@ describe("the four cards together", () => {
   // What a browser then makes of the lines is measured in the task's report, which jsdom cannot do.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-nowrap") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
     for (const [, ctx] of contexts()) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));

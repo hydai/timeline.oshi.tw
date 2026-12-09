@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 /** The glued parts of an element: the numbers that NoBreakUnits holds to their units. */
-const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
 const rhythmCard = (mode: CardMode, ctx = recapContext()) => <RhythmCard view={rhythmView(ctx)} mode={mode} />;
 const calendarCard = (mode: CardMode, ctx = recapContext()) => <CalendarCard view={calendarView(ctx)} mode={mode} />;
@@ -641,6 +641,19 @@ describe("the records card", () => {
     expect(within(rowOf("busiestDay")).queryByRole("link")).toBeNull();
   });
 
+  // The fix PR of the release check: at 320 px the line that a row's name shares with 「前往 Twitch 頻道」 is 198 px, and the link takes
+  // 128.8 of it with its 12 px of room to tap on the left (`pl-3`). An 8 px gap on top of that left 61.2 px for 「最長的一場」, which
+  // takes 62.5, and WebKit broke it as 「最長的 / 一場」. The link's room to tap is the only space between the name and the link.
+  it("leaves the name of a row all the room its link does not take", () => {
+    render(recordsCard("page"));
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveClass("pl-3");
+      expect(link.parentElement!.className).not.toMatch(/(^|\s)gap-/);
+    }
+  });
+
   // Review Focus 3: a channel may have no Twitch page at all, and then there is no link, rather than a dead one.
   it("leaves the link out of a Twitch stream when the channel has no Twitch page", () => {
     const doc = yearDocument();
@@ -831,7 +844,7 @@ describe("the three cards together", () => {
   // is measured in the task's report, which jsdom cannot do.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-nowrap") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
     for (const [, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));

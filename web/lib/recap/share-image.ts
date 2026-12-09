@@ -142,6 +142,47 @@ export async function renderToPng(node: HTMLElement, size: PixelSize): Promise<B
   }
 }
 
+/** How long one request for a picture may take: the three seconds that snapdom gives its own. */
+const PICTURE_TIMEOUT_MS = 3000;
+/** How long after a request for a picture fails the second one is made. */
+const PICTURE_RETRY_MS = 1000;
+
+/**
+ * The picture at `src` as a data: URL, or null when it cannot be had. snapdom inlines each picture of a frame by fetching it, draws a
+ * data: URL as it is, and draws a grey box with 「img」 in it for a picture that does not come. yt3.ggpht.com, which has the avatars,
+ * answered 8 of about 25 of its requests with 429 in the release check (Task 20), now and then with nothing else going on, while the
+ * page's own pictures came. So the share panel fetches the avatar itself: cross-origin, as snapdom must, and with no referrer and no
+ * cookies, as the page's pictures are asked for; once more a second after a request that fails or an answer that is not a picture;
+ * and null after that, which the frame draws as the channel's initial (ChannelAvatar).
+ */
+export async function inlinePicture(src: string | null): Promise<string | null> {
+  if (src === null) return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, PICTURE_RETRY_MS));
+    try {
+      const response = await fetch(src, {
+        mode: "cors",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(PICTURE_TIMEOUT_MS),
+      });
+      const type = (response.headers.get("content-type") ?? "").split(";")[0]!.trim();
+      if (response.ok && type.startsWith("image/")) return dataUrl(type, new Uint8Array(await response.arrayBuffer()));
+    } catch {
+      // A request that CORS refuses or that runs out of time is asked again, as an answer that is an error is.
+    }
+  }
+  return null;
+}
+
+/** `bytes` of the media type `type` as a data: URL. */
+function dataUrl(type: string, bytes: Uint8Array): string {
+  let binary = "";
+  // In pieces: String.fromCharCode takes its characters as arguments, and a picture has more bytes than one call can take.
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return `data:${type};base64,${btoa(binary)}`;
+}
+
 /** The Google Fonts CSS for Noto Sans TC 400/700/900, cut down to the distinct characters of `text`. */
 export function cjkSubsetCssUrl(text: string): string {
   const url = new URL("https://fonts.googleapis.com/css2");

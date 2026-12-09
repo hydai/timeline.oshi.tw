@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { glueUnits, NoBreakUnits, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
 
@@ -9,11 +9,15 @@ import { glueUnits, NoBreakUnits, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/compon
 const gluedParts = (container: HTMLElement) => [...container.querySelectorAll("span")].map((span) => span.textContent);
 
 describe("NoBreakUnits", () => {
-  it("wraps a digit run, the space after it and the next character in one nowrap span, and leaves the rest as text", () => {
+  // WebKit (27.2) lays out a line as if a `white-space: nowrap` span were narrower by the space inside it, so a line that is too long
+  // by less than a space is not broken: at 320 px 「最常在早上 10 點開台」 stayed on one line 6 px wider than its 280 px box, and the
+  // card scrolled sideways. A `white-space: pre` span does not wrap either, keeps its one space as it is, and WebKit measures it whole.
+  it("wraps a digit run, the space after it and the next character in one span that does not wrap, and leaves the rest as text", () => {
     const { container } = render(<p><NoBreakUnits text="最常在晚上 9 點開台" /></p>);
     const paragraph = container.firstElementChild!;
     expect([...paragraph.childNodes].map((node) => node.textContent)).toEqual(["最常在晚上 ", "9 點", "開台"]);
-    expect(paragraph.querySelector("span")).toHaveClass("whitespace-nowrap");
+    expect(paragraph.querySelector("span")).toHaveClass("whitespace-pre");
+    expect(paragraph.querySelector("span")).not.toHaveClass("whitespace-nowrap");
   });
 
   it("keeps the plain space of the view string, so the text reads the same", () => {
@@ -70,7 +74,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text={text} /></p>);
     expect(gluedParts(container)).toEqual(glued);
     expect(container.textContent).toBe(text);
-    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-nowrap");
+    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
   });
 
   it("still glues only the first character of a word that begins with a unit, after a whole number as after a small one", () => {
@@ -95,7 +99,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text="連續播了 21 天又 8 小時，一共 512 小時" /></p>);
     expect(gluedParts(container)).toEqual(["21 天", "8 小時", "512 小時"]);
     expect(container.textContent).toBe("連續播了 21 天又 8 小時，一共 512 小時");
-    expect(container.querySelectorAll("span.whitespace-nowrap")).toHaveLength(3);
+    expect(container.querySelectorAll("span.whitespace-pre")).toHaveLength(3);
   });
 
   it("holds only the first character of another word that begins with 「小」", () => {
@@ -109,7 +113,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text="出道 3 週年" /></p>);
     expect(gluedParts(container)).toEqual(["3 週年"]);
     expect(container.textContent).toBe("出道 3 週年");
-    expect(container.querySelector("span")).toHaveClass("whitespace-nowrap");
+    expect(container.querySelector("span")).toHaveClass("whitespace-pre");
   });
 
   it("glues 「小時」 and 「週年」 side by side in one string, each whole", () => {
@@ -126,6 +130,80 @@ describe("NoBreakUnits", () => {
   it("glues a number to a kana unit as well", () => {
     const { container } = render(<p><NoBreakUnits text="3 ヶ月" /></p>);
     expect(gluedParts(container)).toEqual(["3 ヶ"]);
+  });
+
+  // The VTuber's own words write a number right against its unit: 「12月」, 「24小時」. A browser may break a line between a digit and
+  // a CJK character, and the release check (Task 20) found stream titles that left 「12」 at the end of a line and 「月」 at the start of
+  // the next. The pair is the same with no space as with one.
+  it.each([
+    ["12月的最後一天", ["12月"]],
+    ["24小時耐久", ["24小時"]],
+    ["4週年記念", ["4週年"]],
+    ["2026.12.31生日", ["2026.12.31生"]],
+    ["連續3ヶ月", ["3ヶ"]],
+    ["12月 和 12 月", ["12月", "12 月"]],
+  ])("glues 「%s」, whose unit comes right after its number, with no space", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+  });
+
+  // The release check (Task 20) found a show's name, 〈pokemonfirered〉, that `overflow-wrap: anywhere` (the bar list's) broke right before
+  // its closing bracket, which a 360 px screen left alone on the last line. That break takes no notice of a word joiner (Chromium 156,
+  // WebKit 27.2); a span that does not wrap is never broken by it. Held to one character, the bracket made a last line of 「d〉」, which R26
+  // forbids as well (a tail of one or two characters, punctuation included), so it is held to two.
+  it("holds a closing bracket to the two characters before it, in a span that does not wrap", () => {
+    const { container } = render(<p><NoBreakUnits text="〈pokemonfirered〉" /></p>);
+    expect([...container.firstElementChild!.childNodes].map((node) => node.textContent)).toEqual(["〈pokemonfirer", "ed〉"]);
+    expect(container.querySelector("span")).toHaveClass("whitespace-pre");
+    expect(container.textContent).toBe("〈pokemonfirered〉");
+  });
+
+  const BRACKETS: Array<[string, string[]]> = [
+    ["最常開的是〈深夜雜談〉", ["雜談〉"]],
+    ["〈深夜雜談〉和〈耐久〉", ["雜談〉", "耐久〉"]],
+    ["〈歌枠 3 週年〉", ["3 週年〉"]],
+    ["〈12月〉", ["12月〉"]],
+    ["〈歌枠❤️〉", ["枠❤️〉"]],
+    ["〈Twitch 🇯🇵〉", ["h 🇯🇵〉"]],
+    ["〈作業中👩‍💻〉", ["中👩‍💻〉"]],
+    ["〈讚👍🏽〉", ["讚👍🏽〉"]],
+    ["〈第1️⃣回〉", ["1️⃣回〉"]],
+    ["〈深夜雜談 〉", ["雜談 〉"]],
+    ["〈歌〉", ["〈歌〉"]],
+  ];
+
+  it.each(BRACKETS)("holds the closing bracket of 「%s」 to the two characters before it: an emoji is one, a space is none, and a number keeps its unit", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+  });
+
+  // Next.js builds for Firefox from 111, and Firefox has Intl.Segmenter only from 125. A page that needed it to load would not load
+  // there. Copilot's review of the fix PR: cut into code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone, two characters to the eye,
+  // which R26 forbids. The cut of a browser without it keeps an emoji whole too.
+  it.each(BRACKETS)("loads and holds the closing bracket of 「%s」 the same where the browser has no Intl.Segmenter", async (text, glued) => {
+    const segmenter = Object.getOwnPropertyDescriptor(Intl, "Segmenter")!;
+    Object.defineProperty(Intl, "Segmenter", { ...segmenter, value: undefined });
+    try {
+      vi.resetModules();
+      const fresh = await import("@/app/components/recap/NoBreakUnits");
+      const { container } = render(<p><fresh.NoBreakUnits text={text} /></p>);
+      expect(gluedParts(container)).toEqual(glued);
+      expect(container.textContent).toBe(text);
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", segmenter);
+    }
+  });
+
+  it("leaves a closing bracket with nothing before it as it is", () => {
+    const { container } = render(<p><NoBreakUnits text=" 〉" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
+  });
+
+  it("leaves a number alone when a letter, a bracket or a symbol comes right after it", () => {
+    const { container } = render(<p><NoBreakUnits text="3D LIVE · 2026【歌枠】 · 第1☁" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
   });
 
   it("writes a string with no such pair as one piece of text, with no span", () => {
@@ -150,7 +228,7 @@ describe("NoBreakUnits", () => {
     expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
     // getByText reads the text nodes of one element, and the pair has its own. A test of a split string asks for its whole text.
     expect(screen.queryByText("最常在晚上 9 點開台")).toBeNull();
-    expect(screen.getByText("9 點")).toHaveClass("whitespace-nowrap");
+    expect(screen.getByText("9 點")).toHaveClass("whitespace-pre");
   });
 });
 
@@ -208,6 +286,21 @@ describe("glueUnits", () => {
     expect(glueUnits(text, {})).toBe(glueUnits(text));
   });
 
+  // A unit written right after its number has no space to make a no-break space of, so the joiner holds the number to it as well.
+  it.each([
+    ["【雜談】12月的最後一天", `【雜談】12${WJ}月的最後一天`],
+    ["24小時耐久", `24${WJ}小${WJ}時耐久`],
+    ["4週年記念", `4${WJ}週${WJ}年記念`],
+    ["12月 和 12 月", `12${WJ}月 和 12${NBSP}月`],
+    ["3D LIVE · 2026【歌枠】 · 第1☁", "3D LIVE · 2026【歌枠】 · 第1☁"],
+  ])("holds a number to a unit written right after it: 「%s」 as %j", (text, glued) => {
+    expect(glueUnits(text)).toBe(glued);
+  });
+
+  it("holds a number to a unit written right after it with the joiner it is given", () => {
+    expect(glueUnits("24小時", { joiner: ZERO_WIDTH_NO_BREAK_SPACE })).toBe("24﻿小﻿時");
+  });
+
   it("puts no word joiner in a unit of one character, or in another word that begins with the same character", () => {
     expect(glueUnits("來了 2 小朋友和 3 小時")).toBe(`來了 2${NBSP}小朋友和 3${NBSP}小${WJ}時`);
     expect(glueUnits("過了 2 週末，才滿 3 週年")).toBe(`過了 2${NBSP}週末，才滿 3${NBSP}週${WJ}年`);
@@ -227,7 +320,7 @@ describe("glueUnits", () => {
     }
   });
 
-  it("holds the same pairs as the component does, which holds the unit by a nowrap span and writes no word joiner", () => {
+  it("holds the same pairs as the component does, which holds the unit by a span that does not wrap and writes no word joiner", () => {
     const viaSpans = (text: string) => {
       const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
       expect(container.textContent).not.toContain(WJ);
@@ -241,6 +334,7 @@ describe("glueUnits", () => {
       "最常在晚上 9 點開台", "等於不吃不睡，連續播了 21 天又 8 小時", "2026 年 11 月直播回顧", "YouTube 全年 · Twitch 10/1 起", "累計 1,000,000 場",
       "12/28 在 timeline 上累計到 5,000 小時", "10/1 到 12/31 的直播", "來了 4.1 小朋友", "出道 3 週年，那天播了 8 小時", "過了 2 週末，才滿 3 週年",
       "8/15（六）19:00 開台〈【3 週年】3D 新衣裝初公開 × 3 週年紀念〉", "第 3, 5 場", "往上滑，一張一張看", "",
+      "【雜談】12月的最後一天，24小時耐久", "12月 和 12 月",
     ]) {
       // The joiner is the one difference: it is invisible, and the pairs are the same.
       expect(glueUnits(text).replaceAll(WJ, "")).toBe(viaSpans(text));

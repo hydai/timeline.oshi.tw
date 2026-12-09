@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import type { BookendsView } from "@/lib/recap/views/basics";
 import type { StreamItem } from "@/lib/recap/views/context";
-import { NoBreakUnits } from "../NoBreakUnits";
+import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
 import { StreamThumb } from "./StreamThumb";
 
@@ -18,7 +18,9 @@ const SINGLE_POST_HEADLINE_SIZE = "text-[20px] whitespace-nowrap";
 /**
  * The title of a stream, which is clamped, so the whole of it is in the element's title. A post gives it one line, the rest two.
  * It is the VTuber's own words and not balanced (that would cut 「2026 第一場」 in two), but `text-pretty` keeps a browser that
- * knows it from leaving the last line a character or two, as 「播！」 was at 375 px.
+ * knows it from leaving the last line a character or two, as 「播！」 was at 375 px. Being clamped, it holds nothing but text (Ruling
+ * R39), with each number held to the character after it by glueUnits: a line left 「12」 at the end of one line and 「月」 at the start
+ * of the next in the release check (Task 20).
  */
 function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
   return (
@@ -26,15 +28,31 @@ function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
       title={item.title}
       className={`${mode === "post" ? "line-clamp-1 text-[13px]" : "line-clamp-2 text-[15px]"} leading-[1.45] font-bold text-pretty text-[#F8FAFC]`}
     >
-      {item.title}
+      {glueUnits(item.title)}
     </p>
   );
+}
+
+/**
+ * The headline of two streams, which breaks only between its phrases: 「從 6/12」 and 「一路播到 12/8」, each whole and joined by a
+ * space. NoBreakUnits held the date to the character after it (「6/12 一」), so at 320 px a line broke inside 「一路」 and the first
+ * seemed to end on a dash, in 28 of the 170 recaps of the release check. A phrase is `white-space: pre` for the reason NoBreakUnits'
+ * runs are: WebKit lays out a nowrap span as if it were narrower by the space inside it.
+ */
+function Phrases({ phrases }: { phrases: readonly string[] }) {
+  return phrases.flatMap((phrase, index) => [index > 0 ? " " : null, <span key={index} className="whitespace-pre">{phrase}</span>]);
 }
 
 /** When a stream began, with the place it holds when there are two: 「第一場 · 1/1（四）20:58」. */
 const whenOf = (item: StreamItem, role: string | null): string => (role === null ? item.when : `${role} · ${item.when}`);
 
-/** One stream on the page or in the story: when it began, its picture, its title and, on the page only, the link to it. */
+/**
+ * One stream on the page or in the story: when it began, its picture, its title and, on the page only, the link to it. The link has
+ * 12 px of room to tap after its icon (`pr-3`), and is never wider than the column beside the picture (`max-w-full`): at 320 px that
+ * column is 118 px, 「前往 Twitch 頻道」 and its icon take 117 of it, and the padding made the card scroll sideways by 7 px (Task 20).
+ * Held to the column, the link would squeeze its icon to 2 px to make room for the padding, so the icon never shrinks (`shrink-0`) and
+ * the words and icon run on into the padding instead.
+ */
 function StreamRow({ item, role, mode }: { item: StreamItem; role: string | null; mode: CardMode }) {
   const page = mode === "page";
   return (
@@ -49,10 +67,10 @@ function StreamRow({ item, role, mode }: { item: StreamItem; role: string | null
               href={item.link.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="-my-3 inline-flex items-center gap-[3px] self-start py-3 pr-3 text-[13px] font-bold whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]"
+              className="-my-3 inline-flex max-w-full items-center gap-[3px] self-start py-3 pr-3 text-[13px] font-bold whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]"
             >
               {item.link.label}
-              <ExternalLink size={13} strokeWidth={2.2} aria-hidden />
+              <ExternalLink size={13} strokeWidth={2.2} className="shrink-0" aria-hidden />
             </a>
           )}
         </div>
@@ -77,7 +95,7 @@ export function BookendsCard({ view, mode }: { view: BookendsView; mode: CardMod
     <div className="flex flex-col gap-3.5">
       <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
       <h2 className={`${headlineSize} leading-[1.25] font-black text-balance text-[#F8FAFC]`}>
-        <NoBreakUnits text={view.headline} />
+        {view.phrases ? <Phrases phrases={view.phrases} /> : <NoBreakUnits text={view.headline} />}
       </h2>
       {mode === "post" ? (
         <>

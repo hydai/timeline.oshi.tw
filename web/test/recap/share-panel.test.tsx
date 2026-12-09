@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import SharePanel from "@/app/components/recap/SharePanel";
 import { SHARE_SIZES } from "@/lib/recap/config";
-import { loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
+import { inlinePicture, loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
 import type { CardId } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, shareText } from "@/lib/recap/views/labels";
@@ -21,10 +21,14 @@ vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
   renderToPng: vi.fn(),
   loadShareFonts: vi.fn(),
   warmShareEngine: vi.fn(),
+  inlinePicture: vi.fn(),
 }));
 
 const ctx = recapContext();
 const viewOf = (id: CardId, context: RecapContext = ctx) => cardViews(context).find((view) => view.id === id)!;
+/** The fixture's avatar, and what inlinePicture gives for it: the first bytes of a JPEG as a data: URL. */
+const AVATAR = "https://yt3.ggpht.com/mina-fictional=s800";
+const AVATAR_DATA = "data:image/jpeg;base64,/9j/";
 const TEXT = "汐月ミナ的 2026 直播回顧：最常在晚上 9 點開台 https://timeline.oshi.tw/recap/2026/mina#rhythm #2026直播回顧";
 
 let urls = 0;
@@ -34,6 +38,7 @@ beforeEach(() => {
   urls = 0;
   created.length = 0;
   vi.mocked(loadShareFonts).mockResolvedValue(true);
+  vi.mocked(inlinePicture).mockResolvedValue(AVATAR_DATA);
   vi.mocked(renderToPng).mockImplementation(async () => new Blob(["png"], { type: "image/png" }));
   Object.defineProperty(URL, "createObjectURL", {
     configurable: true,
@@ -56,6 +61,7 @@ afterEach(() => {
   vi.mocked(renderToPng).mockReset();
   vi.mocked(loadShareFonts).mockReset();
   vi.mocked(warmShareEngine).mockReset();
+  vi.mocked(inlinePicture).mockReset();
   for (const name of ["share", "canShare"]) Reflect.deleteProperty(navigator, name);
   Reflect.deleteProperty(navigator, "clipboard");
   Reflect.deleteProperty(URL, "createObjectURL");
@@ -70,12 +76,14 @@ interface Options { card?: CardId; context?: RecapContext; position?: number; to
 /**
  * Opens the panel. The panel starts drawing the story as it opens and shows it when it is done, which a test that only looks at the
  * dialog would otherwise leave to finish after it is over, outside act(). So it waits for that, unless the test is about the drawing:
- * `settle: false` leaves the first draw to the test, which holds it, fails it or waits for it itself.
+ * `settle: false` leaves the first draw to the test, which holds it, fails it or waits for it itself. The avatar that the panel
+ * fetches as it opens (inlinePicture) is let in either way, inside act(): the first draw starts once it has come.
  */
 async function renderPanel({ card = "rhythm", context = ctx, position = 3, total = 12, settle = true }: Options = {}) {
   const onClose = vi.fn();
   const view = viewOf(card, context);
   const result = render(<SharePanel ctx={context} view={view} position={position} total={total} onClose={onClose} />);
+  await act(async () => {});
   if (settle) await shareButton();
   return { onClose, view, ...result };
 }
@@ -481,6 +489,57 @@ describe("the image", () => {
       await gate;
     });
     expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+});
+
+// The release check (Task 20): yt3.ggpht.com refused snapdom's own requests for the avatar now and then (429), and the image had a grey
+// circle with 「img」 in it. The panel fetches the avatar itself as it opens (inlinePicture), and the stage draws what came, or the initial.
+describe("the avatar of the image", () => {
+  const sources = (root: HTMLElement = stage()) => [...root.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+
+  it("is fetched once as the panel opens, and drawn from what came, so that the engine never asks YouTube for it", async () => {
+    await renderPanel();
+    expect(inlinePicture).toHaveBeenCalledOnce();
+    expect(inlinePicture).toHaveBeenCalledWith(AVATAR);
+    expect(sources()).toContain(AVATAR_DATA);
+    expect(sources()).not.toContain(AVATAR);
+  });
+
+  it.each(["cover", "summary"] as const)("is drawn from what came in the body of the %s card as well", async (card) => {
+    await renderPanel({ card });
+    expect(sources()).toContain(AVATAR_DATA);
+    expect(sources()).not.toContain(AVATAR);
+  });
+
+  it("is drawn from what came in the summary's landscape image", async () => {
+    const user = userEvent.setup();
+    await renderPanel({ card: "summary" });
+    await user.click(screen.getByRole("radio", { name: "橫式" }));
+    await drawn(2);
+    expect(sources(within(stage()).getByTestId("share-landscape"))).toEqual([AVATAR_DATA]);
+  });
+
+  it.each(["rhythm", "cover", "summary"] as const)("is the channel's initial in the %s card when YouTube would not give it", async (card) => {
+    vi.mocked(inlinePicture).mockResolvedValue(null);
+    await renderPanel({ card });
+    expect(sources()).not.toContain(AVATAR);
+    expect(within(stage()).getAllByText("汐").length).toBeGreaterThan(0);
+  });
+
+  it("is waited for before anything is drawn", async () => {
+    let give: (data: string | null) => void = () => {};
+    vi.mocked(inlinePicture).mockImplementation(() => new Promise((resolve) => {
+      give = resolve;
+    }));
+    await renderPanel({ settle: false });
+    await act(async () => {});
+    expect(stage().childElementCount).toBe(0);
+    expect(loadShareFonts).not.toHaveBeenCalled();
+    expect(renderToPng).not.toHaveBeenCalled();
+    await act(async () => give(AVATAR_DATA));
+    await shareButton();
+    expect(renderToPng).toHaveBeenCalledTimes(1);
+    expect(sources()).toContain(AVATAR_DATA);
   });
 });
 

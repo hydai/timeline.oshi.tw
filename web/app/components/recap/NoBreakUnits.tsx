@@ -8,19 +8,31 @@ import type { ReactNode } from "react";
  * A number is digits and the groups that follow them after a separator, a comma, a point or a slash: 「1,620」, 「4.1」, 「3/15」. The
  * whole of it is taken, and not only the last group (Ruling R35). A line breaks in the middle of a number where nothing else is
  * left to break at: a headline sets `overflow-wrap: anywhere`, which breaks a run of characters that cannot fit its line, and it
- * split 「5,」 from 「000 小時」 in the name of a badge. A span that is `white-space: nowrap` is not broken that way.
+ * split 「5,」 from 「000 小時」 in the name of a badge. A span that does not wrap is not broken that way.
  *
  * Two units have two characters, and a line may break between them just as well: the hour, 「小時」, and the anniversary, 「週年」
  * of 「出道 3 週年」. Each is taken whole: 「8 小時」, not 「8 小」 with a lone 「時」 after it, and 「3 週年」, not 「3 週」 with a lone 「年」.
  * The alternatives for them come first, so that 「3 小時」 is one pair and 「2 小朋友」 is still the single character 「2 小」, and
  * 「3 週年」 is one pair and 「2 週末」 is still the single character 「2 週」.
+ *
+ * The VTuber's own words, the title of a stream above all, as often write the unit right after the number: 「12月」, 「24小時」. A browser
+ * breaks a line between a digit and a CJK character as readily as at a space, and the release check (Task 20) found titles that left
+ * 「12」 at the end of one line and 「月」 at the start of the next. So the space is not needed: a number and the CJK character right after
+ * it are a pair as well. A letter, a bracket or a symbol after a number is not a unit (「3D」, 「2026【」), and a browser keeps a letter
+ * with a digit on its own.
  */
-const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*) (小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
 
 /**
- * Writes `text` so that a line never breaks between a number and its unit, or inside the number. Each pair above goes in a
- * `whitespace-nowrap` span, and everything else stays plain text. The space stays a plain space: a no-break space would change the
- * string, and a test or a screen reader that looks for the view's own string would no longer find it.
+ * Writes `text` so that a line never breaks between a number and its unit, or inside the number, or before a closing bracket 〉
+ * (heldRuns). Each such run goes in a span that does not wrap, and everything else stays plain text. The space stays a plain space:
+ * a no-break space would change the string, and a test or a screen reader that looks for the view's own string would no longer find it.
+ *
+ * The span is `white-space: pre` and not `nowrap`. WebKit (27.2) lays out a line as if a nowrap span were narrower by the space inside
+ * it, so a line too long by less than that space stays one line and runs past its box: the fix PR of the release check found
+ * 「最常在早上 10 點開台」 6 px wider than its 280 px box at 320 px, which made the card scroll sideways, and other lines up to 5 px past
+ * theirs at 320 to 390 px. A pre span does not wrap either and WebKit measures it whole; it keeps its white space as written, which
+ * is one plain space in a number's run and, in a bracket's, what the VTuber's words have there. Chromium lays out both alike.
  *
  * The words around the pairs are balanced by the element that holds them, with `text-balance`.
  *
@@ -30,13 +42,80 @@ const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*) (小時|週年|[\p{Script=Han}\p{Scr
 export function NoBreakUnits({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   let from = 0;
-  for (const match of text.matchAll(NUMBER_AND_UNIT)) {
-    if (match.index > from) parts.push(text.slice(from, match.index));
-    parts.push(<span key={match.index} className="whitespace-nowrap">{match[0]}</span>);
-    from = match.index + match[0].length;
+  for (const [start, end] of heldRuns(text)) {
+    if (start > from) parts.push(text.slice(from, start));
+    parts.push(<span key={start} className="whitespace-pre">{text.slice(start, end)}</span>);
+    from = end;
   }
   if (from < text.length) parts.push(text.slice(from));
   return <>{parts}</>;
+}
+
+/** The closing bracket the copy puts after the VTuber's own words: 「最常開的是〈深夜雜談〉」. */
+const CLOSING_BRACKET = "〉";
+
+/**
+ * How many characters before a closing bracket stay on its line. The bracket is most often the last character of the text, so they
+ * make the shortest last line a break can leave, and R26 allows no last line of one or two characters, punctuation included.
+ */
+const HELD_BEFORE_BRACKET = 2;
+
+const WHITE_SPACE = /^\s+$/u;
+
+/**
+ * A character as the eye sees one, where a browser has no Intl.Segmenter: a flag's two regional indicators, or a code point with the
+ * marks, variation selectors, skin tones and tags that ride on it and the code points that zero-width joiners join to it. Cut into
+ * code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone (Copilot's review of the fix PR), and 👩‍💻 was cut in two.
+ */
+const GRAPHEME = /\p{RI}\p{RI}|\P{M}(?:\p{M}|\p{EMod}|[\u{E0020}-\u{E007F}]|‍\P{M})*|[\s\S]/gu;
+
+/**
+ * The characters of `text` with where each starts, an emoji of several code points as one. Next.js builds for Firefox from 111, which
+ * has Intl.Segmenter only from 125, so a browser that has none gets GRAPHEME's cut, and the module asks for it only when it needs it.
+ */
+function charactersOf(text: string): Array<{ segment: string; index: number }> {
+  if (typeof Intl.Segmenter === "function") return [...new Intl.Segmenter("zh-Hant", { granularity: "grapheme" }).segment(text)];
+  return [...text.matchAll(GRAPHEME)].map((match) => ({ segment: match[0], index: match.index }));
+}
+
+/**
+ * The runs of `text` that a line must not break inside, as [start, end) in order: each number with its unit, and each closing bracket
+ * with the two characters before it. The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
+ * it, 〈pokemonfirered〉, has nowhere to break but where `overflow-wrap: anywhere` (a headline's and a bar list's) breaks a word that does
+ * not fit its line, which is anywhere at all: the release check (Task 20) found 「〉」 alone on the last line of one at 360 px. That
+ * break takes no notice of a word joiner (Chromium 156 and WebKit 27.2 broke before it all the same), and it never breaks a span that
+ * does not wrap.
+ * Held to one character, the bracket still made a last line of 「d〉」, so it is held to two (HELD_BEFORE_BRACKET): 「ed〉」.
+ *
+ * A character is taken whole, an emoji of several code points with it. A space is not one of the two: it is held with them, so that
+ * 「〈深夜雜談 〉」 holds 「雜談 〉」 and not a space and the bracket. A run that overlaps a number's run is one run with it: 「〈歌枠 3 週年〉」
+ * holds 「3 週年〉」.
+ *
+ * A paragraph that holds nothing but text (glueUnits) can hold no bracket so: no character keeps that break away.
+ */
+function heldRuns(text: string): Array<[number, number]> {
+  const runs: Array<[number, number]> = [...text.matchAll(NUMBER_AND_UNIT)].map((match) => [match.index, match.index + match[0].length]);
+  if (text.includes(CLOSING_BRACKET)) {
+    const characters = charactersOf(text);
+    characters.forEach(({ segment, index }, at) => {
+      if (segment !== CLOSING_BRACKET) return;
+      let start: number | null = null;
+      for (let before = at - 1, held = 0; before >= 0 && held < HELD_BEFORE_BRACKET; before--) {
+        if (WHITE_SPACE.test(characters[before]!.segment)) continue;
+        start = characters[before]!.index;
+        held++;
+      }
+      if (start !== null) runs.push([start, index + segment.length]);
+    });
+    runs.sort((a, b) => a[0] - b[0]);
+  }
+  const merged: Array<[number, number]> = [];
+  for (const [start, end] of runs) {
+    const last = merged.at(-1);
+    if (last && start < last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
 }
 
 /** The space that a line does not break at. A browser lays it out as a space. */
@@ -54,6 +133,7 @@ export const ZERO_WIDTH_NO_BREAK_SPACE = "\ufeff";
 
 /**
  * The same pairs as `NoBreakUnits`, held in the text itself: the plain space of each pair is a no-break space, and no element is made.
+ * The closing bracket that the component holds to the two characters before it is left as it is: no character in the text holds it (heldRuns).
  * For a paragraph that is cut off after some lines (`line-clamp`), which has to hold nothing but text. The share image is drawn by
  * snapdom, and in Chromium it puts the 「…」 of a clamp only on an element with no element inside it: a span for a pair would leave the
  * text cut off with nothing to say so (the review of Task 15, Ruling R39). The attribute that holds the whole text stays plain, and
@@ -64,10 +144,15 @@ export const ZERO_WIDTH_NO_BREAK_SPACE = "\ufeff";
  * that broke between them left a lone 「時」 or 「年」 at the start of the next. A unit of one character has no joiner, and neither does
  * the first character of another word that begins with it (「2 小朋友」). The joiner is invisible and a reader takes it for nothing,
  * but it is a character of the text, so the attributes that carry the words whole (`title`, `aria-label`) are written from the plain string.
+ * A pair with no space, 「12月」, has no space to make a no-break space of, and the joiner holds its number to its unit as well: 「12⁠月」.
  *
  * `joiner` is what goes between the two characters: the word joiner, and for the link preview the zero width no-break space, which
- * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds the number to its unit and nothing else.
+ * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds a number to its unit at its space, and
+ * nothing else.
  */
 export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: string } = {}): string {
-  return text.replace(NUMBER_AND_UNIT, (_pair, number: string, unit: string) => `${number}${NO_BREAK_SPACE}${[...unit].join(joiner)}`);
+  return text.replace(
+    NUMBER_AND_UNIT,
+    (_pair, number: string, space: string, unit: string) => `${number}${space ? NO_BREAK_SPACE : joiner}${[...unit].join(joiner)}`,
+  );
 }

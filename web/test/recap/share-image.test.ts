@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { snapdom } from "@zumer/snapdom";
-import { cjkSubsetCssUrl, loadShareFonts, renderToPng, SHARE_FONT_STACK } from "@/lib/recap/share-image";
+import { cjkSubsetCssUrl, inlinePicture, loadShareFonts, renderToPng, SHARE_FONT_STACK } from "@/lib/recap/share-image";
 
 vi.mock("@zumer/snapdom", () => ({ snapdom: vi.fn() }));
 
@@ -210,6 +210,75 @@ describe("loadShareFonts", () => {
       expect(outcome.value).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
     });
+  });
+});
+
+// The avatar of a share image (the release check, Task 20): yt3.ggpht.com answered 8 of about 25 of snapdom's own requests for it with
+// 429, now and then with nothing else going on, and snapdom drew a grey circle with 「img」 in it. The panel fetches the avatar itself, asks
+// once more when it fails, and hands snapdom a data: URL, which snapdom draws as it is, or nothing, and the frame draws the initial.
+describe("inlinePicture", () => {
+  const AVATAR = "https://yt3.ggpht.com/mina-fictional=s800";
+  /** The first three bytes of a JPEG, which are 「/9j/」 in base64. */
+  const picture = () => new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "content-type": "image/jpeg" } });
+  const refused = () => new Response("slow down", { status: 429 });
+
+  it("fetches the picture once, cross-origin and with no referrer, as the page's own pictures are, and gives it as a data: URL", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(picture());
+    await expect(inlinePicture(AVATAR)).resolves.toBe("data:image/jpeg;base64,/9j/");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(AVATAR, expect.objectContaining({ mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" }));
+  });
+
+  it("gives each request three seconds, as snapdom gives its own", async () => {
+    const timeout = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(picture());
+    await inlinePicture(AVATAR);
+    expect(timeoutSpy).toHaveBeenCalledWith(3000);
+    expect(fetchMock).toHaveBeenCalledWith(AVATAR, expect.objectContaining({ signal: timeout.signal }));
+  });
+
+  it("asks once more, a second after an answer that is an error, and gives what the second brings", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(refused()).mockResolvedValueOnce(picture());
+    const inlining = inlinePicture(AVATAR);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(inlining).resolves.toBe("data:image/jpeg;base64,/9j/");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives null after two answers that are errors, and asks no third time", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => refused());
+    const inlining = inlinePicture(AVATAR);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(inlining).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives null after two requests that fail, as one does that CORS refuses or that runs out of time", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    const inlining = inlinePicture(AVATAR);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(inlining).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes an answer that is not a picture for an error", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }));
+    const inlining = inlinePicture(AVATAR);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(inlining).resolves.toBeNull();
+  });
+
+  it("asks for nothing for a channel with no avatar", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    await expect(inlinePicture(null)).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

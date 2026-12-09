@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 /** The glued parts of an element: the numbers that NoBreakUnits holds to their units. */
-const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
 /** The `flex-grow` of an element: the length of a zone of the cadence track, as a fraction of the track. */
 const growOf = (element: Element): number => parseFloat((element as HTMLElement).style.flexGrow);
@@ -51,7 +51,7 @@ const closeToEach = (values: number[], digits = 6) => values.map((value) => expe
  * copy is one line in the 312 px body, and the copy that cannot fit wraps, balanced and whole, under HEADLINE. It is never held to a
  * line with nowrap, which would run it out of the image, and never cut.
  */
-const HELD_OR_CUT = /(^|\s)(whitespace-nowrap|truncate|overflow-hidden|text-ellipsis|line-clamp-\d+)(\s|$)/;
+const HELD_OR_CUT = /(^|\s)(whitespace-nowrap|whitespace-pre|truncate|overflow-hidden|text-ellipsis|line-clamp-\d+)(\s|$)/;
 
 /** The year with `change` applied to its document: the way a test makes the VTuber who has one more or one less of something. */
 function year(change: (doc: ReturnType<typeof yearDocument>) => void): RecapContext {
@@ -126,6 +126,14 @@ describe("the bar list", () => {
     expect(screen.getByRole("list").className).not.toContain("42%");
   });
 
+  // The release check (Task 20): at 360 px the column broke 〈pokemonfirered〉 right before its closing bracket and left 「〉」 alone.
+  it("holds the closing bracket of a name to its last two characters, where the column's break would leave it alone", () => {
+    render(<BarList bars={[{ label: "〈pokemonfirered〉", value: "4 場", ratio: 1 }]} color="#F472B6" />);
+    const name = byWholeText("〈pokemonfirered〉");
+    expect(name).toHaveClass("[overflow-wrap:anywhere]");
+    expect(within(name).getByText("ed〉")).toHaveClass("whitespace-pre");
+  });
+
   it("lets a long name wrap inside its column, and never cuts it off", () => {
     render(<BarList bars={[{ label: "ドラゴンクエストXI過ぎ去りし時を求めて", value: "4 場", ratio: 1 }]} color="#F472B6" />);
     const name = screen.getByText("ドラゴンクエストXI過ぎ去りし時を求めて");
@@ -169,6 +177,8 @@ describe("the series card", () => {
     expect(user.textContent).toBe("〈深夜雜談〉");
     expect(user).toHaveClass("[word-break:normal]");
     expect(user).not.toHaveClass("break-normal");
+    // A headline breaks a word that does not fit its line anywhere, so the closing bracket is held to the show's last two characters.
+    expect(within(user).getByText("雜談〉")).toHaveClass("whitespace-pre");
   });
 
   it("sets the category of the headline apart too, when a VTuber has no shows", () => {
@@ -380,7 +390,10 @@ describe("the milestones card", () => {
     expect(items.map((item) => within(item).getByTestId("milestone-date").textContent)).toEqual(["8/20", "11/24"]);
     // Ruling R38: a date is a counter, so tabular figures (the font that is loaded has none, which makes this a rule and no drawing).
     for (const item of items) expect(within(item).getByTestId("milestone-date")).toHaveClass("tabular-nums");
-    expect(within(items[0]!).getByText("當天開了週年台〈【3週年】謝謝一路陪伴〉")).toBeInTheDocument();
+    const detail = byWholeText("當天開了週年台〈【3週年】謝謝一路陪伴〉");
+    expect(items[0]).toContainElement(detail);
+    // The title writes 「3週年」 with no space, and word joiners hold the number to its unit (glueUnits).
+    expect(detail.textContent).toBe("當天開了週年台〈【3\u2060週\u2060年】謝謝一路陪伴〉");
     expect(within(items[0]!).getByTestId("milestone-text").textContent).toBe("出道 3 週年");
     expect(within(items[1]!).getByTestId("milestone-text").textContent).toBe("timeline 上的第 500 場");
     expect(screen.getByRole("list")).toBeInTheDocument();
@@ -484,7 +497,7 @@ describe("the milestones card", () => {
     const { container } = render(milestonesCard("story"));
     expect(screen.getByRole("heading", { name: "出道 3 週年" })).toHaveClass("text-[32px]");
     expect(screen.getAllByTestId("milestone-item")).toHaveLength(2);
-    expect(screen.getByText("當天開了週年台〈【3週年】謝謝一路陪伴〉")).toBeInTheDocument();
+    expect(byWholeText("當天開了週年台〈【3週年】謝謝一路陪伴〉")).toBeInTheDocument();
     expect(byWholeText("562 場 · 1,620 小時")).toBeInTheDocument();
     expect(byWholeText("從 2023/8/20 開始收錄，只算這之後的直播。")).toBeInTheDocument();
     expect(container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
@@ -932,7 +945,7 @@ describe("the five cards together", () => {
   // wrap is one line already. What a browser then makes of the lines is measured in the task's report, which jsdom cannot do.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-nowrap") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
     for (const [, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));
