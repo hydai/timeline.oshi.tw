@@ -57,34 +57,56 @@ export function cjkSubsetCssUrl(text: string): string {
 }
 
 /**
- * How long the font CSS may take. The share panel waits for `loadShareFonts` before it draws the image, so a request that
- * stalls would leave its button disabled for good (Ruling R6).
+ * How long the whole font load may take, the stylesheet and the font files together, counted from its start. The share panel waits
+ * for `loadShareFonts` before it draws the image, so a request that stalls, the stylesheet or a font file, would leave its button
+ * disabled for good (Ruling R6).
  */
-const FONT_CSS_TIMEOUT_MS = 8000;
+const FONT_TIMEOUT_MS = 8000;
 
 /**
  * Loads Noto Sans TC 400/700/900 for `text` as the family "Recap Noto Sans TC". The new name
  * keeps the subset, which holds only these characters, from shadowing an installed Noto
  * Sans TC elsewhere in the stack. Resolves true only when all three weights have loaded, and
- * false instead of throwing when they have not, or when the CSS takes longer than eight
- * seconds; the frame then falls back to the system fonts.
+ * false instead of throwing when they have not, or when the load takes longer than eight
+ * seconds from the start; the frame then falls back to the system fonts. The stylesheet request
+ * is aborted at the deadline. A font request that is still pending then is let go of, not waited
+ * for: it finishes in the background, and nothing is put into the page after the deadline.
  */
 export async function loadShareFonts(text: string): Promise<boolean> {
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<false>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true;
+      resolve(false);
+    }, FONT_TIMEOUT_MS);
+  });
+
+  async function load(): Promise<boolean> {
+    try {
+      const response = await fetch(cjkSubsetCssUrl(text), { signal: AbortSignal.timeout(FONT_TIMEOUT_MS) });
+      if (!response.ok) return false;
+      const css = (await response.text()).replace(/(font-family:\s*)(["']?)Noto Sans TC\2/g, `$1$2${FONT_FAMILY}$2`);
+      // The image is being drawn with the fonts it has by now, and the next one's subset may be in the page.
+      if (expired) return false;
+      document.querySelector("style[data-recap-fonts]")?.remove();
+      const style = document.createElement("style");
+      style.setAttribute("data-recap-fonts", "");
+      style.textContent = css;
+      document.head.appendChild(style);
+      // jsdom has no FontFaceSet; there the style is all there is to wait for.
+      const fonts = document.fonts;
+      if (!fonts) return true;
+      const faces = await Promise.all(FONT_WEIGHTS.map((weight) => fonts.load(`${weight} 16px "${FONT_FAMILY}"`, text)));
+      return faces.every((loaded) => loaded.length > 0);
+    } catch {
+      return false;
+    }
+  }
+
   try {
-    const response = await fetch(cjkSubsetCssUrl(text), { signal: AbortSignal.timeout(FONT_CSS_TIMEOUT_MS) });
-    if (!response.ok) return false;
-    const css = (await response.text()).replace(/(font-family:\s*)(["']?)Noto Sans TC\2/g, `$1$2${FONT_FAMILY}$2`);
-    document.querySelector("style[data-recap-fonts]")?.remove();
-    const style = document.createElement("style");
-    style.setAttribute("data-recap-fonts", "");
-    style.textContent = css;
-    document.head.appendChild(style);
-    // jsdom has no FontFaceSet; there the style is all there is to wait for.
-    const fonts = document.fonts;
-    if (!fonts) return true;
-    const faces = await Promise.all(FONT_WEIGHTS.map((weight) => fonts.load(`${weight} 16px "${FONT_FAMILY}"`, text)));
-    return faces.every((loaded) => loaded.length > 0);
-  } catch {
-    return false;
+    return await Promise.race([load(), deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }

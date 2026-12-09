@@ -12,6 +12,7 @@ function stubFontFaceSet(load: (font: string, text?: string) => Promise<unknown[
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.mocked(snapdom).mockReset();
   Reflect.deleteProperty(document, "fonts");
@@ -106,6 +107,74 @@ describe("loadShareFonts", () => {
     timeout.abort(new DOMException("The operation timed out.", "TimeoutError"));
     await expect(loading).resolves.toBe(false);
     expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+  });
+
+  // Ruling R6 again: a font file that stalls keeps 「分享圖片」 disabled just as a stylesheet that stalls does, so the eight seconds
+  // are the whole load's, from its start, and a font request still pending then is let go of, not waited for.
+  describe("when it takes longer than eight seconds in all", () => {
+    /** What the load resolved to, once it has, and nothing before. */
+    function watch(loading: Promise<boolean>) {
+      const outcome: { value?: boolean } = {};
+      void loading.then((value) => {
+        outcome.value = value;
+      });
+      return outcome;
+    }
+
+    /** A response that is there when it is asked for: a real Response reads its body through timers that these tests have stopped. */
+    const stylesheet = () => ({ ok: true, text: async () => FONT_CSS }) as Response;
+
+    it("resolves false at eight seconds when the stylesheet came and a font load never settles", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      const load = vi.fn(() => new Promise<unknown[]>(() => {}));
+      stubFontFaceSet(load);
+      const outcome = watch(loadShareFonts("直播"));
+      await vi.advanceTimersByTimeAsync(7999);
+      // It got as far as asking for the three weights, and has been waiting for them since.
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(document.querySelector("style[data-recap-fonts]")).not.toBeNull();
+      expect(outcome.value).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome.value).toBe(false);
+    });
+
+    it("counts the eight seconds from the start, not from when the stylesheet came", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        () => new Promise<Response>((resolve) => setTimeout(() => resolve(stylesheet()), 5000)),
+      );
+      stubFontFaceSet(() => new Promise<unknown[]>(() => {}));
+      const outcome = watch(loadShareFonts("直播"));
+      await vi.advanceTimersByTimeAsync(7999);
+      expect(outcome.value).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome.value).toBe(false);
+    });
+
+    it("does not put the subset into the page when the stylesheet comes after the deadline", async () => {
+      vi.useFakeTimers();
+      // A request that ignores its signal and answers at nine seconds.
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        () => new Promise<Response>((resolve) => setTimeout(() => resolve(stylesheet()), 9000)),
+      );
+      stubFontFaceSet(async () => [{}]);
+      const outcome = watch(loadShareFonts("直播"));
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(outcome.value).toBe(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+    });
+
+    it("leaves no timer behind when the fonts come in time", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      stubFontFaceSet(async () => [{}]);
+      const outcome = watch(loadShareFonts("直播"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(outcome.value).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
 
