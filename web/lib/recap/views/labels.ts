@@ -170,10 +170,26 @@ export function badgeItem(badge: Badge, rules: RecapRulesSnapshot, words: Period
   return { id: badge.id, name, description };
 }
 
-/** The badges the document holds, in its order, named by the rules the period was computed under. */
+/** The kinds of badge this page has words for. The compiler holds it to `BadgeId`, so a kind added there must be named in `badgeText` and listed here. */
+const KNOWN_BADGES: Record<BadgeId, true> = {
+  hours: true, activeDays: true, streak: true, marathon: true, karaoke: true, dualPlatform: true, anniversary: true, newYear: true,
+  debut: true, lifetimeSessions: true, lifetimeHours: true,
+};
+
+/**
+ * The ids of the badges the page can name, in a set of plain strings: a name an object has of its own, such as `constructor`, is no
+ * badge. A badge of any other id, from a Worker newer than the page, has no name to give, and is left out as a card of a kind the page
+ * does not draw is (`cardViews`), instead of bringing down every card of the recap.
+ */
+const KNOWN_BADGE_IDS: ReadonlySet<string> = new Set(Object.keys(KNOWN_BADGES));
+
+/**
+ * The badges the document holds that the page knows, in its order, named by the rules the period was computed under. A document whose
+ * badges are all of kinds it does not know has none, as a document with an empty list has.
+ */
 function badgeItems({ doc, period }: RecapContext): BadgeItem[] {
   const words = periodWords(doc.period);
-  return (doc.badges ?? []).map((badge) => badgeItem(badge, period.rules, words));
+  return (doc.badges ?? []).filter((badge) => KNOWN_BADGE_IDS.has(badge.id)).map((badge) => badgeItem(badge, period.rules, words));
 }
 
 /** From this many badges on, the grid has three columns (UI §6.13). */

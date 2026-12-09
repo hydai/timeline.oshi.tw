@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Badge, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
+import type { Badge, BadgeId, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
 import * as labels from "@/lib/recap/views/labels";
 import {
@@ -325,6 +325,29 @@ describe("the badges card", () => {
     const empty = yearDocument(); empty.badges = [];
     expect(() => badgesView(recapContext(empty))).toThrow("recap card badges has no data");
     expect(() => badgesView(recapContext(monthDocument()))).toThrow("recap card badges has no data");
+  });
+
+  /** A badge of a kind that this page has no words for: an id from a Worker newer than the page, or a name that an object has of its own. */
+  const unknownBadge = (id: string): Badge => ({ id: id as BadgeId, tier: 1, value: 3, from: null, to: null });
+
+  // The review of the whole branch: a badge without a name used to throw while the card was built, and the whole recap answered 「回顧暫時讀不到」.
+  // It is left out as a card of a kind the page does not draw is (cardViews), and the badges it knows are drawn.
+  it("leaves out a badge of a kind it does not know, and draws the others", () => {
+    const doc = yearDocument();
+    const known = doc.badges!;
+    doc.badges = [known[0]!, unknownBadge("nightOwl"), ...known.slice(1, 3), unknownBadge("constructor"), unknownBadge("__proto__"), ...known.slice(3), unknownBadge("toString")];
+    const view = badgesView(recapContext(doc));
+    expect(view.items.map((b) => b.id)).toEqual(["hours", "activeDays", "streak", "karaoke", "anniversary", "lifetimeSessions"]);
+    expect(view).toMatchObject({ headline: "拿到 6 個成就", shareLine: "拿到 6 個成就", columns: 2 });
+    expect(summaryView(recapContext(doc)).badges).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
+    expect(cardViews(recapContext(doc)).map((v) => v.id)).toContain("badges");
+  });
+
+  it("has nothing to show when it knows none of the badges, as it has when there are none", () => {
+    const doc = yearDocument();
+    doc.badges = [unknownBadge("nightOwl"), unknownBadge("constructor")];
+    expect(() => badgesView(recapContext(doc))).toThrow("recap card badges has no data");
+    expect(summaryView(recapContext(doc))).toMatchObject({ badges: [] });
   });
 });
 
