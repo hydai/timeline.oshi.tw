@@ -198,7 +198,7 @@ npm test
 
 `generateStaticParams` 會產生所有主要 slug 與 aliases 的 HTML；每個入口都包含專屬 Open Graph／Twitter metadata，canonical 指向主要 slug。未知 slug 回傳 404。部署仍使用 `out/`，不需要新增執行期 API；直播資料刷新也不需要重建頁面。
 
-`npm run build` 會逐頁驗證匯出的 alias HTML 與分享 metadata，避免把預先產生的 404 當成成功頁面部署。
+`npm run build` 會逐頁驗證匯出的 alias HTML 與分享 metadata，避免把預先產生的 404 當成成功頁面部署；回顧頁和它們的預覽圖也一併驗證。
 
 ## 資料契約（v1.0.0）
 
