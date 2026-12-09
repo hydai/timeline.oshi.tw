@@ -306,7 +306,7 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
               <div
                 data-testid="share-skeleton"
                 style={{ aspectRatio: `${SHARE_SIZES[chosen].width} / ${SHARE_SIZES[chosen].height}` }}
-                className="h-full max-w-full animate-pulse rounded-xl bg-[rgba(255,255,255,0.08)]"
+                className="h-full max-w-full rounded-xl bg-[rgba(255,255,255,0.08)]"
               />
             )}
           </div>

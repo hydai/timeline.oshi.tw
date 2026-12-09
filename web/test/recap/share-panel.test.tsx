@@ -411,6 +411,8 @@ describe("the image", () => {
     });
     await renderPanel({ settle: false });
     expect(screen.getByTestId("share-skeleton")).toBeInTheDocument();
+    // The skeleton is a still shape: a placeholder that pulses is an animation that does not settle, and the recap has none (the review of the whole branch).
+    expect(screen.getByTestId("share-skeleton").className).not.toMatch(/animate-/);
     expect(screen.queryByRole("img", { name: "作息的分享圖" })).toBeNull();
     expect(screen.getByRole("button", { name: "分享圖片" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "下載圖片", hidden: true })).toHaveAttribute("aria-disabled", "true");
