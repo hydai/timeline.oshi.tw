@@ -139,6 +139,41 @@ describe("loadShareFonts", () => {
       expect(outcome.value).toBe(false);
     });
 
+    // Fix round 1, finding A, drawn through the real panel with font files that never came: a face of the subset that is still loading
+    // when the deadline passes makes snapdom fetch the file that is not coming, to embed it, and wait for it (3 s in Chromium), and keeps
+    // WebKit's font set "loading" (1.5 s more). Taking the style out of the page at the deadline spares the draw both, and sets the
+    // image in the system fonts, as the false says it will be: 13.0 s to 9.9 s in Chromium, 9.9 s to 8.4 s in WebKit.
+    it("takes the subset out of the page at the deadline, so that no face that is still loading is left in it", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      stubFontFaceSet(() => new Promise<unknown[]>(() => {}));
+      const outcome = watch(loadShareFonts("直播"));
+      await vi.advanceTimersByTimeAsync(7999);
+      expect(document.querySelector("style[data-recap-fonts]")).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome.value).toBe(false);
+      expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+    });
+
+    it("takes out only its own style: a later load's stays", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      const stalled = new Promise<unknown[]>(() => {});
+      stubFontFaceSet(() => stalled);
+      const first = watch(loadShareFonts("直播"));
+      await vi.advanceTimersByTimeAsync(5000);
+      // A second load, begun at five seconds, puts its own style in, in place of the first's.
+      const second = watch(loadShareFonts("回顧"));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(first.value).toBe(false);
+      expect(second.value).toBeUndefined();
+      const style = document.querySelector("style[data-recap-fonts]");
+      expect(style).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(second.value).toBe(false);
+      expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
+    });
+
     it("counts the eight seconds from the start, not from when the stylesheet came", async () => {
       vi.useFakeTimers();
       vi.spyOn(globalThis, "fetch").mockImplementation(

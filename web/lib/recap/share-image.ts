@@ -28,9 +28,10 @@ export const SHARE_FONT_STACK =
 
 /**
  * How long a draw waits for the page's fonts to settle. `loadShareFonts` has had its eight seconds by then (Ruling R6), and a font
- * file that it let go of at its deadline is still being asked for, which keeps `document.fonts.ready` pending for as long as the
- * browser waits for that file. The draw would never start, and the button of the panel would stay disabled. snapdom itself does not
- * wait for the file: it came back in 56 ms in WebKit with one stalled (the review of Task 15).
+ * file that it let go of at its deadline is still being asked for, which keeps `document.fonts.ready` pending in Chromium for as long
+ * as the browser waits for that file. The draw would never start, and the button of the panel would stay disabled. snapdom itself
+ * does not wait for that file in Chromium (it came back in 30 ms with one stalled); in WebKit it waits for a face that is still
+ * loading, and `loadShareFonts` leaves none in the page at its deadline (the review of Task 15).
  */
 const FONTS_READY_TIMEOUT_MS = 1500;
 
@@ -93,14 +94,22 @@ const FONT_TIMEOUT_MS = 8000;
  * false instead of throwing when they have not, or when the load takes longer than eight
  * seconds from the start; the frame then falls back to the system fonts. The stylesheet request
  * is aborted at the deadline. A font request that is still pending then is let go of, not waited
- * for: it finishes in the background, and nothing is put into the page after the deadline.
+ * for: it finishes in the background, and nothing is put into the page after the deadline. The
+ * subset that this load put into the page is taken out again at the deadline, with its faces that
+ * are still loading. Left there, snapdom would go on to fetch the file that is not coming, to embed
+ * it, and wait for it, and WebKit's font set would stay "loading". Drawn through the panel with
+ * the three font files never answered, the image came after 13.0 s in Chromium and 9.9 s in
+ * WebKit that way, and after 9.9 s and 8.4 s with the style taken out (the review of Task 15).
  */
 export async function loadShareFonts(text: string): Promise<boolean> {
   let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The style this load put into the page, once it has. A later load's is not its to take out. */
+  let installed: HTMLStyleElement | undefined;
   const deadline = new Promise<false>((resolve) => {
     timer = setTimeout(() => {
       expired = true;
+      installed?.remove();
       resolve(false);
     }, FONT_TIMEOUT_MS);
   });
@@ -117,6 +126,7 @@ export async function loadShareFonts(text: string): Promise<boolean> {
       style.setAttribute("data-recap-fonts", "");
       style.textContent = css;
       document.head.appendChild(style);
+      installed = style;
       // jsdom has no FontFaceSet; there the style is all there is to wait for.
       const fonts = document.fonts;
       if (!fonts) return true;
