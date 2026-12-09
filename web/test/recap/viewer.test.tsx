@@ -12,7 +12,7 @@ import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { RECAP_BASE_URL, recapDocumentUrl, recapIndexUrl } from "@/lib/recap/data";
 import { recapMetadata } from "@/lib/recap/metadata";
-import type { RecapDocument, RecapIndex } from "@/lib/recap/types";
+import type { BadgeId, RecapDocument, RecapIndex } from "@/lib/recap/types";
 import { MINA_ID, MINA_SLUG, monthDocument, recapIndex, yearDocument } from "../fixtures/recap";
 
 // The page of a recap (UI §5.1): a static page per channel and year whose viewer loads the published recap in the browser,
@@ -424,6 +424,19 @@ describe("a recap that cannot be read", () => {
     await screen.findByRole("region", { name: "封面" });
     expect(labelsOf()).toEqual(["封面", "直播時數", "總結"]);
     expect(screen.getByText("1 / 3")).toBeInTheDocument();
+  });
+
+  // The review of the whole branch: a badge this page has no words for, from a Worker newer than the page, used to make the recap unreadable.
+  it("draws the badges it knows, and not one it has no name for, instead of saying that the recap cannot be read", async () => {
+    const doc = yearDocument();
+    doc.badges = [doc.badges![0]!, { id: "nightOwl" as BadgeId, tier: 1, value: 3, from: null, to: null }, ...doc.badges!.slice(1)];
+    stubFetch(published({ [documentUrl("2026")]: json(doc) }));
+    renderViewer();
+    await screen.findByRole("region", { name: "成就" });
+    expect(screen.queryByText(UNREADABLE)).toBeNull();
+    expect(labelsOf()).toEqual(YEAR_LABELS);
+    const badges = within(screen.getByRole("region", { name: "成就" }));
+    expect(badges.getAllByTestId("badge-name").map((name) => name.textContent)).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
   });
 });
 
