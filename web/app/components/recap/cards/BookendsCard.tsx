@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import type { BookendsView } from "@/lib/recap/views/basics";
 import type { StreamItem } from "@/lib/recap/views/context";
-import { NoBreakUnits } from "../NoBreakUnits";
+import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
 import { StreamThumb } from "./StreamThumb";
 
@@ -18,7 +18,9 @@ const SINGLE_POST_HEADLINE_SIZE = "text-[20px] whitespace-nowrap";
 /**
  * The title of a stream, which is clamped, so the whole of it is in the element's title. A post gives it one line, the rest two.
  * It is the VTuber's own words and not balanced (that would cut 「2026 第一場」 in two), but `text-pretty` keeps a browser that
- * knows it from leaving the last line a character or two, as 「播！」 was at 375 px.
+ * knows it from leaving the last line a character or two, as 「播！」 was at 375 px. Being clamped, it holds nothing but text (Ruling
+ * R39), with each number held to the character after it by glueUnits: a line left 「12」 at the end of one line and 「月」 at the start
+ * of the next in the release check (Task 20).
  */
 function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
   return (
@@ -26,7 +28,7 @@ function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
       title={item.title}
       className={`${mode === "post" ? "line-clamp-1 text-[13px]" : "line-clamp-2 text-[15px]"} leading-[1.45] font-bold text-pretty text-[#F8FAFC]`}
     >
-      {item.title}
+      {glueUnits(item.title)}
     </p>
   );
 }

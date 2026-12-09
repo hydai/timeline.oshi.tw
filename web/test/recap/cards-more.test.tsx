@@ -380,7 +380,10 @@ describe("the milestones card", () => {
     expect(items.map((item) => within(item).getByTestId("milestone-date").textContent)).toEqual(["8/20", "11/24"]);
     // Ruling R38: a date is a counter, so tabular figures (the font that is loaded has none, which makes this a rule and no drawing).
     for (const item of items) expect(within(item).getByTestId("milestone-date")).toHaveClass("tabular-nums");
-    expect(within(items[0]!).getByText("當天開了週年台〈【3週年】謝謝一路陪伴〉")).toBeInTheDocument();
+    const detail = byWholeText("當天開了週年台〈【3週年】謝謝一路陪伴〉");
+    expect(items[0]).toContainElement(detail);
+    // The title writes 「3週年」 with no space, and word joiners hold the number to its unit (glueUnits).
+    expect(detail.textContent).toBe("當天開了週年台〈【3\u2060週\u2060年】謝謝一路陪伴〉");
     expect(within(items[0]!).getByTestId("milestone-text").textContent).toBe("出道 3 週年");
     expect(within(items[1]!).getByTestId("milestone-text").textContent).toBe("timeline 上的第 500 場");
     expect(screen.getByRole("list")).toBeInTheDocument();
@@ -484,7 +487,7 @@ describe("the milestones card", () => {
     const { container } = render(milestonesCard("story"));
     expect(screen.getByRole("heading", { name: "出道 3 週年" })).toHaveClass("text-[32px]");
     expect(screen.getAllByTestId("milestone-item")).toHaveLength(2);
-    expect(screen.getByText("當天開了週年台〈【3週年】謝謝一路陪伴〉")).toBeInTheDocument();
+    expect(byWholeText("當天開了週年台〈【3週年】謝謝一路陪伴〉")).toBeInTheDocument();
     expect(byWholeText("562 場 · 1,620 小時")).toBeInTheDocument();
     expect(byWholeText("從 2023/8/20 開始收錄，只算這之後的直播。")).toBeInTheDocument();
     expect(container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);

@@ -128,6 +128,27 @@ describe("NoBreakUnits", () => {
     expect(gluedParts(container)).toEqual(["3 ヶ"]);
   });
 
+  // The VTuber's own words write a number right against its unit: 「12月」, 「24小時」. A browser may break a line between a digit and
+  // a CJK character, and the release check (Task 20) found stream titles that left 「12」 at the end of a line and 「月」 at the start of
+  // the next. The pair is the same with no space as with one.
+  it.each([
+    ["12月的最後一天", ["12月"]],
+    ["24小時耐久", ["24小時"]],
+    ["4週年記念", ["4週年"]],
+    ["2026.12.31生日", ["2026.12.31生"]],
+    ["連續3ヶ月", ["3ヶ"]],
+    ["12月 和 12 月", ["12月", "12 月"]],
+  ])("glues 「%s」, whose unit comes right after its number, with no space", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+  });
+
+  it("leaves a number alone when a letter, a bracket or a symbol comes right after it", () => {
+    const { container } = render(<p><NoBreakUnits text="3D LIVE · 2026【歌枠】 · 第1☁" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
+  });
+
   it("writes a string with no such pair as one piece of text, with no span", () => {
     const { container } = render(<p><NoBreakUnits text="往上滑，一張一張看" /></p>);
     expect(container.querySelectorAll("span")).toHaveLength(0);
@@ -208,6 +229,21 @@ describe("glueUnits", () => {
     expect(glueUnits(text, {})).toBe(glueUnits(text));
   });
 
+  // A unit written right after its number has no space to make a no-break space of, so the joiner holds the number to it as well.
+  it.each([
+    ["【雜談】12月的最後一天", `【雜談】12${WJ}月的最後一天`],
+    ["24小時耐久", `24${WJ}小${WJ}時耐久`],
+    ["4週年記念", `4${WJ}週${WJ}年記念`],
+    ["12月 和 12 月", `12${WJ}月 和 12${NBSP}月`],
+    ["3D LIVE · 2026【歌枠】 · 第1☁", "3D LIVE · 2026【歌枠】 · 第1☁"],
+  ])("holds a number to a unit written right after it: 「%s」 as %j", (text, glued) => {
+    expect(glueUnits(text)).toBe(glued);
+  });
+
+  it("holds a number to a unit written right after it with the joiner it is given", () => {
+    expect(glueUnits("24小時", { joiner: ZERO_WIDTH_NO_BREAK_SPACE })).toBe("24﻿小﻿時");
+  });
+
   it("puts no word joiner in a unit of one character, or in another word that begins with the same character", () => {
     expect(glueUnits("來了 2 小朋友和 3 小時")).toBe(`來了 2${NBSP}小朋友和 3${NBSP}小${WJ}時`);
     expect(glueUnits("過了 2 週末，才滿 3 週年")).toBe(`過了 2${NBSP}週末，才滿 3${NBSP}週${WJ}年`);
@@ -241,6 +277,7 @@ describe("glueUnits", () => {
       "最常在晚上 9 點開台", "等於不吃不睡，連續播了 21 天又 8 小時", "2026 年 11 月直播回顧", "YouTube 全年 · Twitch 10/1 起", "累計 1,000,000 場",
       "12/28 在 timeline 上累計到 5,000 小時", "10/1 到 12/31 的直播", "來了 4.1 小朋友", "出道 3 週年，那天播了 8 小時", "過了 2 週末，才滿 3 週年",
       "8/15（六）19:00 開台〈【3 週年】3D 新衣裝初公開 × 3 週年紀念〉", "第 3, 5 場", "往上滑，一張一張看", "",
+      "【雜談】12月的最後一天，24小時耐久", "12月 和 12 月",
     ]) {
       // The joiner is the one difference: it is invisible, and the pairs are the same.
       expect(glueUnits(text).replaceAll(WJ, "")).toBe(viaSpans(text));

@@ -339,6 +339,19 @@ describe("the first and last streams card", () => {
     expect(screen.getByText(title)).toHaveAttribute("title", title);
   });
 
+  // The release check (Task 20) found titles that a line broke between a number and its unit, 「12」 at the end of one line and 「月」
+  // at the start of the next. A title is clamped, so it holds nothing but text (Ruling R39), and glueUnits holds its numbers.
+  it.each(MODES)("holds each number of a title to the character after it in the %s, and keeps the title as the VTuber wrote it", (mode) => {
+    const doc = yearDocument();
+    const words = "【雜談】12月的最後一天，24小時耐久";
+    doc.first = { ...doc.first!, title: words };
+    render(<BookendsCard view={bookendsView(recapContext(doc))} mode={mode} />);
+    const title = byWholeText(words);
+    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久");
+    expect(title.childElementCount).toBe(0);
+    expect(title).toHaveAttribute("title", words);
+  });
+
   // A title is the VTuber's own words, so it is not balanced (that would cut 「2026 第一場」 in two), but a browser that can
   // keeps its last line from being a character or two, as 「播！」 was at 375 px.
   it("sets a title so that a browser does not leave a last line of a character or two", () => {

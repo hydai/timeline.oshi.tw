@@ -14,8 +14,14 @@ import type { ReactNode } from "react";
  * of 「出道 3 週年」. Each is taken whole: 「8 小時」, not 「8 小」 with a lone 「時」 after it, and 「3 週年」, not 「3 週」 with a lone 「年」.
  * The alternatives for them come first, so that 「3 小時」 is one pair and 「2 小朋友」 is still the single character 「2 小」, and
  * 「3 週年」 is one pair and 「2 週末」 is still the single character 「2 週」.
+ *
+ * The VTuber's own words, the title of a stream above all, as often write the unit right after the number: 「12月」, 「24小時」. A browser
+ * breaks a line between a digit and a CJK character as readily as at a space, and the release check (Task 20) found titles that left
+ * 「12」 at the end of one line and 「月」 at the start of the next. So the space is not needed: a number and the CJK character right after
+ * it are a pair as well. A letter, a bracket or a symbol after a number is not a unit (「3D」, 「2026【」), and a browser keeps a letter
+ * with a digit on its own.
  */
-const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*) (小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
 
 /**
  * Writes `text` so that a line never breaks between a number and its unit, or inside the number. Each pair above goes in a
@@ -64,10 +70,15 @@ export const ZERO_WIDTH_NO_BREAK_SPACE = "\ufeff";
  * that broke between them left a lone 「時」 or 「年」 at the start of the next. A unit of one character has no joiner, and neither does
  * the first character of another word that begins with it (「2 小朋友」). The joiner is invisible and a reader takes it for nothing,
  * but it is a character of the text, so the attributes that carry the words whole (`title`, `aria-label`) are written from the plain string.
+ * A pair with no space, 「12月」, has no space to make a no-break space of, and the joiner holds its number to its unit as well: 「12⁠月」.
  *
  * `joiner` is what goes between the two characters: the word joiner, and for the link preview the zero width no-break space, which
- * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds the number to its unit and nothing else.
+ * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds a number to its unit at its space, and
+ * nothing else.
  */
 export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: string } = {}): string {
-  return text.replace(NUMBER_AND_UNIT, (_pair, number: string, unit: string) => `${number}${NO_BREAK_SPACE}${[...unit].join(joiner)}`);
+  return text.replace(
+    NUMBER_AND_UNIT,
+    (_pair, number: string, space: string, unit: string) => `${number}${space ? NO_BREAK_SPACE : joiner}${[...unit].join(joiner)}`,
+  );
 }
