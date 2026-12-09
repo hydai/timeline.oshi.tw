@@ -458,6 +458,23 @@ describe("the milestones card", () => {
     expect(gluedIn(byWholeText("562 場 · 1,620 小時"))).toEqual(["562 場", "1,620 小時"]);
   });
 
+  // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp (the story's) only on an element with nothing but text in it,
+  // and the title of the stream may hold a number and its unit, so the title is text in every mode, with the pair held by a no-break
+  // space and not by a span. The attribute stays the VTuber's own words.
+  it.each(["page", "story"] as const)("sets the title of the stream in the %s card as plain text, with no element inside it", (mode) => {
+    const title = "【3 週年】感謝 3 年來的陪伴";
+    const ctx = year((doc) => {
+      doc.milestones![0]!.stream = { ...doc.milestones![0]!.stream!, title };
+    });
+    const { container } = render(milestonesCard(mode, ctx));
+    const detail = container.querySelector<HTMLElement>("p[title]")!;
+    expect(detail).toHaveAttribute("title", `當天開了週年台〈${title}〉`);
+    expect(detail.textContent).toBe("當天開了週年台〈【3 週年】感謝 3 年來的陪伴〉");
+    expect(detail.childElementCount).toBe(0);
+    expect(detail.childNodes).toHaveLength(1);
+    expect(detail.className.includes("line-clamp-2")).toBe(mode === "story");
+  });
+
   it("draws the story image with the list and the box, as plain text, and the day the records start", () => {
     const { container } = render(milestonesCard("story"));
     expect(screen.getByRole("heading", { name: "出道 3 週年" })).toHaveClass("text-[32px]");

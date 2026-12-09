@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import type { MilestoneItem, MilestonesView } from "@/lib/recap/views/content";
-import { NoBreakUnits } from "../NoBreakUnits";
+import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
 import { PANEL } from "./panel";
@@ -71,8 +71,9 @@ function Item({ item, mode }: { item: MilestoneItem; mode: CardMode }) {
         </p>
         {mode !== "post" && item.detail !== null && (
           // The title of the stream is the VTuber's own words, so it is not balanced (that would cut it in two); `text-pretty` keeps its last line from being a character or two.
+          // The story clamps it, so it holds nothing but text, with its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits). The page does the same, for one way of writing it.
           <p title={item.detail} className={`${sizes.detail} leading-[1.5] text-pretty text-[#CBD5E1] [overflow-wrap:anywhere]`}>
-            <NoBreakUnits text={item.detail} />
+            {glueUnits(item.detail)}
           </p>
         )}
         {mode === "page" && item.link && <WatchLink link={item.link} />}
