@@ -150,12 +150,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // No act() warning, no React error, no console noise from any of these tests.
-  expect(console.error).not.toHaveBeenCalled();
+  // What was logged is read before the spy is taken off, and checked after: a test that fails does not hand its spy, its stubs or its clock to the next one.
+  const errors = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   build.data = null;
+  // No act() warning, no React error, no console noise from any of these tests.
+  expect(errors).toEqual([]);
 });
 
 describe("the hub of a year", () => {
