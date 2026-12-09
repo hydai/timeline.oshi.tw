@@ -85,6 +85,25 @@ export function personalOgFiles(data: RecapBuildData, year: number): { file: str
   });
 }
 
+/**
+ * `personalOgFiles` for the build, which stops when a year's index lists two or more channels and none of them gets an image of its own
+ * (the final review, Ruling R49). One recap that cannot be drawn is warned of, and the other channels keep their previews. All of them
+ * at once is no odd document but a regression in what draws the summary, and a green build would ship the generic image for every
+ * channel of the year without anybody noticing. A year the index does not list, or lists with one channel or none, does not stop it:
+ * one channel that cannot be drawn is the odd document the warning is for, and a year with no channel has nothing to draw.
+ */
+export function requirePersonalOgFiles(data: RecapBuildData, year: number): { file: string; ctx: RecapContext }[] {
+  const files = personalOgFiles(data, year);
+  const listed = findPeriod(data.index, String(year))?.channels.length ?? 0;
+  if (listed >= 2 && files.length === 0) {
+    throw new Error(
+      `recap ${year}: the index lists ${listed} channels and none of them has a preview image of its own: `
+      + "each fell back to the generic image (the log above says why), and the build stops instead of shipping nothing but generic previews",
+    );
+  }
+  return files;
+}
+
 const FONT_WEIGHTS = [400, 700, 900] as const;
 export interface OgFont { name: string; data: ArrayBuffer; weight: (typeof FONT_WEIGHTS)[number]; style: "normal" }
 

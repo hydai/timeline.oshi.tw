@@ -3,7 +3,7 @@ import { ImageResponse } from "next/og";
 import { OgGeneric, OgSummary } from "@/app/recap/og/OgImages";
 import { buildYears, readRecapBuildData } from "@/lib/recap/build-data";
 import { SHARE_SIZES, SITE_COVERAGE } from "@/lib/recap/config";
-import { GENERIC_OG_FILE, avatarDataUrl, ogFonts, personalOgFiles, textOf } from "@/lib/recap/og";
+import { GENERIC_OG_FILE, avatarDataUrl, ogFonts, personalOgFiles, requirePersonalOgFiles, textOf } from "@/lib/recap/og";
 import { summaryView } from "@/lib/recap/views/labels";
 
 // The link-preview images of the recap pages (UI §8, plan decision 3): static files, `/recap/og/<year>/<file>.png`, drawn at build time
@@ -11,12 +11,15 @@ import { summaryView } from "@/lib/recap/views/labels";
 export const dynamic = "force-static";
 export const dynamicParams = false;
 
-/** Every year of the build has the generic image, and every channel the year lists has one of its own, named by what it shows. */
+/**
+ * Every year of the build has the generic image, and every channel the year lists has one of its own, named by what it shows. A year
+ * that lists two or more channels and gives none of them an image of its own stops the build (`requirePersonalOgFiles`).
+ */
 export function generateStaticParams(): { year: string; file: string }[] {
   const data = readRecapBuildData();
   return buildYears(Date.now()).flatMap((year) => [
     { year: String(year), file: GENERIC_OG_FILE },
-    ...personalOgFiles(data, year).map(({ file }) => ({ year: String(year), file })),
+    ...requirePersonalOgFiles(data, year).map(({ file }) => ({ year: String(year), file })),
   ]);
 }
 

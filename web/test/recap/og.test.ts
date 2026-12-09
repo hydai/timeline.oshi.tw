@@ -210,6 +210,59 @@ describe("a recap whose summary cannot be built", () => {
     ]);
   });
 
+  // The final review (S3): one document that cannot be drawn is no reason to keep the others from their previews, and the build only
+  // warns. A regression in what draws the summary would be every document at once, and a green build would ship the generic image for
+  // every channel of the year. So a year whose index lists two or more channels, and in which none of them gets an image of its own, stops
+  // the build. A year that lists a single channel only warns: one odd document is what the warning is for (Ruling R49).
+  describe("in a year where none of the listed channels gets an image of its own", () => {
+    const nowIn2026 = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T12:00:00+08:00") });
+
+    it("stops the build, and says which year and how many channels, after the warning that each of them was given", () => {
+      const warn = quiet();
+      build.data = buildOf([withoutTotals(14), withoutTotals(15)]);
+      nowIn2026();
+      expect(() => generateStaticParams()).toThrow(/recap 2026: .*lists 2 channels\b.* none of them has a preview image of its own/);
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
+
+    it("only warns for a year that lists a single channel whose document cannot be drawn: that is one odd document, and the warning names it", () => {
+      const warn = quiet();
+      build.data = buildOf([withoutTotals(16)]);
+      nowIn2026();
+      expect(generateStaticParams()).toEqual([{ year: "2026", file: "generic.png" }]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = warn.mock.calls[0]!.map(String).join(" ");
+      expect(line).toContain(CHANNELS[16]!);
+      expect(line).toContain("2026");
+    });
+
+    it("stops the build when the year lists channels whose documents were not downloaded", () => {
+      build.data = buildOf([], [HITOMI_ID, CHANNELS[17]!]);
+      nowIn2026();
+      expect(() => generateStaticParams()).toThrow(/recap 2026: .*lists 2 channels/);
+    });
+
+    it("looks at each year of the build by itself", () => {
+      quiet();
+      const data = buildOf([yearOf()]);
+      const second = structuredClone(data.index.periods[0]!);
+      second.id = "2027";
+      second.channels = [CHANNELS[18]!, CHANNELS[19]!].map((id) => ({ id, displayName: "秘密の名前ミナ" }));
+      data.index.periods.unshift(second);
+      build.data = data;
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
+      expect(() => generateStaticParams()).toThrow(/recap 2027: /);
+    });
+
+    it("does not stop a build that has nothing to draw: no year listed, or a year that lists no channel", () => {
+      nowIn2026();
+      build.data = NOTHING_PUBLISHED();
+      expect(generateStaticParams()).toEqual([{ year: "2026", file: "generic.png" }]);
+      build.data = buildOf([], []);
+      expect(generateStaticParams()).toEqual([{ year: "2026", file: "generic.png" }]);
+    });
+  });
+
   it("gives its page the year's generic image and the generic line, and does not stop the page", () => {
     quiet();
     const data = buildOf([withoutTotals(13)]);
