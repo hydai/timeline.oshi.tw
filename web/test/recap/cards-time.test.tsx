@@ -641,7 +641,8 @@ describe("the records card", () => {
     const value = byWholeText("11.6 小時").closest("p")!;
     expect(value).toHaveClass("text-balance", "text-[24px]", "font-black", "tabular-nums");
     expect(gluedIn(value)).toEqual(["11.6 小時"]);
-    expect(gluedIn(byWholeText("8/15（六）開的 2 場加起來"))).toEqual(["2 場"]);
+    // The title is clamped, so its number is held to its unit by a no-break space and not by a span (the next test).
+    expect(byWholeText("8/15（六）開的 2 場加起來").textContent).toBe("8/15（六）開的 2 場加起來");
     // A stream's title is not balanced (that would cut it in two), but a browser that can keeps its last line from being a character or two.
     expect(byWholeText(LONGEST)).toHaveClass("text-pretty");
     expect(byWholeText(LONGEST)).not.toHaveClass("text-balance");
@@ -651,6 +652,23 @@ describe("the records card", () => {
     render(recordsCard("page"));
     expect(byWholeText(LONGEST)).toHaveAttribute("title", LONGEST);
     expect(byWholeText(LONGEST)).toHaveClass("line-clamp-3");
+  });
+
+  // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with nothing but text in it, and every
+  // title here has a number and its unit (「19:00 開」), so a span for the pair would leave a long title cut off in Chromium's image with
+  // no sign of it. The title is text in every mode, the pair is held by a no-break space, and the attribute stays the VTuber's own words.
+  it.each(MODES)("sets the title of each row in the %s card as plain text under its clamp, with no element inside it", (mode) => {
+    const { container } = render(recordsCard(mode));
+    const titles = [...container.querySelectorAll<HTMLElement>("p[title]")];
+    expect(titles.map((title) => title.getAttribute("title"))).toEqual([LONGEST, "8/15（六）開的 2 場加起來", SIGN_OFF]);
+    expect(titles.map((title) => title.textContent)).toEqual([
+      "8/15（六）19:00 開台〈【耐久】唱到天亮〉", "8/15（六）開的 2 場加起來", "10/17（六）20:44 開台〈深夜聊天台〉",
+    ]);
+    for (const title of titles) {
+      expect(title.className).toMatch(/\bline-clamp-[13]\b/);
+      expect(title.childElementCount).toBe(0);
+      expect(title.childNodes).toHaveLength(1);
+    }
   });
 
   it("draws each row as a panel of the night, 22 px round", () => {

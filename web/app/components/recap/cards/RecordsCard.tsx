@@ -1,6 +1,6 @@
 import { Calendar, ExternalLink, Hourglass, Moon, type LucideIcon } from "lucide-react";
 import type { RecordRow, RecordsView } from "@/lib/recap/views/time";
-import { NoBreakUnits } from "../NoBreakUnits";
+import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
 import { PANEL } from "./panel";
@@ -96,9 +96,10 @@ function Row({ row, mode }: { row: RecordRow; mode: CardMode }) {
             {value}
           </>
         )}
-        {/* The title is the VTuber's own words, so it is not balanced (that would cut it in two); `text-pretty` keeps the last line from being a character or two. */}
+        {/* The title is the VTuber's own words, so it is not balanced (that would cut it in two); `text-pretty` keeps the last line from being a character or two.
+            It is clamped, so it holds nothing but text, with its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits). */}
         <p title={row.detail} className={`${sizes.detail} leading-[1.5] text-pretty text-[#CBD5E1]`}>
-          <NoBreakUnits text={row.detail} />
+          {glueUnits(row.detail)}
         </p>
       </div>
     </div>
