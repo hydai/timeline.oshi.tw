@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { glueUnits, NoBreakUnits, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
 
@@ -142,6 +142,59 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text={text} /></p>);
     expect(gluedParts(container)).toEqual(glued);
     expect(container.textContent).toBe(text);
+  });
+
+  // The release check (Task 20) found a show's name, 〈pokemonfirered〉, that `overflow-wrap: anywhere` (the bar list's) broke right before
+  // its closing bracket, which a 360 px screen left alone on the last line. That break takes no notice of a word joiner (Chromium 156,
+  // WebKit 27.2); a nowrap span is never broken by it. Held to one character, the bracket made a last line of 「d〉」, which R26 forbids as
+  // well (a tail of one or two characters, punctuation included), so it is held to two.
+  it("holds a closing bracket to the two characters before it, in a nowrap span", () => {
+    const { container } = render(<p><NoBreakUnits text="〈pokemonfirered〉" /></p>);
+    expect([...container.firstElementChild!.childNodes].map((node) => node.textContent)).toEqual(["〈pokemonfirer", "ed〉"]);
+    expect(container.querySelector("span")).toHaveClass("whitespace-nowrap");
+    expect(container.textContent).toBe("〈pokemonfirered〉");
+  });
+
+  const BRACKETS: Array<[string, string[]]> = [
+    ["最常開的是〈深夜雜談〉", ["雜談〉"]],
+    ["〈深夜雜談〉和〈耐久〉", ["雜談〉", "耐久〉"]],
+    ["〈歌枠 3 週年〉", ["3 週年〉"]],
+    ["〈12月〉", ["12月〉"]],
+    ["〈歌枠❤️〉", ["枠❤️〉"]],
+    ["〈Twitch 🇯🇵〉", ["h 🇯🇵〉"]],
+    ["〈作業中👩‍💻〉", ["中👩‍💻〉"]],
+    ["〈讚👍🏽〉", ["讚👍🏽〉"]],
+    ["〈第1️⃣回〉", ["1️⃣回〉"]],
+    ["〈深夜雜談 〉", ["雜談 〉"]],
+    ["〈歌〉", ["〈歌〉"]],
+  ];
+
+  it.each(BRACKETS)("holds the closing bracket of 「%s」 to the two characters before it: an emoji is one, a space is none, and a number keeps its unit", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+  });
+
+  // Next.js builds for Firefox from 111, and Firefox has Intl.Segmenter only from 125. A page that needed it to load would not load
+  // there. Copilot's review of the fix PR: cut into code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone, two characters to the eye,
+  // which R26 forbids. The cut of a browser without it keeps an emoji whole too.
+  it.each(BRACKETS)("loads and holds the closing bracket of 「%s」 the same where the browser has no Intl.Segmenter", async (text, glued) => {
+    const segmenter = Object.getOwnPropertyDescriptor(Intl, "Segmenter")!;
+    Object.defineProperty(Intl, "Segmenter", { ...segmenter, value: undefined });
+    try {
+      vi.resetModules();
+      const fresh = await import("@/app/components/recap/NoBreakUnits");
+      const { container } = render(<p><fresh.NoBreakUnits text={text} /></p>);
+      expect(gluedParts(container)).toEqual(glued);
+      expect(container.textContent).toBe(text);
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", segmenter);
+    }
+  });
+
+  it("leaves a closing bracket with nothing before it as it is", () => {
+    const { container } = render(<p><NoBreakUnits text=" 〉" /></p>);
+    expect(container.querySelectorAll("span")).toHaveLength(0);
   });
 
   it("leaves a number alone when a letter, a bracket or a symbol comes right after it", () => {

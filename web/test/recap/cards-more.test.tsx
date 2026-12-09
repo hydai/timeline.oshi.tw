@@ -126,6 +126,14 @@ describe("the bar list", () => {
     expect(screen.getByRole("list").className).not.toContain("42%");
   });
 
+  // The release check (Task 20): at 360 px the column broke 〈pokemonfirered〉 right before its closing bracket and left 「〉」 alone.
+  it("holds the closing bracket of a name to its last two characters, where the column's break would leave it alone", () => {
+    render(<BarList bars={[{ label: "〈pokemonfirered〉", value: "4 場", ratio: 1 }]} color="#F472B6" />);
+    const name = byWholeText("〈pokemonfirered〉");
+    expect(name).toHaveClass("[overflow-wrap:anywhere]");
+    expect(within(name).getByText("ed〉")).toHaveClass("whitespace-nowrap");
+  });
+
   it("lets a long name wrap inside its column, and never cuts it off", () => {
     render(<BarList bars={[{ label: "ドラゴンクエストXI過ぎ去りし時を求めて", value: "4 場", ratio: 1 }]} color="#F472B6" />);
     const name = screen.getByText("ドラゴンクエストXI過ぎ去りし時を求めて");
@@ -169,6 +177,8 @@ describe("the series card", () => {
     expect(user.textContent).toBe("〈深夜雜談〉");
     expect(user).toHaveClass("[word-break:normal]");
     expect(user).not.toHaveClass("break-normal");
+    // A headline breaks a word that does not fit its line anywhere, so the closing bracket is held to the show's last two characters.
+    expect(within(user).getByText("雜談〉")).toHaveClass("whitespace-nowrap");
   });
 
   it("sets the category of the headline apart too, when a VTuber has no shows", () => {
