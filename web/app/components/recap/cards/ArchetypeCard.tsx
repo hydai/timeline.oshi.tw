@@ -163,11 +163,14 @@ function CadenceTrack({ panel, sizes }: { panel: CadencePanel; sizes: Sizes }) {
             }`}
           />
         ))}
+        {/* A white dot in a ring of the panel's own color. The ring is the wrapper around the dot and not a box-shadow, which makes WebKit draw the whole share image at low resolution (the review of Task 15, Ruling R40). */}
         <span
           data-testid="cadence-marker"
           style={{ left: percent(panel.position) }}
-          className={`absolute top-1/2 ${sizes.marker} -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#F8FAFC] shadow-[0_0_0_3px_#24223F]`}
-        />
+          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#24223F] p-[3px]"
+        >
+          <span className={`block ${sizes.marker} rounded-full bg-[#F8FAFC]`} />
+        </span>
       </div>
       <div aria-hidden="true" className="flex gap-0.5 text-[11.5px] leading-[1.4]">
         {panel.zones.map((zone) => (

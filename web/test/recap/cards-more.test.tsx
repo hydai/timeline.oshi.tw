@@ -549,12 +549,28 @@ describe("the archetype card", () => {
     expect([...track.querySelectorAll("[data-testid='cadence-segment']")].map(growOf)).toEqual(closeToEach([3 / 7, 5 / 7 - 3 / 7, 1 - 5 / 7]));
     const marker = within(panel).getByTestId("cadence-marker");
     expect(parseFloat(marker.style.left)).toBeCloseTo((4.1 / 7) * 100, 1);
-    expect(marker).toHaveClass("rounded-full", "bg-[#F8FAFC]");
+    // The marker is a white dot in a ring of the panel's own color: the ring is the wrapper around the dot (Ruling R40).
+    expect(marker).toHaveClass("rounded-full", "bg-[#24223F]", "p-[3px]");
+    expect(marker.firstElementChild).toHaveClass("rounded-full", "bg-[#F8FAFC]", "h-4", "w-4");
     const ticks = within(panel).getAllByTestId("cadence-tick");
     expect(ticks.map((tick) => tick.textContent)).toEqual(["0", "3", "5", "7 場以上"]);
     // The ticks of 3 and 5 stand where their zones start, to the hundredth of a percent.
     expect(ticks.slice(1, 3).map((tick) => parseFloat(tick.style.left))).toEqual(closeToEach([(3 / 7) * 100, (5 / 7) * 100], 2));
   });
+
+  // The review of Task 15, Ruling R40: WebKit draws a whole share image at low resolution when anything in it has a box-shadow, so the
+  // ring of the marker is a wrapper around the dot, in the color of the panel that the shadow was, and the dot is the size it was.
+  it.each([["page", "h-4 w-4"], ["story", "h-4 w-4"], ["post", "h-3.5 w-3.5"]] as const)(
+    "draws no shadow in the %s archetype card, and rings the marker with a wrapper around a dot of %s",
+    (mode, dot) => {
+      const { container } = render(archetypeCard(mode));
+      expect(container.innerHTML).not.toMatch(/shadow/i);
+      const marker = screen.getByTestId("cadence-marker");
+      expect(marker.children).toHaveLength(1);
+      expect(marker.firstElementChild).toHaveClass(...dot.split(" "), "block", "rounded-full", "bg-[#F8FAFC]");
+      expect(marker).toHaveClass("absolute", "top-1/2", "-translate-x-1/2", "-translate-y-1/2", "rounded-full", "bg-[#24223F]", "p-[3px]");
+    },
+  );
 
   // The review of Task 14 (I-2): the card used to find the zone she is in by dividing the weekly average itself, and a document whose
   // label was forced could light one zone under a headline that named another. The view gives every place on the track, so the card
