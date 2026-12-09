@@ -2,7 +2,7 @@ import "../next-navigation";
 import type { ComponentProps } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RecapNotFound from "@/app/components/recap/RecapNotFound";
 import RecapViewer from "@/app/components/recap/RecapViewer";
@@ -118,12 +118,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // No act() warning, no React error, no console noise from any of these tests.
-  expect(console.error).not.toHaveBeenCalled();
+  // What was logged is read before anything is restored, which takes the spy off `console.error`, and the check comes last: a test that
+  // fails does not hand its fetch stub, its clock or its spy to the next one.
+  const errors = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   build.data = null;
+  // No act() warning, no React error, no console noise from any of these tests.
+  expect(errors).toEqual([]);
 });
 
 describe("the recap viewer", () => {
@@ -133,7 +136,7 @@ describe("the recap viewer", () => {
     await screen.findByRole("region", { name: "作息" });
     expect(labelsOf()).toEqual(YEAR_LABELS);
     expect(screen.getByText("1 / 12")).toBeInTheDocument();
-    expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw");
+    await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw"));
   });
 
   it("asks for the index and then the channel's document of the period, and for nothing else", async () => {
@@ -179,7 +182,7 @@ describe("the recap viewer", () => {
     await screen.findByRole("region", { name: "月曆" });
     expect(labelsOf()).toEqual(MONTH_LABELS);
     expect(screen.getByText("1 / 6")).toBeInTheDocument();
-    expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw");
+    await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     expect(requestsFor(fetchMock, documentUrl("2026-11"))).toBe(1);
     expect(requestsFor(fetchMock, documentUrl("2026"))).toBe(0);
   });
@@ -194,7 +197,7 @@ describe("the recap viewer", () => {
     stubFetch(published({ [INDEX_URL]: json(index), [documentUrl("2026-09")]: json(september) }));
     renderViewer();
     await screen.findByRole("region", { name: "月曆" });
-    expect(document.title).toBe("汐月ミナ的 2026 年 9 月直播回顧｜timeline.oshi.tw");
+    await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 9 月直播回顧｜timeline.oshi.tw"));
   });
 
   it("moves to the month, and back to the year, when the address changes under it", async () => {
@@ -206,10 +209,10 @@ describe("the recap viewer", () => {
     expect(screen.getByRole("status")).toHaveTextContent("載入中");
     await screen.findByText("1 / 6");
     expect(labelsOf()).toEqual(MONTH_LABELS);
-    expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw");
+    await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     act(() => openAt("/recap/2026/mina"));
     await screen.findByText("1 / 12");
-    expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw");
+    await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw"));
   });
 
   it("files a card under the channel's main slug, whatever address the page was reached by", async () => {
