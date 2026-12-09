@@ -79,9 +79,12 @@ export function useShareLink(resetKey: string) {
             onFocus={(event) => event.target.select()}
             className="min-w-0 flex-1 rounded-xl bg-[var(--bg-surface-muted)] px-3 py-2 text-sm text-text-primary"
           />
+          {/* The recap puts its own focus outline on everything inside its night look, so there it takes this button's ring off by the
+              attribute (globals.css). Nothing else reads it: on the rest of the site the button looks as it always did. */}
           <button
             type="button"
             aria-label="關閉分享連結"
+            data-share-dismiss
             onClick={dismiss}
             className="grid h-9 w-9 flex-none place-items-center rounded-xl text-text-secondary hover:bg-[var(--bg-popover-hover)] hover:text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
           >

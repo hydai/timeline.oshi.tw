@@ -6,6 +6,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+export const SNAPSHOT_URL = process.env.NEXT_PUBLIC_SNAPSHOT_URL ?? "https://data.oshi.tw/streams/v1/snapshot.json";
+
 /** Fetch the published snapshot. Fills missing arrays so the UI never crashes. */
 export function fetchSnapshot(url: string, options?: CacheOptions<Snapshot>): Promise<Snapshot> {
   return fetchCachedJson(url, parseSnapshot, { freshFor: MINUTE, maxAge: 15 * MINUTE, priority: 1 }, options);

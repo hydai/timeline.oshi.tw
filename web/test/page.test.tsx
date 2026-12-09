@@ -11,6 +11,16 @@ import twitchSnapshot from "../public/twitch-sample/snapshot.json";
 import twitchIndex from "../public/twitch-sample/archive/index.json";
 import twitchMonth from "../public/twitch-sample/archive/2026-10.json";
 
+// The home page is sent what the build knew of the recaps, which the real thing reads from web/.recap-data: whatever the last build left there.
+// These tests are about the timeline, so for them nothing is published (the entry points are tested in test/recap/timeline-recap.test.tsx).
+vi.mock("@/lib/recap/build-data", async (importOriginal) => {
+  const { EMPTY_RECAP_INDEX } = await import("@/lib/recap/data");
+  return {
+    ...(await importOriginal<typeof import("@/lib/recap/build-data")>()),
+    readRecapBuildData: () => ({ index: EMPTY_RECAP_INDEX, document: () => null }),
+  };
+});
+
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
@@ -478,7 +488,8 @@ describe("Home page", () => {
     expect(screen.getByRole("button", { name: "全部類型" })).toHaveAttribute("aria-pressed", "true");
     expect(pickerTrigger()).toHaveTextContent("Gabu");
     expect(screen.queryByText("七月封存直播")).not.toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    // None of the timeline's own data is asked for again. The recap index is asked for on every mount while nothing is published: a 404 is not kept.
+    expect(fetchMock.mock.calls.filter(([input]) => !String(input).includes("/recap/"))).toEqual([]);
   });
 
   it("hides upcoming activity when the clock passes six hours even if refreshing fails", async () => {
@@ -515,7 +526,10 @@ describe("Home page", () => {
     firstPage.unmount();
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
     let finish!: (response: Response) => void;
-    fetchMock.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    // The snapshot is what is held back. The recap index, which the page asks for as well, is answered at once, so that it is not the one `finish` ends.
+    fetchMock.mockImplementation((input) => String(input).includes("/recap/")
+      ? Promise.resolve(new Response("not here", { status: 404 }))
+      : new Promise<Response>((resolve) => { finish = resolve; }));
 
     render(<Home />);
     await waitFor(() => expect(screen.getByText("稍後預定直播")).toBeInTheDocument());
@@ -1067,6 +1081,23 @@ describe("Home page", () => {
     await user.click(screen.getByRole("button", { name: "關閉分享連結" }));
 
     expect(screen.queryByLabelText("分享連結")).not.toBeInTheDocument();
+  });
+
+  // The recap shows this same button inside its night look, whose own focus outline would join the ring below as a second one (the review of
+  // Task 15, M3). The recap's stylesheet takes the ring off by an attribute of the button, so the site keeps what it had: the same ring, and
+  // the attribute is all that was added.
+  it("keeps the focus ring of the dismiss button of a manually shown share link, and marks the button for the recap's night look", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    stubArchive();
+    render(<Home />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "分享目前篩選" })).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "分享目前篩選" }));
+    const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
+
+    expect(dismiss).toHaveAttribute("data-share-dismiss");
+    expect(dismiss).toHaveClass("focus-visible:outline-hidden", "focus-visible:ring-2", "focus-visible:ring-accent-pink");
   });
 
   it("reaches the share button after the filters, in the order a wide screen shows them", async () => {

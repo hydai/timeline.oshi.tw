@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot,
+  archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot, SNAPSHOT_URL,
 } from "@/lib/snapshot";
 import { buildArchiveTimeline, buildTimeline, mergeTimelines } from "@/lib/timeline";
 import {
@@ -13,6 +13,9 @@ import {
   buildTimelineFilterStats,
   filterTimeline,
 } from "@/lib/filter";
+import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import { channelRecapLink, homeBanner } from "@/lib/recap/entries";
+import type { RecapIndex } from "@/lib/recap/types";
 import type { ArchiveIndex, ArchiveMonth, Snapshot, TimelineItem } from "@/lib/types";
 import type { RailMode } from "@/lib/rail";
 import { taipeiDayKey } from "@/lib/time";
@@ -28,13 +31,15 @@ import EmptyState from "./EmptyState";
 import ArchiveNavigator from "./ArchiveNavigator";
 import ShareButton from "./ShareButton";
 import ChannelAvatar from "./ChannelAvatar";
+import RecapBanner from "./RecapBanner";
+import RecapChannelLink from "./RecapChannelLink";
 import { useShareLink } from "./useShareLink";
 import { useTimelineUrl } from "./useTimelineUrl";
 import { channelProfiles } from "@/lib/channel-aliases";
 import { EMPTY_SELECTION, isArchiveMonth, timelineHref, type TimelineSelection } from "@/lib/timeline-url";
 
-const SNAPSHOT_URL = process.env.NEXT_PUBLIC_SNAPSHOT_URL ?? "https://data.oshi.tw/streams/v1/snapshot.json";
 const ARCHIVE_INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
+const RECAP_INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 
 function isCurrentActivity(item: TimelineItem, today: string): boolean {
   return item.kind === "live" || item.kind === "upcoming" ||
@@ -46,12 +51,20 @@ function isUpcomingMilestone(item: TimelineItem, today: string): boolean {
   return item.kind === "milestone" && item.milestone.date >= today;
 }
 
-export default function TimelinePage({ name }: { name?: string }) {
+/**
+ * `recapIndex` is the published recaps as the build knew them, which a page is given thinned to what its entry point reads (lib/recap/entries.ts).
+ * The data host may know more by the time the page is open: a recap published since the build, or one that a VTuber has had taken down. So after
+ * mount it is asked, and what it answers replaces what the build knew. When it cannot be asked the build's index stands, and nothing is said of
+ * it: the entry points are a way into the recaps, and nothing of the timeline depends on them.
+ */
+export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { name?: string; recapIndex?: RecapIndex }) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [archiveIndex, setArchiveIndex] = useState<ArchiveIndex | null>(null);
   const [archiveError, setArchiveError] = useState(false);
   const [error, setError] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // The data host's index, once it has answered. Kept apart from the prop, so that a page given another index starts from that one.
+  const [liveRecapIndex, setLiveRecapIndex] = useState<RecapIndex | null>(null);
   const mounted = useRef(true);
 
   const load = useCallback((force = false) => {
@@ -82,6 +95,16 @@ export default function TimelinePage({ name }: { name?: string }) {
     };
   }, [load]);
 
+  useEffect(() => {
+    let current = true;
+    fetchRecapIndex(RECAP_INDEX_URL).then(
+      (index) => { if (current) setLiveRecapIndex(index); },
+      () => {},
+    );
+    return () => { current = false; };
+  }, []);
+  const recapIndex = liveRecapIndex ?? builtRecapIndex ?? null;
+
   return (
     <div className="relative mx-auto min-h-screen max-w-[1120px] px-4 py-6">
       <div className="pointer-events-none absolute -top-20 -right-20 h-96 w-96 rounded-full bg-pink-300/20 blur-3xl" aria-hidden />
@@ -98,20 +121,21 @@ export default function TimelinePage({ name }: { name?: string }) {
             link remain in the exported HTML, before any JavaScript has run. */}
         <Suspense fallback={<TimelineLoading name={name} />}>
           <TimelineContent snap={snap} archiveIndex={archiveIndex} error={error}
-            archiveError={archiveError} nowMs={nowMs} load={load} />
+            archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} />
         </Suspense>
       </div>
     </div>
   );
 }
 
-function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load }: {
+function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex }: {
   snap: Snapshot | null;
   archiveIndex: ArchiveIndex | null;
   error: boolean;
   archiveError: boolean;
   nowMs: number;
   load: (force?: boolean) => void;
+  recapIndex: RecapIndex | null;
 }) {
   const { selection, update } = useTimelineUrl();
   const { query, selectedGroup, selectedChannelId, selectedKind, month: linkedMonth } = selection;
@@ -283,6 +307,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load 
   const channelInArchive = selectedChannelId && archiveIndex?.months.some((month) =>
     Object.hasOwn(month.by_channel ?? {}, selectedChannelId));
   const unknownChannel = Boolean(selectedChannelId && snap && archiveIndex && !selectedChannel && !channelInArchive);
+  // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the name of one that has a slug on the site.
+  // Both are drawn with the content below, so they come in the render that brings it and never push it down.
+  const banner = !selectedChannelId && recapIndex ? homeBanner(recapIndex, nowMs) : null;
+  const recapSlug = selectedChannelId ? channelProfiles[selectedChannelId]?.slug : undefined;
+  const recapLink = selectedChannelId && recapSlug && recapIndex
+    ? channelRecapLink(recapIndex, selectedChannelId, recapSlug, nowMs) : null;
   const shareHref = timelineHref({ ...selection, month: historyKind ? pickedMonth ?? archiveMonth : null });
   const channelHref = selectedChannelId && !unknownChannel
     ? timelineHref({ ...EMPTY_SELECTION, selectedChannelId }) : null;
@@ -312,6 +342,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load 
           <div role="status" aria-live="polite" className="glass mx-auto max-w-2xl rounded-2xl p-6 text-center text-text-secondary">載入中…</div>
         ) : (
           <div className="min-w-0">
+            {banner && <RecapBanner key={banner.year} year={banner.year} />}
             {selectedChannel && (
               <div className="mb-3 flex items-center gap-3">
                 <ChannelAvatar key={selectedChannelId} src={selectedChannel.avatar} name={selectedChannel.name} size={44} />
@@ -321,6 +352,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load 
                 </div>
               </div>
             )}
+            {recapLink && <RecapChannelLink {...recapLink} />}
             {/* Where the sticky bar rests; scrolled to after a filter change. */}
             <div ref={filtersTopRef} className="scroll-mt-2" aria-hidden />
             <CommandBar

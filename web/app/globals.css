@@ -93,7 +93,10 @@ html {
   --font-primary: var(--font-dm-sans), "DM Sans", sans-serif;
 }
 
-html.dark {
+/* The recap pages are always the night (UI §7.2, §11), so their root carries the dark tokens as well:
+   anything drawn inside it, the share link's toast among it, comes out dark. */
+html.dark,
+.recap-night {
   --accent-pink: #F472B6;
   --accent-pink-dark: #EC4899;
   --accent-pink-light: #F9A8D4;
@@ -229,9 +232,22 @@ body {
   animation: picker-dropdown-in 120ms ease-out;
 }
 
+/* The recap's share panel fades in and slides up 150 ms, as a sheet and as a dialog (UI §11.6). */
+@keyframes share-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.share-sheet {
+  animation: share-sheet-in 150ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .picker-panel,
-  .menu-panel {
+  .menu-panel,
+  .share-sheet {
     animation: none;
   }
 }
@@ -242,4 +258,51 @@ body {
 
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+
+/* The night look of the recap pages (UI §11). Put only layout on the element that carries it: these rules are not in a
+   layer, so they beat any color, background or type utility on the same element. */
+.recap-night {
+  background:
+    radial-gradient(circle at 85% 0%, rgba(236, 72, 153, 0.30), transparent 50%),
+    radial-gradient(circle at 0% 100%, rgba(59, 130, 246, 0.32), transparent 55%),
+    linear-gradient(170deg, #0B0818 0%, #151233 55%, #1E1B4B 100%);
+  /* DM Sans for Latin letters and digits, then the Traditional Chinese fonts of the system (UI §11.4). */
+  font-family: var(--font-dm-sans), "DM Sans", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  color: #F8FAFC;
+  color-scheme: dark;
+}
+
+.recap-night :focus-visible {
+  outline: 2px solid #F9A8D4;
+  outline-offset: 2px;
+}
+
+/* The share panel takes the focus when it opens, so that a screen reader starts at its heading. The sheet is not a control: the ring
+   belongs to the buttons and links in it, and a sheet opened by the keyboard would otherwise be outlined as a whole. */
+.recap-night .share-sheet:focus-visible {
+  outline: none;
+}
+
+/* A card's content area fades its last 24 px with a mask, and a mask clips an element's own outline to its border box, so a
+   ring 2 px out would not show on it. This one is drawn 2 px in, over the padding that the area keeps clear of its content. */
+.recap-night [data-overflow]:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The dismiss button of a share link's manual fallback (useShareLink) belongs to the whole site, and it draws a ring of its own, a
+   box-shadow, when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer
+   cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the attribute that the
+   hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
+.recap-night [data-share-dismiss]:focus-visible {
+  box-shadow: none;
+}
+
+/* Text in the gradient of the night's two accents (UI §11.1). */
+.recap-gradient-text {
+  background: linear-gradient(135deg, #F9A8D4, #93C5FD);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
 }

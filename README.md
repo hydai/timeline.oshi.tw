@@ -159,6 +159,10 @@ npm test
 
 部署到 **Cloudflare Pages**：build 指令 `npm run build`、輸出目錄 `out/`。資料來源以 `NEXT_PUBLIC_SNAPSHOT_URL` 指定，未設定時預設回退到 `https://data.oshi.tw/streams/v1/snapshot.json`（見 [`web/.env.example`](web/.env.example)）。提供快照的主機必須送出 `Access-Control-Allow-Origin`，因為瀏覽器是跨來源抓取的。
 
+`npm run build` 會先下載已發布的直播回顧：快照網址旁 `recap/` 目錄裡的 `index.json`，以及索引列出的每個年度的各頻道文件，用來產生回顧頁的標題、分享預覽圖與首頁橫幅。索引回 404 代表還沒有發布任何回顧，build 改用通用預覽圖，照常完成；索引以其他方式失敗（連不上、非 404 的錯誤、格式不符）則 build 會停下來，不會悄悄做出一整套通用預覽。個別文件的回應若不是 OK（例如頻道在索引寫好之後被撤下），只會在輸出中記一筆並略過，該頁改用通用預覽圖；請求完全沒有得到回應（索引或文件都一樣）則 build 會停下來。
+
+這個下載步驟（[`web/scripts/recap-build-data.mjs`](web/scripts/recap-build-data.mjs)）讀的是執行 `npm run build` 的行程環境變數，**不會讀 `.env.local`**，而且只看 `NEXT_PUBLIC_SNAPSHOT_URL`：未設定時用上面的預設網址；設成相對路徑（如 `.env.example` 的 `/streams-sample.json`）時沒有地方可以下載，build 會寫入空的索引。要在本機建出含回顧的版本，把變數寫在指令前：`NEXT_PUBLIC_SNAPSHOT_URL=https://… npm run build`。`next build` 本身仍會讀 `.env.local`；兩邊的值不同時，瀏覽器抓的快照和 build 時下載的回顧會來自不同的地方。
+
 ## 分享篩選與 VTuber 別名
 
 網址會保存搜尋、團體、VTuber、內容類型與歷史月份；重新整理和瀏覽器上一頁／下一頁會還原相同條件。例如：
@@ -186,13 +190,15 @@ npm test
 
 固定別名與預覽資料存放在 [`web/data/channel-aliases.json`](web/data/channel-aliases.json)，格式為 `channelId → { slug, aliases, name, avatar }`。初始資料取自 2026-09-19 公開名冊；`name`／`avatar` 用於靜態分享預覽，頁面內容仍讀取最新快照。Slug 區分大小寫，初始 slug 採小寫；中文 alias 由 URL 編碼處理。
 
+新頻道的主要 slug 用小寫的 YouTube handle（去掉 @；handle 開頭是中文的，只取後面的英數字，完整的 handle 另外當別名）；快照裡沒有 handle 時用 prism 的 slug。已經發布的主要 slug 不改。每個頻道的別名都包含 YouTube channel ID、小寫的 handle 和 prism 的 slug，和主要 slug 相同的不重複列。
+
 - 新增別名：加入該頻道的資料並重新 build／部署；完成前可使用 `?channel=...`。
 - 更改主要 slug：把原本的 slug 留在 `aliases`，維持舊網址；別名不可重複使用於另一個頻道。
 - 更新預覽：修改 `name`／`avatar` 後重新部署；社群平台可能繼續使用自己的預覽快取。
 
 `generateStaticParams` 會產生所有主要 slug 與 aliases 的 HTML；每個入口都包含專屬 Open Graph／Twitter metadata，canonical 指向主要 slug。未知 slug 回傳 404。部署仍使用 `out/`，不需要新增執行期 API；直播資料刷新也不需要重建頁面。
 
-`npm run build` 會逐頁驗證匯出的 alias HTML 與分享 metadata，避免把預先產生的 404 當成成功頁面部署。
+`npm run build` 會逐頁驗證匯出的 alias HTML 與分享 metadata，避免把預先產生的 404 當成成功頁面部署；回顧頁和它們的預覽圖也一併驗證。
 
 ## 資料契約（v1.0.0）
 

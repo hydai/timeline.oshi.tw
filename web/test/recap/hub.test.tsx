@@ -1,0 +1,628 @@
+import "../next-navigation";
+import { renderToString } from "react-dom/server";
+import { useRouter } from "next/navigation";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import RecapHub from "@/app/components/recap/RecapHub";
+import RecapHubPage, { generateMetadata } from "@/app/recap/page";
+import { channelProfiles } from "@/lib/channel-aliases";
+import type { RecapBuildData } from "@/lib/recap/build-data";
+import { RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import type { RecapIndex } from "@/lib/recap/types";
+import { SNAPSHOT_URL } from "@/lib/snapshot";
+import type { Snapshot, SnapshotChannel } from "@/lib/types";
+import { MINA_ID, recapIndex } from "../fixtures/recap";
+import { BANNED_WORDS } from "./copy-guard";
+
+// The /recap hub (UI §9.3): the page that finds a VTuber's recap by period. It reads the published index and the timeline's
+// snapshot in the browser, so the exported page holds only its skeleton. Fetch answers by URL, as test/recap/viewer.test.tsx does.
+// The VTubers are channels of the site's registry, because the hub only lists one that has a slug there, under fictional names
+// and handles. 汐月ミナ is in the index and not in the registry, so she is the one the hub has no page to link to.
+
+// What the build read, for the tests of the page's metadata: the real thing reads web/.recap-data, which is whatever
+// the last build left there.
+const build = vi.hoisted(() => ({ data: null as RecapBuildData | null }));
+vi.mock("@/lib/recap/build-data", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/recap/build-data")>();
+  return { ...actual, readRecapBuildData: () => build.data ?? actual.readRecapBuildData() };
+});
+
+// Every link into a recap is a plain <a> (plan decision 14): this stands in for the Link component, so that a test can see if one is used.
+vi.mock("next/link", async () => {
+  const { createElement } = await import("react");
+  return { default: (props: Record<string, unknown>) => createElement("a", { "data-next-link": "", ...props }) };
+});
+
+const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
+const NOT_READABLE = "回顧暫時讀不到，請稍後再試";
+const NO_MATCH = "找不到符合的 VTuber";
+const NAME_22 = "音魂ヒビク / Otodama Hibiku";
+const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
+const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
+const YEAR_PILL = "YouTube 全年 · Twitch 10/1 起";
+const MONTH_PILL = "YouTube 和 Twitch 全月";
+
+const taipei = (iso: string) => Date.parse(`${iso}+08:00`);
+const idOf = (slug: string): string => Object.entries(channelProfiles).find(([, profile]) => profile.slug === slug)![0];
+const HITOMI = idOf("hitomi");
+const SAKURO = idOf("sakuromoonlit");
+const REI = idOf("rei");
+const GALAXY = idOf("galaxy");
+const VASWAWA = idOf("vaswawa");
+const OTOWA = idOf("otowaminach");
+const HIBIKU = idOf("otodama_hibiku");
+
+// How the recaps name them. The three of 子午計畫 start with a Latin letter, so that they sort the same whatever the collation.
+const WHO = {
+  mina: { id: MINA_ID, displayName: "汐月ミナ" },
+  hitomi: { id: HITOMI, displayName: "Hitomi" },
+  rei: { id: REI, displayName: "Rei" },
+  sakuro: { id: SAKURO, displayName: "Sakuro" },
+  galaxy: { id: GALAXY, displayName: "銀河 Galaxy" },
+  vaswawa: { id: VASWAWA, displayName: "瓦西瓦瓦" },
+  otowa: { id: OTOWA, displayName: "Otowa" },
+  hibiku: { id: HIBIKU, displayName: NAME_22 },
+};
+type Who = keyof typeof WHO;
+
+/** Who has a recap in each period: the year and December have a different company than November, and October only 汐月ミナ. */
+const LISTS: Record<string, Who[]> = {
+  "2026": ["mina", "hitomi", "rei", "sakuro", "galaxy", "vaswawa", "otowa", "hibiku"],
+  "2026-12": ["hitomi", "rei", "otowa"],
+  "2026-11": ["mina", "hitomi", "sakuro", "galaxy"],
+  "2026-10": ["mina"],
+};
+// A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
+const YEAR_GRID = ["Hitomi", "Rei", "Sakuro", "銀河 Galaxy", "瓦西瓦瓦", NAME_22, "Otowa"];
+
+function hubIndex(): RecapIndex {
+  const index = recapIndex();
+  for (const period of index.periods) period.channels = (LISTS[period.id] ?? []).map((who) => ({ ...WHO[who] }));
+  return index;
+}
+
+const channel = (name: string, group: string | null, handle: string | null, avatar: string | null): SnapshotChannel => ({
+  name, handle, avatar, group, nationality: "TW", youtube_subs: null, twvtuber_id: null,
+});
+
+/** The timeline's snapshot, with the three groups in an order of their own, and Sakuro's avatar missing. */
+function snapshot(): Snapshot {
+  return {
+    version: "1.0.0", generated_at: "2027-01-10T00:00:00Z", heavy_refreshed_at: "2027-01-10T00:00:00Z",
+    channels: {
+      [HITOMI]: channel("実Hitomi Channel", "子午計畫", "@hitomi_vt", "https://yt3.ggpht.com/hitomi-test=s800"),
+      [REI]: channel("澪Rei Channel", "子午計畫", "@rei_official", "https://yt3.ggpht.com/rei-test=s800"),
+      [SAKURO]: channel("朔Sakuro Channel", "子午計畫", "@sakuromoonlit", null),
+      [GALAXY]: channel("銀河 Galaxy", "靛堂", "@galaxy_vt", "https://yt3.ggpht.com/galaxy-test=s800"),
+      [VASWAWA]: channel("瓦西瓦瓦 Vaswawa", "預見娛樂", "@vaswawa", "https://yt3.ggpht.com/vaswawa-test=s800"),
+      [OTOWA]: channel("音羽米奈 / OtowaMina", null, null, "https://yt3.ggpht.com/otowa-test=s800"),
+      [HIBIKU]: channel("音魂ヒビクHibiku Otodama", null, null, null),
+    },
+    groups: ["子午計畫", "靛堂", "預見娛樂"],
+    live: [], upcoming: [], recent: [], milestones: [],
+  };
+}
+
+type Answer = Response | Promise<Response>;
+type Answers = Record<string, () => Answer>;
+
+/** `fetch` answering by URL; whatever is not listed is a 404, as it is on the data host. */
+function stubFetch(answers: Answers) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const answer = answers[String(input)];
+    return answer ? answer() : new Response("not here", { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+const json = (body: unknown) => () => new Response(JSON.stringify(body));
+const status = (code: number) => () => new Response("no", { status: code });
+const requestsFor = (fetchMock: ReturnType<typeof stubFetch>, url: string) =>
+  fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
+
+/** What the data host serves once the recaps and the timeline are there. */
+const published = (overrides: Answers = {}): Answers => ({
+  [INDEX_URL]: json(hubIndex()),
+  [SNAPSHOT_URL]: json(snapshot()),
+  ...overrides,
+});
+
+const openAt = (url: string) => window.history.replaceState(null, "", url);
+const heading = () => screen.findByRole("heading", { level: 1 });
+const gridNames = () => within(screen.getByRole("list")).getAllByRole("link").map((link) => link.textContent);
+const gridLink = (name: string) => within(screen.getByRole("list")).getByRole("link", { name });
+const chip = (name: string, pressed?: boolean) => screen.getByRole("button", { name, pressed });
+
+/** The hub, once its recaps have loaded. */
+async function openHub(answers: Answers = published()) {
+  const fetchMock = stubFetch(answers);
+  const view = render(<RecapHub />);
+  await heading();
+  return { ...view, fetchMock };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  // The default period depends on the date (UI §9.3). It is 1/10, so the year's recap is the first thing the hub shows.
+  vi.useFakeTimers({ toFake: ["Date"], now: taipei("2027-01-10T12:00:00") });
+  vi.spyOn(console, "error");
+});
+
+afterEach(() => {
+  // What was logged is read before the spy is taken off, and checked after: a test that fails does not hand its spy, its stubs or its clock to the next one.
+  const errors = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  build.data = null;
+  // No act() warning, no React error, no console noise from any of these tests.
+  expect(errors).toEqual([]);
+});
+
+describe("the hub of a year", () => {
+  it("opens on the year: its heading and description, its coverage, and the periods to pick from with the year picked", async () => {
+    await openHub();
+    expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(screen.getByText("直播回顧", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText(YEAR_DESCRIPTION)).toBeInTheDocument();
+    expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
+    const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button");
+    expect(chips.map((button) => button.textContent)).toEqual(["2026 年度", "12 月", "11 月", "10 月"]);
+    expect(chips.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
+  });
+
+  it("asks for the index and the snapshot, and for nothing else", async () => {
+    const { fetchMock } = await openHub();
+    expect(fetchMock.mock.calls.map(([input]) => String(input)).sort()).toEqual([INDEX_URL, SNAPSHOT_URL].sort());
+  });
+
+  it("has the site's wordmark, which leads home, and 「統計方式」, which leads to how the numbers are counted", async () => {
+    await openHub();
+    expect(screen.getByRole("link", { name: "timeline.oshi.tw 首頁" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
+    // Links of a line of text reach 44 px high with their padding, which a negative margin takes back (UI §13).
+    for (const name of ["timeline.oshi.tw 首頁", "統計方式"]) expect(screen.getByRole("link", { name })).toHaveClass("py-3", "-my-3");
+  });
+
+  it("is the night, with the stars", async () => {
+    const { container } = await openHub();
+    expect(container.querySelector(".recap-night")).not.toBeNull();
+    expect(container.querySelectorAll("[data-star]")).toHaveLength(9);
+  });
+
+  it("lists who has a recap of the year, group by group in the order of the snapshot, then those with no group, and by name inside a group", async () => {
+    await openHub();
+    expect(gridNames()).toEqual(YEAR_GRID);
+    expect(screen.getByRole("list")).toHaveClass("grid-cols-3");
+  });
+
+  it("does not list somebody who has a recap but no slug on this site, and has no link for her", async () => {
+    await openHub();
+    expect(screen.queryByText("汐月ミナ")).toBeNull();
+    expect(gridNames()).toHaveLength(YEAR_GRID.length);
+  });
+
+  it("links each one to the page of the year, under the main slug", async () => {
+    await openHub();
+    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi");
+    expect(gridLink("Sakuro")).toHaveAttribute("href", "/recap/2026/sakuromoonlit");
+    expect(gridLink(NAME_22)).toHaveAttribute("href", "/recap/2026/otodama_hibiku");
+  });
+
+  it("draws each one's avatar at 64 px, the snapshot's where it has one and the registry's where it has none", async () => {
+    await openHub();
+    const avatar = (name: string) => gridLink(name).querySelector("img")!;
+    expect(avatar("Hitomi")).toHaveAttribute("src", "https://yt3.ggpht.com/hitomi-test=s800");
+    expect(avatar("Sakuro")).toHaveAttribute("src", channelProfiles[SAKURO]!.avatar!);
+    expect(gridLink("Hitomi").querySelector("[style*='width: 64px']")).not.toBeNull();
+  });
+
+  it("shows a name of 22 characters whole, wrapped inside its cell", async () => {
+    await openHub();
+    const name = within(gridLink(NAME_22)).getByText(NAME_22);
+    expect(name).toHaveClass("break-words");
+    expect(name).not.toHaveClass("truncate");
+    expect(gridNames()).toContain(NAME_22);
+  });
+
+  it("has links that are plain anchors, so that each is a page load (plan decision 14)", async () => {
+    const { container } = await openHub();
+    expect(container.querySelectorAll("a[href]").length).toBeGreaterThan(YEAR_GRID.length);
+    expect(container.querySelector("[data-next-link]")).toBeNull();
+  });
+
+  it("uses no word the cards may not, and addresses the reader only as 「你推」", async () => {
+    const { container } = await openHub();
+    const text = container.textContent ?? "";
+    expect(text).toContain("你推");
+    for (const word of BANNED_WORDS.filter((banned) => banned !== "你")) expect(text).not.toContain(word);
+    expect(text.replaceAll("你推", "")).not.toContain("你");
+  });
+});
+
+describe("choosing a period", () => {
+  it("moves to a month: the address says so, the links lead to the month, and the heading and description are the month's", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    const replace = vi.spyOn(useRouter(), "replace");
+    await user.click(chip("11 月"));
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith("/recap?period=2026-11");
+    expect(window.location.search).toBe("?period=2026-11");
+    expect(screen.getByRole("heading", { level: 1, name: "2026 年 11 月直播回顧" })).toBeInTheDocument();
+    expect(screen.getByText(MONTH_DESCRIPTION)).toBeInTheDocument();
+    expect(screen.queryByText(YEAR_DESCRIPTION)).toBeNull();
+    expect(chip("11 月", true)).toBeInTheDocument();
+    expect(chip("2026 年度", false)).toBeInTheDocument();
+    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi?month=11");
+    expect(gridLink("銀河 Galaxy")).toHaveAttribute("href", "/recap/2026/galaxy?month=11");
+  });
+
+  it("lists in a month only those who have a recap of it", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    await user.click(chip("11 月"));
+    expect(gridNames()).toEqual(["Hitomi", "Sakuro", "銀河 Galaxy"]);
+    await user.click(chip("12 月"));
+    expect(gridNames()).toEqual(["Hitomi", "Rei", "Otowa"]);
+    expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
+  });
+
+  it("states the coverage of a year in its own words, and of a month as the whole month on both platforms", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
+    expect(screen.queryByText(MONTH_PILL)).toBeNull();
+    await user.click(chip("11 月"));
+    expect(screen.getByText(MONTH_PILL)).toBeInTheDocument();
+    expect(screen.queryByText(YEAR_PILL)).toBeNull();
+    await user.click(chip("2026 年度"));
+    expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
+    expect(screen.queryByText(MONTH_PILL)).toBeNull();
+  });
+
+  it("says 「全月」, never 「全年」, for every month", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    for (const month of ["12 月", "11 月", "10 月"]) {
+      await user.click(chip(month));
+      expect(screen.getByText(MONTH_PILL)).toBeInTheDocument();
+      expect(screen.queryByText(/全年/)).toBeNull();
+    }
+  });
+
+  it("goes back to the year", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    await user.click(chip("10 月"));
+    await user.click(chip("2026 年度"));
+    expect(window.location.search).toBe("?period=2026");
+    expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi");
+  });
+
+  it("opens on the period the address names", async () => {
+    openAt("/recap?period=2026-12");
+    await openHub();
+    expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
+    expect(chip("12 月", true)).toBeInTheDocument();
+    expect(gridNames()).toEqual(["Hitomi", "Rei", "Otowa"]);
+  });
+
+  it.each(["2030-01", "2026-09", "2026-13", "nobody", ""])("opens on the default period when the address names one that is not published: %j", async (unknown) => {
+    openAt(`/recap?period=${unknown}`);
+    await openHub();
+    expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(chip("2026 年度", true)).toBeInTheDocument();
+  });
+
+  it("opens on the latest month once February is over", async () => {
+    vi.setSystemTime(taipei("2027-03-02T12:00:00"));
+    await openHub();
+    expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
+    expect(screen.getByText(MONTH_DESCRIPTION)).toBeInTheDocument();
+    expect(chip("12 月", true)).toBeInTheDocument();
+  });
+
+  it("names the year of the months once a month of the next year is published", async () => {
+    const index = hubIndex();
+    index.periods.unshift({ ...index.periods[1]!, id: "2027-01", from: "2027-01-01", to: "2027-01-31" });
+    vi.setSystemTime(taipei("2027-03-02T12:00:00"));
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button").map((button) => button.textContent);
+    expect(chips).toEqual(["2027 年 1 月", "2026 年度", "2026 年 12 月", "2026 年 11 月", "2026 年 10 月"]);
+    expect(screen.getByRole("heading", { level: 1, name: "2027 年 1 月直播回顧" })).toBeInTheDocument();
+  });
+
+  it("opens on the latest month while there is no year's recap, with the coverage of a month", async () => {
+    const index = hubIndex();
+    index.periods = index.periods.filter((period) => period.kind === "month");
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
+    expect(screen.getByText(MONTH_PILL)).toBeInTheDocument();
+    expect(screen.queryByText(YEAR_PILL)).toBeNull();
+  });
+
+  it("states no coverage for a year whose wording is not decided yet", async () => {
+    const index = hubIndex();
+    index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-12-31" });
+    vi.setSystemTime(taipei("2028-01-10T12:00:00"));
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    expect(screen.getByRole("heading", { level: 1, name: "2027 直播回顧" })).toBeInTheDocument();
+    expect(screen.getByText(YEAR_DESCRIPTION)).toBeInTheDocument();
+    expect(screen.queryByText(/YouTube/)).toBeNull();
+  });
+
+  it("has chips that are buttons at least 44 px high", async () => {
+    await openHub();
+    for (const button of within(screen.getByRole("group", { name: "期間" })).getAllByRole("button")) {
+      expect(button).toHaveAttribute("type", "button");
+      expect(button).toHaveClass("min-h-11");
+    }
+  });
+});
+
+describe("searching", () => {
+  const search = () => screen.getByRole("textbox", { name: "找 VTuber" });
+
+  it("has a field labelled 「找 VTuber」 that asks for a name, a @handle or a group", async () => {
+    await openHub();
+    expect(search()).toHaveAttribute("placeholder", "名字、@handle 或團體");
+    expect(screen.getByRole("search")).toContainElement(search());
+  });
+
+  it.each<[string, string, string[]]>([
+    ["the name in the recap", "galaxy", ["銀河 Galaxy"]],
+    ["the name of the channel", "channel", ["Hitomi", "Rei", "Sakuro"]],
+    ["the handle, without its @", "sakuromoonlit", ["Sakuro"]],
+    ["the handle, with its @", "@sakuromoon", ["Sakuro"]],
+    ["the group", "靛堂", ["銀河 Galaxy"]],
+    ["part of the group's name", "子午", ["Hitomi", "Rei", "Sakuro"]],
+    ["個人勢, which is no group at all", "個人勢", [NAME_22, "Otowa"]],
+    ["any case, and spaces around it", "  HITOMI ", ["Hitomi"]],
+  ])("finds a VTuber by %s", async (_what, query, names) => {
+    const user = userEvent.setup();
+    await openHub();
+    await user.type(search(), query);
+    expect(gridNames()).toEqual(names);
+  });
+
+  it("says 「找不到符合的 VTuber」 for a search that finds nobody, and lists everybody again once it is cleared", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await user.type(search(), "zzz");
+    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    expect(screen.queryByRole("list")).toBeNull();
+    await user.clear(search());
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(gridNames()).toEqual(YEAR_GRID);
+  });
+
+  it("keeps the search when another period is picked, and says so when nobody of that period matches", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    await user.type(search(), "sakuro");
+    await user.click(chip("11 月"));
+    expect(gridNames()).toEqual(["Sakuro"]);
+    expect(search()).toHaveValue("sakuro");
+    await user.click(chip("12 月"));
+    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+  });
+
+  it("says the same for a period that has nobody to list", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    await user.click(chip("10 月"));
+    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+});
+
+describe("when the snapshot cannot be read", () => {
+  it.each<[string, Answers]>([
+    ["answers with an error", { [SNAPSHOT_URL]: status(500) }],
+    ["is not there", { [SNAPSHOT_URL]: status(404) }],
+    ["is not the snapshot", { [SNAPSHOT_URL]: json(null) }],
+  ])("lists everybody all the same when it %s: by name alone, with the registry's avatars and no groups", async (_why, answers) => {
+    await openHub(published(answers));
+    const names = gridNames();
+    expect(names).toHaveLength(YEAR_GRID.length);
+    // Hitomi and Rei are of one group and Otowa of none, and with no groups the names alone put Otowa between them. The three names
+    // that start with a Han character come first.
+    expect(names.slice(-4)).toEqual(["Hitomi", "Otowa", "Rei", "Sakuro"]);
+    expect(gridLink("Hitomi").querySelector("img")).toHaveAttribute("src", channelProfiles[HITOMI]!.avatar!);
+    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("still finds a VTuber by the name of the channel in the registry", async () => {
+    const user = userEvent.setup();
+    await openHub(published({ [SNAPSHOT_URL]: status(500) }));
+    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "channel");
+    expect(gridNames()).toContain("Hitomi");
+    await user.clear(screen.getByRole("textbox", { name: "找 VTuber" }));
+    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "靛堂");
+    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+  });
+
+  it("waits for the snapshot before it lists anybody, so that the list does not change its order under the reader", async () => {
+    let answer!: (response: Response) => void;
+    stubFetch(published({ [SNAPSHOT_URL]: () => new Promise<Response>((resolve) => { answer = resolve; }) }));
+    render(<RecapHub />);
+    // The index is long answered by now: it is the snapshot that the page is waiting for.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("載入中");
+    answer(new Response(JSON.stringify(snapshot())));
+    await heading();
+    expect(gridNames()).toEqual(YEAR_GRID);
+  });
+});
+
+describe("when there is nothing to show", () => {
+  it.each<[string, Answers]>([
+    ["nothing is published yet, which the data host says with a 404", { [INDEX_URL]: status(404) }],
+    ["the index lists no period", { [INDEX_URL]: json({ ...recapIndex(), periods: [] }) }],
+  ])("says 「還沒有公開的回顧。」 and leads back to the timeline when %s", async (_why, answers) => {
+    await openHub(published(answers));
+    expect(screen.getByRole("heading", { level: 1, name: "直播回顧" })).toBeInTheDocument();
+    expect(screen.getByText("還沒有公開的回顧。")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "回到直播時間軸" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
+    expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that the recaps cannot be read when the index answers with an error, and asks again on 「重試」", async () => {
+    const user = userEvent.setup();
+    const failed = stubFetch(published({ [INDEX_URL]: status(500) }));
+    render(<RecapHub />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
+    expect(screen.getByRole("heading", { level: 1, name: "直播回顧" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
+    expect(screen.queryByText("還沒有公開的回顧。")).toBeNull();
+    expect(requestsFor(failed, INDEX_URL)).toBe(1);
+
+    // The index and the snapshot are asked for again, whatever the browser kept and however fresh it is.
+    const again = stubFetch(published());
+    await user.click(screen.getByRole("button", { name: "重試" }));
+    await heading();
+    expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(requestsFor(again, INDEX_URL)).toBe(1);
+    expect(requestsFor(again, SNAPSHOT_URL)).toBe(1);
+  });
+
+  it("says it cannot be read when it fails again, and not that nothing is published", async () => {
+    const user = userEvent.setup();
+    stubFetch(published({ [INDEX_URL]: status(503) }));
+    render(<RecapHub />);
+    await user.click(await screen.findByRole("button", { name: "重試" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
+  });
+
+  it("says it cannot be read for an index that is not one, and when the data host cannot be reached", async () => {
+    stubFetch(published({ [INDEX_URL]: json({ version: "2.0.0", periods: [] }) }));
+    const first = render(<RecapHub />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
+    first.unmount();
+    localStorage.clear();
+    stubFetch(published({ [INDEX_URL]: () => { throw new TypeError("Failed to fetch"); } }));
+    render(<RecapHub />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
+  });
+
+  it("has a retry button that is at least 44 px high", async () => {
+    stubFetch(published({ [INDEX_URL]: status(500) }));
+    render(<RecapHub />);
+    expect(await screen.findByRole("button", { name: "重試" })).toHaveClass("min-h-12");
+  });
+});
+
+// hydai, 2026-12-09: a lone character on the last line of a heading, a label or a short sentence is a defect. A heading and a name that
+// wrap are balanced, and a number is held to its unit.
+describe("where its lines break", () => {
+  /** The pairs of a number and its unit that the text holds together: the spans that a line does not break in. */
+  const held = (element: HTMLElement) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+
+  it("balances the heading, and holds the numbers of a year's and of a month's to their units", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    const year = screen.getByRole("heading", { level: 1, name: "2026 直播回顧" });
+    expect(year).toHaveClass("text-balance");
+    expect(held(year)).toEqual(["2026 直"]);
+    await user.click(chip("11 月"));
+    const month = screen.getByRole("heading", { level: 1, name: "2026 年 11 月直播回顧" });
+    expect(month).toHaveClass("text-balance");
+    expect(held(month)).toEqual(["2026 年", "11 月"]);
+  });
+
+  it.each<[string, Answers]>([
+    ["nothing is published", { [INDEX_URL]: status(404) }],
+    ["the recaps cannot be read", { [INDEX_URL]: status(500) }],
+  ])("balances the bare heading of the hub when %s", async (_why, answers) => {
+    stubFetch(published(answers));
+    render(<RecapHub />);
+    expect(await screen.findByRole("heading", { level: 1, name: "直播回顧" })).toHaveClass("text-balance");
+  });
+
+  it("balances the description of a year and of a month", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    expect(screen.getByText(YEAR_DESCRIPTION)).toHaveClass("text-balance");
+    await user.click(chip("11 月"));
+    expect(screen.getByText(MONTH_DESCRIPTION)).toHaveClass("text-balance");
+  });
+
+  it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {
+    await openHub();
+    for (const name of ["Hitomi", "銀河 Galaxy", NAME_22]) {
+      expect(within(gridLink(name)).getByText(name)).toHaveClass("text-balance", "break-words");
+    }
+  });
+});
+
+describe("while it loads, and in the exported page", () => {
+  it("shows the night with where the heading will be, and 「載入中」 for those who cannot see it: no spinner, and no list yet", async () => {
+    let release!: (response: Response) => void;
+    stubFetch(published({ [INDEX_URL]: () => new Promise<Response>((resolve) => { release = resolve; }) }));
+    const { container } = render(<RecapHub />);
+    expect(screen.getByRole("status")).toHaveTextContent("載入中");
+    expect(screen.getByText("載入中")).toHaveClass("sr-only");
+    expect(container.querySelector(".recap-night")).not.toBeNull();
+    expect(container.querySelector("[class*='animate-']")).toBeNull();
+    expect(container.querySelectorAll("[aria-hidden='true'].rounded-full")).toHaveLength(2);
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+    // The way out is there from the first paint.
+    expect(screen.getByRole("link", { name: "timeline.oshi.tw 首頁" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
+    release(new Response(JSON.stringify(hubIndex())));
+    await heading();
+    expect(screen.queryByText("載入中")).toBeNull();
+  });
+
+  it("has that skeleton in the page's own HTML, before any script runs", () => {
+    for (const html of [renderToString(<RecapHub />), renderToString(<RecapHubPage />)]) {
+      expect(html).toContain("載入中");
+      expect(html).toContain("recap-night");
+      expect(html).toContain("統計方式");
+      expect(html).toContain("直播回顧");
+      expect(html).not.toContain("<h1");
+      expect(html).not.toContain("找 VTuber");
+    }
+  });
+});
+
+describe("the page", () => {
+  const nothingPublished = (): RecapBuildData => ({ index: { ...recapIndex(), periods: [] }, document: () => null });
+
+  it("has the title and the generic link preview of the newest published year, for the page's address", () => {
+    build.data = { index: recapIndex(), document: () => null };
+    expect(generateMetadata()).toMatchObject({
+      title: "直播回顧｜timeline.oshi.tw",
+      alternates: { canonical: "https://timeline.oshi.tw/recap" },
+      openGraph: {
+        title: "直播回顧｜timeline.oshi.tw", url: "https://timeline.oshi.tw/recap",
+        images: [{ url: "/recap/og/2026/generic.png", width: 1200, height: 630, alt: "2026 直播回顧" }],
+      },
+      twitter: { card: "summary_large_image" },
+    });
+  });
+
+  it("has the generic preview of the year of the build while nothing is published", () => {
+    build.data = nothingPublished();
+    expect(generateMetadata().openGraph?.images).toEqual([expect.objectContaining({ url: "/recap/og/2027/generic.png" })]);
+  });
+
+  it("is the hub", async () => {
+    stubFetch(published());
+    render(<RecapHubPage />);
+    expect(await screen.findByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+  });
+});
