@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
  * The alternatives for them come first, so that 「3 小時」 is one pair and 「2 小朋友」 is still the single character 「2 小」, and
  * 「3 週年」 is one pair and 「2 週末」 is still the single character 「2 週」.
  */
-const NUMBER_AND_UNIT = /\d+(?:[,./]\d+)* (?:小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*) (小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
 
 /**
  * Writes `text` so that a line never breaks between a number and its unit, or inside the number. Each pair above goes in a
@@ -42,6 +42,16 @@ export function NoBreakUnits({ text }: { text: string }) {
 /** The space that a line does not break at. A browser lays it out as a space. */
 export const NO_BREAK_SPACE = " ";
 
+/** U+2060 WORD JOINER: it has no width, and a line does not break on either side of it. */
+export const WORD_JOINER = "\u2060";
+
+/**
+ * U+FEFF ZERO WIDTH NO-BREAK SPACE: to a line break it is the word joiner's twin (class WJ of the Unicode line breaking rules, which
+ * satori follows), and a font draws it with no width. Satori draws U+2060 as a gap as wide as a space, so the link preview, which satori
+ * draws, holds the two characters of a unit with this one instead (Ruling R43, check (d)).
+ */
+export const ZERO_WIDTH_NO_BREAK_SPACE = "\ufeff";
+
 /**
  * The same pairs as `NoBreakUnits`, held in the text itself: the plain space of each pair is a no-break space, and no element is made.
  * For a paragraph that is cut off after some lines (`line-clamp`), which has to hold nothing but text. The share image is drawn by
@@ -50,9 +60,14 @@ export const NO_BREAK_SPACE = " ";
  * a test or a reader that looks for the view's own words finds them, since both take a no-break space for a space.
  *
  * A pair is held at its space: a line does not break between the number and the character after it. The two characters of 「小時」
- * and 「週年」 are not held to each other as the component's span holds them; they are the words of a title there, which a line may
- * break between as it does between any two characters of one.
+ * and 「週年」 are held to each other as well, by a word joiner between them (Ruling R43), as the component's span holds them: a line
+ * that broke between them left a lone 「時」 or 「年」 at the start of the next. A unit of one character has no joiner, and neither does
+ * the first character of another word that begins with it (「2 小朋友」). The joiner is invisible and a reader takes it for nothing,
+ * but it is a character of the text, so the attributes that carry the words whole (`title`, `aria-label`) are written from the plain string.
+ *
+ * `joiner` is what goes between the two characters: the word joiner, and for the link preview the zero width no-break space, which
+ * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds the number to its unit and nothing else.
  */
-export function glueUnits(text: string): string {
-  return text.replace(NUMBER_AND_UNIT, (pair) => pair.replace(" ", NO_BREAK_SPACE));
+export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: string } = {}): string {
+  return text.replace(NUMBER_AND_UNIT, (_pair, number: string, unit: string) => `${number}${NO_BREAK_SPACE}${[...unit].join(joiner)}`);
 }

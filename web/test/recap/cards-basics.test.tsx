@@ -565,6 +565,26 @@ describe("the summary card", () => {
 
   // The review of Task 15, Ruling R39: snapdom puts the 「…」 of a clamp only on an element with nothing but text in it, so a name that
   // holds a number and its unit is held by a no-break space and not by a span, and the clamped name has no element inside it.
+  // Ruling R43: the 「3 週年」 of a name is held to its number by a no-break space, and its two characters are held to each other by a
+  // word joiner (U+2060), so that a clamped line cannot break between them. The title and the label of the heading are the plain words.
+  it("holds the two characters of 「週年」 in the clamped name together, and keeps the title and the label plain", () => {
+    const doc = yearDocument();
+    doc.channel.displayName = "星見ミナ 3 週年紀念 / Mina 3rd Anniversary";
+    const view = summaryView(recapContext(doc));
+    for (const mode of MODES) {
+      const { unmount } = render(<SummaryCard view={view} mode={mode} />);
+      const heading = screen.getByRole("heading");
+      const name = heading.querySelector<HTMLElement>(".line-clamp-2")!;
+      expect(name.textContent).toBe("星見ミナ 3\u00a0週\u2060年紀念 / Mina 3rd Anniversary");
+      expect(name.childElementCount).toBe(0);
+      expect(heading).toHaveAttribute("title", view.headline);
+      expect(heading).toHaveAttribute("aria-label", view.headline);
+      expect(view.headline).toContain("3 週年紀念");
+      expect(view.headline).not.toMatch(/[\u2060\u00a0]/);
+      unmount();
+    }
+  });
+
   it("clamps the name as plain text, with a number in it held to its unit by a no-break space", () => {
     const doc = yearDocument();
     doc.channel.displayName = "星見ミナ 2 號機 / Mina Unit 2";
