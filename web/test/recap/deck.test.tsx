@@ -16,6 +16,8 @@ vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
   renderToPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
   loadShareFonts: vi.fn(async () => true),
   warmShareEngine: vi.fn(),
+  // The avatar the panel fetches for its images: none here, so the images draw the initial.
+  inlinePicture: vi.fn(async () => null),
 }));
 
 // The deck of a recap (UI §5.2 to §5.4): one full-height card at a time, snapped into place, with a top bar, a row of

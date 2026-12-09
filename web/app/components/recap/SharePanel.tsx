@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Share2, X } from "lucide-react";
 import { useShareLink } from "@/app/components/useShareLink";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { cardUrl, intentUrls, shareFileName } from "@/lib/recap/share";
-import { loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
+import { inlinePicture, loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
 import { recapPath, type RecapContext } from "@/lib/recap/views/context";
 import { shareText, type CardView } from "@/lib/recap/views/labels";
 import { CardBody } from "./cards/CardBody";
@@ -68,6 +68,10 @@ function download(url: string, name: string) {
  * The images are drawn one at a time, each size once while the panel is open: the fonts of one image are installed into the page
  * (loadShareFonts replaces the last subset), so a second image drawn at the same time would change the first one's fonts as it is
  * captured. The size that was chosen first is drawn first, and a size the reader asks for while another is being drawn waits.
+ *
+ * The avatar is fetched once as the panel opens (inlinePicture), and the images wait for it: the stage draws the data that came, which
+ * snapdom draws as it is, or the channel's initial when YouTube would not give the picture. Left to snapdom, the avatar was fetched
+ * again for each image, and an answer of 429 from yt3.ggpht.com drew a grey circle with 「img」 in it (the release check, Task 20).
  */
 export default function SharePanel({ ctx, view, position, total, onClose }: {
   ctx: RecapContext;
@@ -87,6 +91,8 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
   // The sizes asked for so far, which have a frame on the stage; each is drawn once.
   const [wanted, setWanted] = useState<ShareSize[]>(["story"]);
   const [drawn, setDrawn] = useState<Partial<Record<ShareSize, Drawn>>>({});
+  // The avatar of the images: undefined until it has been fetched, then its data, or null for the channel's initial.
+  const [avatar, setAvatar] = useState<string | null | undefined>(undefined);
 
   const alive = useRef(true);
   const pumping = useRef(false);
@@ -95,6 +101,12 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
   const urls = useRef<string[]>([]);
 
   const { doc, slug } = ctx;
+  // What the stage draws: the card with the avatar that was fetched in place of the address of YouTube's.
+  const stageCtx = useMemo(
+    () => (avatar === undefined ? ctx : { ...ctx, doc: { ...ctx.doc, channel: { ...ctx.doc.channel, avatar } } }),
+    [ctx, avatar],
+  );
+  const stageView = useMemo(() => (avatar !== undefined && "avatar" in view ? { ...view, avatar } : view), [view, avatar]);
   const cardPath = recapPath(slug, doc.period.id, view.id);
   const share = useShareLink(cardPath);
   const text = shareText(ctx, view, cardUrl(slug, doc.period.id, view.id));
@@ -113,6 +125,18 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
   useEffect(() => {
     void warmShareEngine();
   }, []);
+
+  // The avatar is fetched once, as the panel opens; an answer that comes after the panel has closed is dropped.
+  const avatarSource = doc.channel.avatar;
+  useEffect(() => {
+    let current = true;
+    void inlinePicture(avatarSource).then((data) => {
+      if (current) setAvatar(data);
+    });
+    return () => {
+      current = false;
+    };
+  }, [avatarSource]);
 
   // The panel is the one thing open: Escape closes it, wherever the focus has got to. Escape during an IME composition cancels the
   // composition, and Safari reports the key that ends one as keyCode 229 rather than isComposing.
@@ -138,7 +162,8 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
   useEffect(() => {
     // The list the loop looks at, which is the latest one by the time it looks.
     wantedNow.current = wanted;
-    if (pumping.current) return;
+    // Nothing is drawn before the avatar has come: the stage has no frame until then.
+    if (avatar === undefined || pumping.current) return;
     pumping.current = true;
 
     async function draw(size: ShareSize) {
@@ -173,7 +198,7 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
         pumping.current = false;
       }
     })();
-  }, [wanted]);
+  }, [wanted, avatar]);
 
   function choose(size: ShareSize) {
     setChosen(size);
@@ -343,10 +368,10 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
       </div>
 
       <div data-testid="share-stage" aria-hidden="true" ref={stageRef} className="pointer-events-none fixed top-0 left-[-10000px]">
-        {wanted.map((size) => (
+        {avatar !== undefined && wanted.map((size) => (
           <div key={size} data-share-size={size}>
-            <ShareFrame ctx={ctx} size={size} card={view.id}>
-              {size === "landscape" ? null : <CardBody view={view} mode={size} ctx={ctx} />}
+            <ShareFrame ctx={stageCtx} size={size} card={view.id}>
+              {size === "landscape" ? null : <CardBody view={stageView} mode={size} ctx={stageCtx} />}
             </ShareFrame>
           </div>
         ))}
