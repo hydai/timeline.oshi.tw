@@ -5,6 +5,13 @@
 export const RECAP_FIRST_YEAR = 2026;
 
 /**
+ * The host the recap writes its addresses for: a share image shows it (`displayUrl`) and the address of a card starts with it. It is
+ * the site's (`SITE_URL` in site.ts), written here again because site.ts imports the channel registry, which every card and the share
+ * of every card would then carry into a page that has no use for it. A test holds the two together.
+ */
+export const SITE_HOST = "timeline.oshi.tw";
+
+/**
  * The rhythm card (UI §6.3) names the typical start time only when it is the start of at least this
  * share of the sessions. Below it the headline uses the busiest hour of `byHour` instead.
  * On the 2026 data, 4 of 43 channels fall back.
