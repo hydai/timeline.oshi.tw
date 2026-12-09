@@ -30,9 +30,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // No React warning from any of these renders: a missing key, an unknown prop.
-  expect(console.error).not.toHaveBeenCalled();
+  // What was logged is read before the spy is taken off, and checked after: a test that fails does not hand its spy to the next one.
+  const errors = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
   vi.restoreAllMocks();
+  // No React warning from any of these renders: a missing key, an unknown prop.
+  expect(errors).toEqual([]);
 });
 
 /** The glued parts of an element: the numbers that NoBreakUnits holds to their units. */
