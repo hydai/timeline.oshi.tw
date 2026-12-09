@@ -43,17 +43,28 @@ function readText(file: string): string | null {
 /**
  * Reads the snapshot in `dir`. With no snapshot, or no index in it, nothing is published as far as the build
  * knows, which is the state when the snapshot was never taken (`next dev`, say). An index that is there but is
- * not a recap index throws: it is not something a later step may guess at.
+ * not a recap index throws: it is not something a later step may guess at. So does one with a period that
+ * cannot be read, or a channel in one: the browser's reader leaves such a period out, and the build would ship
+ * its pages with generic previews as if it were not published.
  */
 export function readRecapBuildData(dir: string = join(process.cwd(), ".recap-data")): RecapBuildData {
   const indexFile = join(dir, "index.json");
   const indexText = readText(indexFile);
   let index = EMPTY_RECAP_INDEX;
   if (indexText !== null) {
+    let listed = 0;
     try {
-      index = parseRecapIndex(JSON.parse(indexText));
+      const raw: unknown = JSON.parse(indexText);
+      index = parseRecapIndex(raw);
+      listed = (raw as { periods: unknown[] }).periods.length;
     } catch (cause) {
       throw new Error(`recap build data: ${indexFile} is not a recap index`, { cause });
+    }
+    if (index.periods.length < listed) {
+      throw new Error(
+        `recap build data: ${listed - index.periods.length} of the ${listed} periods in ${indexFile} cannot be read as recap periods, `
+        + "and the build stops instead of leaving them out",
+      );
     }
   }
   return {

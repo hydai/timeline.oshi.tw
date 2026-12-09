@@ -259,6 +259,19 @@ describe("readRecapBuildData", () => {
     writeFileSync(join(dir, "index.json"), JSON.stringify({ version: "2.0.0", periods: [] }));
     expect(() => readRecapBuildData(dir)).toThrow("is not a recap index");
   });
+
+  it.each([
+    ["a period", (index: ReturnType<typeof recapIndex>) => { (index.periods as unknown[]).push({}); }, "1 of the 5 periods"],
+    ["a channel of a period", (index: ReturnType<typeof recapIndex>) => { (index.periods[1]!.channels as unknown[]).push({ id: OTHER_ID }); }, "1 of the 4 periods"],
+  ])("stops at an index with %s that cannot be read, which the browser's reader would leave out without a word", (_, damage, count) => {
+    const dir = tempDir();
+    const index = recapIndex();
+    damage(index);
+    writeFileSync(join(dir, "index.json"), JSON.stringify(index));
+    expect(() => readRecapBuildData(dir)).toThrow(
+      `recap build data: ${count} in ${join(dir, "index.json")} cannot be read as recap periods, and the build stops instead of leaving them out`,
+    );
+  });
 });
 
 describe("buildYears", () => {
