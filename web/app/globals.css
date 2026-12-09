@@ -290,6 +290,14 @@ body {
   outline-offset: -2px;
 }
 
+/* The dismiss button of a share link's manual fallback (useShareLink) belongs to the whole site, and it draws a ring of its own, a
+   box-shadow, when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer
+   cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the attribute that the
+   hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
+.recap-night [data-share-dismiss]:focus-visible {
+  box-shadow: none;
+}
+
 /* Text in the gradient of the night's two accents (UI §11.1). */
 .recap-gradient-text {
   background: linear-gradient(135deg, #F9A8D4, #93C5FD);

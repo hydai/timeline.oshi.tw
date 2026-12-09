@@ -645,6 +645,19 @@ describe("a card's content area", () => {
     expect(declarationsOf(".recap-night [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
   });
 
+  // The review of Task 15, M3: the dismiss button of a share link (useShareLink) is the site's, and it draws a ring of its own, a box-shadow,
+  // when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer cannot undo the
+  // outline, since the rule above is in none, so the button's own ring goes by its attribute, and the night's outline is the ring that stays.
+  it("draws one ring on the dismiss button of a share link: the night's outline, with none of the button's own", () => {
+    expect(declarationsOf(".recap-night [data-share-dismiss]:focus-visible")).toBe("box-shadow: none;");
+  });
+
+  it("leaves the rest of the site its ring: nothing outside the night is told to take one off", () => {
+    expect(GLOBALS_CSS.match(/[^{}]*data-share-dismiss[^{]*\{/g)?.map((selector) => selector.trim())).toEqual([
+      ".recap-night [data-share-dismiss]:focus-visible {",
+    ]);
+  });
+
   it("is in every card, and only one in each", () => {
     renderDeck();
     for (const section of screen.getAllByRole("region")) expect(section.querySelectorAll("[data-overflow]")).toHaveLength(1);

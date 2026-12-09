@@ -1083,6 +1083,23 @@ describe("Home page", () => {
     expect(screen.queryByLabelText("分享連結")).not.toBeInTheDocument();
   });
 
+  // The recap shows this same button inside its night look, whose own focus outline would join the ring below as a second one (the review of
+  // Task 15, M3). The recap's stylesheet takes the ring off by an attribute of the button, so the site keeps what it had: the same ring, and
+  // the attribute is all that was added.
+  it("keeps the focus ring of the dismiss button of a manually shown share link, and marks the button for the recap's night look", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    stubArchive();
+    render(<Home />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "分享目前篩選" })).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "分享目前篩選" }));
+    const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
+
+    expect(dismiss).toHaveAttribute("data-share-dismiss");
+    expect(dismiss).toHaveClass("focus-visible:outline-hidden", "focus-visible:ring-2", "focus-visible:ring-accent-pink");
+  });
+
   it("reaches the share button after the filters, in the order a wide screen shows them", async () => {
     stubArchive();
     render(<Home />);

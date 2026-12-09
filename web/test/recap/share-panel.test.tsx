@@ -646,6 +646,9 @@ describe("the other ways out", () => {
     expect(screen.getByRole("dialog")).toContainElement(input);
     expect(input).toHaveValue(`${window.location.origin}/recap/2026/mina#rhythm`);
     const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
+    // The review of Task 15, M3: the night's stylesheet finds this button by its attribute, to keep the one ring of the night on it.
+    expect(dismiss).toHaveAttribute("data-share-dismiss");
+    expect(screen.getByRole("dialog")).toContainElement(dismiss);
     dismiss.focus();
     await user.tab();
     expect(screen.getByRole("button", { name: "關閉" })).toHaveFocus();
