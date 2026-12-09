@@ -393,12 +393,26 @@ describe("the first and last streams card", () => {
     expect(byWholeText("中間還有 16 場")).toBeInTheDocument();
   });
 
-  it("balances the headline, and keeps every number with its unit", () => {
+  // The fix PR of the release check: the date was held to the character after it (「6/12 一」), so at 320 px a line broke inside
+  // 「一路」 and the first seemed to end on a dash: 「從 6/12 一 / 路播到 12/8」. The headline is its two phrases, each whole in a
+  // span that does not wrap, and the space between them is the one place a line breaks.
+  it("balances the headline, and breaks it only between where it starts and where it runs to", () => {
     render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
     const headline = screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" });
     expect(headline).toHaveClass("text-balance");
-    expect(headline.querySelector("span.whitespace-pre")).toHaveTextContent("1 一");
+    expect([...headline.childNodes].map((node) => [node.nodeName, node.textContent])).toEqual([
+      ["SPAN", "從 1/1"], ["#text", " "], ["SPAN", "一路播到 12/31"],
+    ]);
+    for (const phrase of headline.children) expect(phrase).toHaveClass("whitespace-pre");
     expect(byWholeText("中間還有 180 場")).toHaveClass("text-balance");
+  });
+
+  it("keeps one stream's headline as text, which breaks after its comma", () => {
+    const doc = yearDocument();
+    doc.last = { ...doc.first! };
+    render(<BookendsCard view={bookendsView(recapContext(doc))} mode="page" />);
+    const headline = screen.getByRole("heading", { name: "這一年的第一場，也是最後一場" });
+    expect(headline.children).toHaveLength(0);
   });
 
   it("draws the story image with the titles as text and no link", () => {

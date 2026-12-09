@@ -322,6 +322,18 @@ describe("the first and last streams", () => {
     expect(ends.items[1]).toMatchObject({ thumbnail: null, platform: "twitch", link: { label: "前往 Twitch 頻道" } });
   });
 
+  // The fix PR of the release check: a line of the headline breaks only between where it starts and where it runs to. At 320 px the
+  // date was held to the character after it, so a line broke inside 「一路」: 「從 6/12 一 / 路播到 12/8」.
+  it("cuts the headline into the phrases a line may break between", () => {
+    const ends = bookendsView(recapContext());
+    expect(ends.phrases).toEqual(["從 1/1", "一路播到 12/31"]);
+    expect(ends.phrases!.join(" ")).toBe(ends.headline);
+    expect(bookendsView(recapContext(monthDocument())).phrases).toEqual(["從 11/1", "一路播到 11/30"]);
+    // One stream's headline breaks as text, after its comma.
+    const one = yearDocument(); one.last = one.first;
+    expect(bookendsView(recapContext(one)).phrases).toBeNull();
+  });
+
   it("holds both streams, each with its picture, time, length and link", () => {
     expect(bookendsView(recapContext()).items).toEqual([
       {

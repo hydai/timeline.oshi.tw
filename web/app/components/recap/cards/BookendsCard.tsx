@@ -33,6 +33,16 @@ function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
   );
 }
 
+/**
+ * The headline of two streams, which breaks only between its phrases: 「從 6/12」 and 「一路播到 12/8」, each whole and joined by a
+ * space. NoBreakUnits held the date to the character after it (「6/12 一」), so at 320 px a line broke inside 「一路」 and the first
+ * seemed to end on a dash, in 28 of the 170 recaps of the release check. A phrase is `white-space: pre` for the reason NoBreakUnits'
+ * runs are: WebKit lays out a nowrap span as if it were narrower by the space inside it.
+ */
+function Phrases({ phrases }: { phrases: readonly string[] }) {
+  return phrases.flatMap((phrase, index) => [index > 0 ? " " : null, <span key={index} className="whitespace-pre">{phrase}</span>]);
+}
+
 /** When a stream began, with the place it holds when there are two: 「第一場 · 1/1（四）20:58」. */
 const whenOf = (item: StreamItem, role: string | null): string => (role === null ? item.when : `${role} · ${item.when}`);
 
@@ -85,7 +95,7 @@ export function BookendsCard({ view, mode }: { view: BookendsView; mode: CardMod
     <div className="flex flex-col gap-3.5">
       <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
       <h2 className={`${headlineSize} leading-[1.25] font-black text-balance text-[#F8FAFC]`}>
-        <NoBreakUnits text={view.headline} />
+        {view.phrases ? <Phrases phrases={view.phrases} /> : <NoBreakUnits text={view.headline} />}
       </h2>
       {mode === "post" ? (
         <>

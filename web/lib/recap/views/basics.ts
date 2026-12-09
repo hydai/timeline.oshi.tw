@@ -98,7 +98,16 @@ export function totalsView(ctx: RecapContext): TotalsView {
   };
 }
 
-export interface BookendsView extends CardBase { id: "bookends"; items: StreamItem[]; between: string | null }
+export interface BookendsView extends CardBase {
+  id: "bookends";
+  items: StreamItem[];
+  between: string | null;
+  /**
+   * The headline of two streams as the phrases a line may break between, which a space joins: 「從 6/12」 and 「一路播到 12/8」.
+   * Null for one stream, whose headline breaks as text, after its comma.
+   */
+  phrases: readonly string[] | null;
+}
 
 /**
  * The headline runs from the Taipei date the first stream began to the one the last began. The same id is one stream
@@ -109,13 +118,13 @@ export function bookendsView(ctx: RecapContext): BookendsView {
   const { first, last } = doc;
   if (!first || !last) throw new Error("recap card bookends has no data");
   const single = first.id === last.id;
-  const headline = single
-    ? `${periodWords(doc.period).span}的第一場，也是最後一場`
-    : `從 ${monthDay(taipeiDate(first.start))} 一路播到 ${monthDay(taipeiDate(last.start))}`;
+  const phrases = single ? null : [`從 ${monthDay(taipeiDate(first.start))}`, `一路播到 ${monthDay(taipeiDate(last.start))}`];
+  const headline = phrases ? phrases.join(" ") : `${periodWords(doc.period).span}的第一場，也是最後一場`;
   const between = doc.totals.sessions - 2;
   return {
     id: "bookends", label: "第一場和最後一場", headline, shareLine: headline,
     items: (single ? [first] : [first, last]).map((ref) => streamItem(ref, doc.channel.twitchUrl)),
     between: single || between <= 0 ? null : `中間還有 ${formatCount(between)} 場`,
+    phrases,
   };
 }
