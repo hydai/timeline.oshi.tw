@@ -9,11 +9,15 @@ import { glueUnits, NoBreakUnits, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/compon
 const gluedParts = (container: HTMLElement) => [...container.querySelectorAll("span")].map((span) => span.textContent);
 
 describe("NoBreakUnits", () => {
-  it("wraps a digit run, the space after it and the next character in one nowrap span, and leaves the rest as text", () => {
+  // WebKit (27.2) lays out a line as if a `white-space: nowrap` span were narrower by the space inside it, so a line that is too long
+  // by less than a space is not broken: at 320 px 「最常在早上 10 點開台」 stayed on one line 6 px wider than its 280 px box, and the
+  // card scrolled sideways. A `white-space: pre` span does not wrap either, keeps its one space as it is, and WebKit measures it whole.
+  it("wraps a digit run, the space after it and the next character in one span that does not wrap, and leaves the rest as text", () => {
     const { container } = render(<p><NoBreakUnits text="最常在晚上 9 點開台" /></p>);
     const paragraph = container.firstElementChild!;
     expect([...paragraph.childNodes].map((node) => node.textContent)).toEqual(["最常在晚上 ", "9 點", "開台"]);
-    expect(paragraph.querySelector("span")).toHaveClass("whitespace-nowrap");
+    expect(paragraph.querySelector("span")).toHaveClass("whitespace-pre");
+    expect(paragraph.querySelector("span")).not.toHaveClass("whitespace-nowrap");
   });
 
   it("keeps the plain space of the view string, so the text reads the same", () => {
@@ -70,7 +74,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text={text} /></p>);
     expect(gluedParts(container)).toEqual(glued);
     expect(container.textContent).toBe(text);
-    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-nowrap");
+    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
   });
 
   it("still glues only the first character of a word that begins with a unit, after a whole number as after a small one", () => {
@@ -95,7 +99,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text="連續播了 21 天又 8 小時，一共 512 小時" /></p>);
     expect(gluedParts(container)).toEqual(["21 天", "8 小時", "512 小時"]);
     expect(container.textContent).toBe("連續播了 21 天又 8 小時，一共 512 小時");
-    expect(container.querySelectorAll("span.whitespace-nowrap")).toHaveLength(3);
+    expect(container.querySelectorAll("span.whitespace-pre")).toHaveLength(3);
   });
 
   it("holds only the first character of another word that begins with 「小」", () => {
@@ -109,7 +113,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text="出道 3 週年" /></p>);
     expect(gluedParts(container)).toEqual(["3 週年"]);
     expect(container.textContent).toBe("出道 3 週年");
-    expect(container.querySelector("span")).toHaveClass("whitespace-nowrap");
+    expect(container.querySelector("span")).toHaveClass("whitespace-pre");
   });
 
   it("glues 「小時」 and 「週年」 side by side in one string, each whole", () => {
@@ -146,12 +150,12 @@ describe("NoBreakUnits", () => {
 
   // The release check (Task 20) found a show's name, 〈pokemonfirered〉, that `overflow-wrap: anywhere` (the bar list's) broke right before
   // its closing bracket, which a 360 px screen left alone on the last line. That break takes no notice of a word joiner (Chromium 156,
-  // WebKit 27.2); a nowrap span is never broken by it. Held to one character, the bracket made a last line of 「d〉」, which R26 forbids as
-  // well (a tail of one or two characters, punctuation included), so it is held to two.
-  it("holds a closing bracket to the two characters before it, in a nowrap span", () => {
+  // WebKit 27.2); a span that does not wrap is never broken by it. Held to one character, the bracket made a last line of 「d〉」, which R26
+  // forbids as well (a tail of one or two characters, punctuation included), so it is held to two.
+  it("holds a closing bracket to the two characters before it, in a span that does not wrap", () => {
     const { container } = render(<p><NoBreakUnits text="〈pokemonfirered〉" /></p>);
     expect([...container.firstElementChild!.childNodes].map((node) => node.textContent)).toEqual(["〈pokemonfirer", "ed〉"]);
-    expect(container.querySelector("span")).toHaveClass("whitespace-nowrap");
+    expect(container.querySelector("span")).toHaveClass("whitespace-pre");
     expect(container.textContent).toBe("〈pokemonfirered〉");
   });
 
@@ -224,7 +228,7 @@ describe("NoBreakUnits", () => {
     expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
     // getByText reads the text nodes of one element, and the pair has its own. A test of a split string asks for its whole text.
     expect(screen.queryByText("最常在晚上 9 點開台")).toBeNull();
-    expect(screen.getByText("9 點")).toHaveClass("whitespace-nowrap");
+    expect(screen.getByText("9 點")).toHaveClass("whitespace-pre");
   });
 });
 
@@ -316,7 +320,7 @@ describe("glueUnits", () => {
     }
   });
 
-  it("holds the same pairs as the component does, which holds the unit by a nowrap span and writes no word joiner", () => {
+  it("holds the same pairs as the component does, which holds the unit by a span that does not wrap and writes no word joiner", () => {
     const viaSpans = (text: string) => {
       const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
       expect(container.textContent).not.toContain(WJ);

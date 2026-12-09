@@ -100,7 +100,7 @@ describe("the cover card", () => {
     render(<CoverCard view={coverView(recapContext())} mode="page" />);
     const title = screen.getByRole("heading", { name: "2026 直播回顧" });
     expect(title).toHaveClass("text-balance");
-    expect(title.querySelector("span.whitespace-nowrap")).toHaveTextContent("2026 直");
+    expect(title.querySelector("span.whitespace-pre")).toHaveTextContent("2026 直");
   });
 
   it("balances the note, and keeps the coverage on one line", () => {
@@ -241,7 +241,7 @@ describe("the total hours card", () => {
     render(<TotalsCard view={totalsView(recapContext())} mode="page" />);
     const conversion = byWholeText("等於不吃不睡，連續播了 21 天又 8 小時");
     expect(conversion).toHaveClass("text-balance");
-    expect([...conversion.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["21 天", "8 小時"]);
+    expect([...conversion.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["21 天", "8 小時"]);
     expect(screen.getByText("這一年，汐月ミナ一共播了")).toHaveClass("text-balance");
     // The short lines that are not paragraphs are balanced as well.
     expect(screen.getByText("場直播")).toHaveClass("text-balance");
@@ -397,7 +397,7 @@ describe("the first and last streams card", () => {
     render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
     const headline = screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" });
     expect(headline).toHaveClass("text-balance");
-    expect(headline.querySelector("span.whitespace-nowrap")).toHaveTextContent("1 一");
+    expect(headline.querySelector("span.whitespace-pre")).toHaveTextContent("1 一");
     expect(byWholeText("中間還有 180 場")).toHaveClass("text-balance");
   });
 
@@ -631,7 +631,7 @@ describe("the summary card", () => {
     render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
     const period = byWholeText("的 2026 年 11 月");
     expect(period.closest(".line-clamp-2")).toBeNull();
-    expect([...period.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
+    expect([...period.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
   });
 
   // The review of Task 12, ruling R32: a month's headline may take two lines in a post, but it breaks only between the name and the
@@ -667,7 +667,7 @@ describe("the summary card", () => {
     render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
     const sentence = byWholeText("11/18 出道 3 週年");
     expect(sentence).toHaveClass("text-balance");
-    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["11/18 出", "3 週年"]);
+    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/18 出", "3 週年"]);
   });
 
   it("draws two boxes when the year has no longest stream", () => {
@@ -717,10 +717,11 @@ describe("the summary card", () => {
     const sentence = byWholeText("11/24 是 timeline 上的第 500 場");
     expect(sentence).toHaveClass("text-balance");
     // 「11/24 是」 is held as well: a number, a space and a CJK character, whatever the character is, and a date is one number (Ruling R35).
-    expect([...sentence.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
+    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
     // The headline holds its period whole (R32), and the numbers inside it keep their own pairs.
     const headline = screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" });
-    expect([...headline.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["的 2026 年 11 月", "2026 年", "11 月"]);
+    expect([...headline.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["的 2026 年 11 月"]);
+    expect([...headline.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
   });
 });
 
@@ -766,7 +767,7 @@ describe("the four cards together", () => {
   // What a browser then makes of the lines is measured in the task's report, which jsdom cannot do.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-nowrap") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
     for (const [, ctx] of contexts()) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));

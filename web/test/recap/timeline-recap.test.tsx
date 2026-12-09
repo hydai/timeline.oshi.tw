@@ -423,7 +423,7 @@ describe("the link on the page of a VTuber", () => {
     const title = screen.getByRole("link", { name: /的 2026 / }).querySelector("span.block")!;
     expect(title).toHaveTextContent(words);
     expect(title).toHaveClass("text-balance");
-    expect([...title.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(pairs);
+    expect([...title.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(pairs);
   });
 
   it("is not there for a VTuber the index does not list", async () => {

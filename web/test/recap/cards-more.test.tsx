@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 /** The glued parts of an element: the numbers that NoBreakUnits holds to their units. */
-const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
 /** The `flex-grow` of an element: the length of a zone of the cadence track, as a fraction of the track. */
 const growOf = (element: Element): number => parseFloat((element as HTMLElement).style.flexGrow);
@@ -51,7 +51,7 @@ const closeToEach = (values: number[], digits = 6) => values.map((value) => expe
  * copy is one line in the 312 px body, and the copy that cannot fit wraps, balanced and whole, under HEADLINE. It is never held to a
  * line with nowrap, which would run it out of the image, and never cut.
  */
-const HELD_OR_CUT = /(^|\s)(whitespace-nowrap|truncate|overflow-hidden|text-ellipsis|line-clamp-\d+)(\s|$)/;
+const HELD_OR_CUT = /(^|\s)(whitespace-nowrap|whitespace-pre|truncate|overflow-hidden|text-ellipsis|line-clamp-\d+)(\s|$)/;
 
 /** The year with `change` applied to its document: the way a test makes the VTuber who has one more or one less of something. */
 function year(change: (doc: ReturnType<typeof yearDocument>) => void): RecapContext {
@@ -131,7 +131,7 @@ describe("the bar list", () => {
     render(<BarList bars={[{ label: "〈pokemonfirered〉", value: "4 場", ratio: 1 }]} color="#F472B6" />);
     const name = byWholeText("〈pokemonfirered〉");
     expect(name).toHaveClass("[overflow-wrap:anywhere]");
-    expect(within(name).getByText("ed〉")).toHaveClass("whitespace-nowrap");
+    expect(within(name).getByText("ed〉")).toHaveClass("whitespace-pre");
   });
 
   it("lets a long name wrap inside its column, and never cuts it off", () => {
@@ -178,7 +178,7 @@ describe("the series card", () => {
     expect(user).toHaveClass("[word-break:normal]");
     expect(user).not.toHaveClass("break-normal");
     // A headline breaks a word that does not fit its line anywhere, so the closing bracket is held to the show's last two characters.
-    expect(within(user).getByText("雜談〉")).toHaveClass("whitespace-nowrap");
+    expect(within(user).getByText("雜談〉")).toHaveClass("whitespace-pre");
   });
 
   it("sets the category of the headline apart too, when a VTuber has no shows", () => {
@@ -945,7 +945,7 @@ describe("the five cards together", () => {
   // wrap is one line already. What a browser then makes of the lines is measured in the task's report, which jsdom cannot do.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-nowrap") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
     for (const [, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));

@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 /** The glued parts of an element: the numbers that NoBreakUnits holds to their units. */
-const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
 const rhythmCard = (mode: CardMode, ctx = recapContext()) => <RhythmCard view={rhythmView(ctx)} mode={mode} />;
 const calendarCard = (mode: CardMode, ctx = recapContext()) => <CalendarCard view={calendarView(ctx)} mode={mode} />;
@@ -831,7 +831,7 @@ describe("the three cards together", () => {
   // is measured in the task's report, which jsdom cannot do.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-nowrap") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
     for (const [, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));

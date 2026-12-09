@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
  * A number is digits and the groups that follow them after a separator, a comma, a point or a slash: 「1,620」, 「4.1」, 「3/15」. The
  * whole of it is taken, and not only the last group (Ruling R35). A line breaks in the middle of a number where nothing else is
  * left to break at: a headline sets `overflow-wrap: anywhere`, which breaks a run of characters that cannot fit its line, and it
- * split 「5,」 from 「000 小時」 in the name of a badge. A span that is `white-space: nowrap` is not broken that way.
+ * split 「5,」 from 「000 小時」 in the name of a badge. A span that does not wrap is not broken that way.
  *
  * Two units have two characters, and a line may break between them just as well: the hour, 「小時」, and the anniversary, 「週年」
  * of 「出道 3 週年」. Each is taken whole: 「8 小時」, not 「8 小」 with a lone 「時」 after it, and 「3 週年」, not 「3 週」 with a lone 「年」.
@@ -25,8 +25,14 @@ const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{
 
 /**
  * Writes `text` so that a line never breaks between a number and its unit, or inside the number, or before a closing bracket 〉
- * (heldRuns). Each such run goes in a `whitespace-nowrap` span, and everything else stays plain text. The space stays a plain space:
+ * (heldRuns). Each such run goes in a span that does not wrap, and everything else stays plain text. The space stays a plain space:
  * a no-break space would change the string, and a test or a screen reader that looks for the view's own string would no longer find it.
+ *
+ * The span is `white-space: pre` and not `nowrap`. WebKit (27.2) lays out a line as if a nowrap span were narrower by the space inside
+ * it, so a line too long by less than that space stays one line and runs past its box: the fix PR of the release check found
+ * 「最常在早上 10 點開台」 6 px wider than its 280 px box at 320 px, which made the card scroll sideways, and other lines up to 5 px past
+ * theirs at 320 to 390 px. A pre span does not wrap either and WebKit measures it whole; it keeps its white space as written, which
+ * is one plain space in a number's run and, in a bracket's, what the VTuber's words have there. Chromium lays out both alike.
  *
  * The words around the pairs are balanced by the element that holds them, with `text-balance`.
  *
@@ -38,7 +44,7 @@ export function NoBreakUnits({ text }: { text: string }) {
   let from = 0;
   for (const [start, end] of heldRuns(text)) {
     if (start > from) parts.push(text.slice(from, start));
-    parts.push(<span key={start} className="whitespace-nowrap">{text.slice(start, end)}</span>);
+    parts.push(<span key={start} className="whitespace-pre">{text.slice(start, end)}</span>);
     from = end;
   }
   if (from < text.length) parts.push(text.slice(from));
@@ -77,7 +83,8 @@ function charactersOf(text: string): Array<{ segment: string; index: number }> {
  * with the two characters before it. The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
  * it, 〈pokemonfirered〉, has nowhere to break but where `overflow-wrap: anywhere` (a headline's and a bar list's) breaks a word that does
  * not fit its line, which is anywhere at all: the release check (Task 20) found 「〉」 alone on the last line of one at 360 px. That
- * break takes no notice of a word joiner (Chromium 156 and WebKit 27.2 broke before it all the same), and it never breaks a nowrap span.
+ * break takes no notice of a word joiner (Chromium 156 and WebKit 27.2 broke before it all the same), and it never breaks a span that
+ * does not wrap.
  * Held to one character, the bracket still made a last line of 「d〉」, so it is held to two (HELD_BEFORE_BRACKET): 「ed〉」.
  *
  * A character is taken whole, an emoji of several code points with it. A space is not one of the two: it is held with them, so that

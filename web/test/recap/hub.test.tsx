@@ -526,7 +526,7 @@ describe("when there is nothing to show", () => {
 // wrap are balanced, and a number is held to its unit.
 describe("where its lines break", () => {
   /** The pairs of a number and its unit that the text holds together: the spans that a line does not break in. */
-  const held = (element: HTMLElement) => [...element.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent);
+  const held = (element: HTMLElement) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
   it("balances the heading, and holds the numbers of a year's and of a month's to their units", async () => {
     const user = userEvent.setup();
