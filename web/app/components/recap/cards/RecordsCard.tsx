@@ -89,7 +89,9 @@ function Row({ row, mode }: { row: RecordRow; mode: CardMode }) {
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-2">
+            {/* No gap: the link's room to tap on its left (`pl-3`) is the space between them. At 320 px the line is 198 px and
+                「前往 Twitch 頻道」 takes 128.8 of it, and an 8 px gap besides left 「最長的一場」 1.3 px short, broken in two. */}
+            <div className="flex items-center justify-between">
               {label}
               {mode === "page" && row.link && <WatchLink link={row.link} />}
             </div>
