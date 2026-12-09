@@ -27,6 +27,29 @@ export const SHARE_FONT_STACK =
   'var(--font-dm-sans), "DM Sans", "Recap Noto Sans TC", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 
 /**
+ * How long a draw waits for the page's fonts to settle. `loadShareFonts` has had its eight seconds by then (Ruling R6), and a font
+ * file that it let go of at its deadline is still being asked for, which keeps `document.fonts.ready` pending for as long as the
+ * browser waits for that file. The draw would never start, and the button of the panel would stay disabled. snapdom itself does not
+ * wait for the file: it came back in 56 ms in WebKit with one stalled (the review of Task 15).
+ */
+const FONTS_READY_TIMEOUT_MS = 1500;
+
+/** Resolves when the page's fonts have settled, or after `FONTS_READY_TIMEOUT_MS`, whichever comes first. */
+async function fontsSettled(): Promise<void> {
+  const ready = document.fonts?.ready;
+  if (!ready) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, FONTS_READY_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([ready, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Renders `node`, laid out at size/3 CSS px, to a PNG of exactly `size`.
  *
  * snapdom inlines the page's web fonts and images itself, so every image the node shows must
@@ -35,7 +58,7 @@ export const SHARE_FONT_STACK =
  */
 export async function renderToPng(node: HTMLElement, size: PixelSize): Promise<Blob> {
   // A face that is still loading would be measured and embedded as its fallback.
-  await document.fonts?.ready;
+  await fontsSettled();
   const { snapdom } = await loadEngine();
   // The frame is laid out at a third of its image, so this is 3 for every size. It is worked out from the width the browser gave
   // the frame, so that the image is `size` wide whatever that came to; a node with no layout is the frame it should have been.

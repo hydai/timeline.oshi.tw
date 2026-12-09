@@ -237,4 +237,54 @@ describe("renderToPng", () => {
     await drawing;
     expect(snapdom).toHaveBeenCalledOnce();
   });
+
+  // Ruling R6 once more: loadShareFonts lets go of a font file that is still pending at its deadline, and the browser keeps that
+  // request, so `document.fonts.ready` stays pending with it. A draw that waited for it without a bound would never start, and
+  // 「分享圖片」 would stay disabled; the eight seconds are spent by then, so the draw waits a second and a half at most.
+  describe("when the page's fonts never settle", () => {
+    function neverReady() {
+      Object.defineProperty(document, "fonts", { value: { ready: new Promise<void>(() => {}) }, configurable: true });
+    }
+
+    it("draws after a second and a half, with the fonts it has", async () => {
+      vi.useFakeTimers();
+      neverReady();
+      vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+      let outcome: Blob | undefined;
+      void renderToPng(laidOutAt(360), size).then((blob) => {
+        outcome = blob;
+      });
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(snapdom).not.toHaveBeenCalled();
+      expect(outcome).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(snapdom).toHaveBeenCalledOnce();
+      expect(outcome).toBe(png);
+    });
+
+    it("draws at once when the fonts are ready, and leaves no timer behind", async () => {
+      vi.useFakeTimers();
+      Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() }, configurable: true });
+      vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+      let outcome: Blob | undefined;
+      void renderToPng(laidOutAt(360), size).then((blob) => {
+        outcome = blob;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(outcome).toBe(png);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("draws at once, and sets no timer, when the page has no font set", async () => {
+      vi.useFakeTimers();
+      vi.mocked(snapdom).mockResolvedValue({ toBlob: async () => png } as never);
+      let outcome: Blob | undefined;
+      void renderToPng(laidOutAt(360), size).then((blob) => {
+        outcome = blob;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(outcome).toBe(png);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
 });
