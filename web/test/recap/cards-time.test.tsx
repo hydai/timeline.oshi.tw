@@ -200,6 +200,56 @@ describe("the rhythm card", () => {
     expect(screen.getByTestId("chart-tip")).toHaveTextContent("22:00–23:00：102 小時");
   });
 
+  it("lets the keyboard reach the numbers: the chart takes the focus once, shows the busiest hour, and the arrow keys walk the drawn bars", async () => {
+    render(rhythmCard("page"));
+    const chart = screen.getByTestId("rhythm-chart");
+    const tip = screen.getByTestId("chart-tip");
+    expect(chart).toHaveAttribute("tabindex", "0");
+    expect(chart).toHaveAttribute("role", "group");
+    // A screen reader is sent to the table, which has every hour, rather than given the drawing a second time.
+    expect(chart).toHaveAccessibleName("每個小時播了多久的長條圖，數字列在後面的表格");
+    await userEvent.tab();
+    expect(chart).toHaveFocus();
+    expect(tip).toHaveTextContent("22:00–23:00：102 小時");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(tip).toHaveTextContent("21:00–22:00：90 小時");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(tip).toHaveTextContent(/^23:00–24:00：/);
+    await userEvent.keyboard("{ArrowRight}"); // the last drawn bar stays the last
+    expect(tip).toHaveTextContent(/^23:00–24:00：/);
+    await userEvent.tab();
+    expect(chart).not.toHaveFocus();
+    expect(tip).toBeEmptyDOMElement();
+  });
+
+  it("starts the keys from the bar that was tapped last", async () => {
+    render(rhythmCard("page"));
+    fireEvent.click(screen.getByTestId("hour-bar-1"));
+    await userEvent.tab();
+    expect(screen.getByTestId("chart-tip")).toHaveTextContent("01:00–02:00：10 小時");
+    await userEvent.keyboard("{ArrowRight}"); // hours 2 to 12 have no bar
+    expect(screen.getByTestId("chart-tip")).toHaveTextContent(/^13:00–14:00：/);
+  });
+
+  it("takes the left and right keys for itself and leaves every other key to the deck", () => {
+    render(rhythmCard("page"));
+    const chart = screen.getByTestId("rhythm-chart");
+    fireEvent.focus(chart);
+    expect(fireEvent.keyDown(chart, { key: "ArrowRight" })).toBe(false);
+    expect(fireEvent.keyDown(chart, { key: "ArrowLeft" })).toBe(false);
+    for (const key of ["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]) {
+      expect(fireEvent.keyDown(chart, { key })).toBe(true);
+    }
+  });
+
+  it.each(["story", "post"] as const)("gives the chart of the %s image no focus and no keys", (mode) => {
+    render(rhythmCard(mode));
+    const chart = screen.getByTestId("rhythm-chart");
+    expect(chart).not.toHaveAttribute("tabindex");
+    expect(chart).not.toHaveAttribute("role");
+    expect(chart).not.toHaveAttribute("aria-label");
+  });
+
   it("sets the tip above the chart, as a balanced line that keeps its place while it is empty", () => {
     render(rhythmCard("page"));
     const tip = screen.getByTestId("chart-tip");

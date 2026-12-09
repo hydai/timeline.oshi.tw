@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent } from "react";
 import type { RhythmView } from "@/lib/recap/views/time";
 import { NoBreakUnits } from "../NoBreakUnits";
 import type { CardMode } from "./CardBody";
@@ -41,6 +41,9 @@ const TICKS = [0, 6, 12, 18, 24] as const;
 const CAPTION = "每個小時播了多久（台北時間）";
 const CAPTION_HINT = "，點長條看數字";
 
+/** What a screen reader says of the chart, which the keyboard can focus: the table after it has every hour, and the drawing stays hidden from it. */
+const CHART_LABEL = "每個小時播了多久的長條圖，數字列在後面的表格";
+
 /** A share of the chart's width, as a CSS percentage that is exact to the hundredth. */
 const percent = (fraction: number): string => `${Math.round(fraction * 10000) / 100}%`;
 
@@ -61,9 +64,11 @@ const tickShift = (hour: number): string => (hour === 0 ? "" : hour === HOURS ? 
  * The rhythm (UI §6.3): the hour the VTuber most often goes live as the headline, the weekday with the most streams, and a bar
  * for each hour of the day with the minutes streamed at it. The hours that have none are not drawn, and their place stays empty.
  *
- * On the page a tap or a hover on a bar writes its number on a line above the chart. The drawing is `aria-hidden`, and a table
- * for a screen reader has the same numbers, which are the view's own. The story and the post (UI §7.4) draw the same chart
- * without the line, the table and the hint to tap, and the post with a shorter chart and a headline of one line.
+ * On the page a tap or a hover on a bar writes its number on a line above the chart. The keyboard has the same line: the chart
+ * takes the focus once, shows the busiest hour, or the bar tapped last, and the left and right keys walk the drawn bars (the deck
+ * keeps the other keys). The drawing is `aria-hidden`, and a table for a screen reader has the same numbers, which are the view's
+ * own. The story and the post (UI §7.4) draw the same chart without the line, the table, the hint to tap and the focus, and the
+ * post with a shorter chart and a headline of one line.
  */
 export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode }) {
   const page = mode === "page";
@@ -71,6 +76,31 @@ export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode })
   const [tip, setTip] = useState<string | null>(null);
   const busiest = Math.max(0, ...view.bars.map((bar) => bar.minutes));
   const placement = labelPlacement(view.peakHour);
+  const drawn = view.bars.filter((bar) => bar.minutes > 0);
+  // The bar the keys go on from: the busiest, until a key or a tap picks another.
+  const [active, setActive] = useState(view.peakHour);
+  const show = (hour: number) => {
+    const bar = drawn.find((candidate) => candidate.hour === hour) ?? drawn[0];
+    if (!bar) return;
+    setActive(bar.hour);
+    setTip(bar.tip);
+  };
+  const keys: HTMLAttributes<HTMLDivElement> = page && drawn.length > 0
+    ? {
+        tabIndex: 0,
+        role: "group",
+        "aria-label": CHART_LABEL,
+        onFocus: () => show(active),
+        onBlur: () => setTip(null),
+        onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+          if (step === 0) return;
+          event.preventDefault();
+          const at = drawn.findIndex((bar) => bar.hour === active);
+          show(drawn[Math.min(drawn.length - 1, Math.max(0, at + step))]!.hour);
+        },
+      }
+    : {};
   return (
     <div className={`flex flex-col ${sizes.gap}`}>
       <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
@@ -88,7 +118,7 @@ export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode })
         </p>
       )}
       <figure className={`m-0 flex flex-col gap-2 rounded-[24px] ${PANEL} px-4 pt-3.5 pb-3`}>
-        <div data-testid="rhythm-chart" className={`relative ${sizes.chart} pt-6`}>
+        <div data-testid="rhythm-chart" className={`relative ${sizes.chart} pt-6`} {...keys}>
           <span
             data-testid="peak-label"
             style={placement.style}
@@ -106,7 +136,7 @@ export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode })
                   className="flex h-full items-end"
                   onMouseEnter={page ? () => setTip(bar.tip) : undefined}
                   onMouseLeave={page ? () => setTip(null) : undefined}
-                  onClick={page ? () => setTip(bar.tip) : undefined}
+                  onClick={page ? () => show(bar.hour) : undefined}
                 >
                   <span className="block min-h-[2px] w-full rounded-t-[4px] bg-[#F472B6]" style={{ height: percent(bar.minutes / busiest) }} />
                 </div>
