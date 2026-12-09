@@ -1,6 +1,7 @@
 // How the recap writes its numbers, dates and times (UI §6 and §12). Every card, share image and link preview goes
 // through these, so a figure reads the same wherever it shows. All dates and clock times are Asia/Taipei.
 import { formatCalendarDay, formatClock, shiftDayKey, taipeiDayKey } from "../time";
+import { SITE_HOST } from "./config";
 import type { Coverage, Period, StreamRef } from "./types";
 
 const COUNT = new Intl.NumberFormat("en-US");
@@ -186,9 +187,6 @@ export function coverageText(coverage: Coverage, period: Period): string {
   if (!late(youtube.from) && !late(twitch.from)) return `YouTube 和 Twitch ${whole}`;
   return `YouTube ${span(youtube.from)} · Twitch ${span(twitch.from)}`;
 }
-
-// Not read from SITE_URL: site.ts imports the channel registry, and a formatter every card uses should not pull that in.
-const SITE_HOST = "timeline.oshi.tw";
 
 /** A page's address as a share image shows it, without the scheme: `/recap/2026/mina` → 「timeline.oshi.tw/recap/2026/mina」. */
 export function displayUrl(path: string): string {
