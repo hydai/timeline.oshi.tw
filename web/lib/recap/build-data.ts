@@ -11,8 +11,23 @@ import type { RecapDocument, RecapIndex } from "./types";
 
 export interface RecapBuildData {
   index: RecapIndex;
-  /** One channel's document in a period, or null when none was downloaded or what was is not a recap document: its page gets the generic preview. */
+  /**
+   * One channel's document in a period, or null when none was downloaded or what was is not a recap document: its page gets the
+   * generic preview. The download step logs a document it did not get, and this logs, once, one that it cannot read.
+   */
   document(periodId: string, channelId: string): RecapDocument | null;
+}
+
+/** The documents the build has said it cannot read, by file, so that asking for one again (every image and every page does) says so once. */
+const warnedOf = new Set<string>();
+
+/** Says in the log, once for each file, that a downloaded document cannot be read: by its channel and its period, never by what it holds. */
+function unreadable(file: string, periodId: string, channelId: string, what: string): null {
+  if (!warnedOf.has(file)) {
+    warnedOf.add(file);
+    console.warn(`recap build data: the document of channel ${channelId} in ${periodId} is ${what}, so its page gets the generic link preview`);
+  }
+  return null;
 }
 
 /** The text of a file, or null when there is no such file. Any other failure rises. */
@@ -45,12 +60,20 @@ export function readRecapBuildData(dir: string = join(process.cwd(), ".recap-dat
     index,
     document(periodId, channelId) {
       // The script names the file the same way, so that an id cannot leave `dir`.
-      const text = readText(join(dir, encodeURIComponent(periodId), "channels", `${encodeURIComponent(channelId)}.json`));
+      const file = join(dir, encodeURIComponent(periodId), "channels", `${encodeURIComponent(channelId)}.json`);
+      const text = readText(file);
       if (text === null) return null;
+      let raw: unknown;
       try {
-        return parseRecapDocument(JSON.parse(text));
+        raw = JSON.parse(text);
       } catch {
-        return null;
+        // Not the parser's message: it quotes the text.
+        return unreadable(file, periodId, channelId, "not JSON");
+      }
+      try {
+        return parseRecapDocument(raw);
+      } catch {
+        return unreadable(file, periodId, channelId, "not a version 1.0.0 recap document");
       }
     },
   };

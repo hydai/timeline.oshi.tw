@@ -236,14 +236,26 @@ describe("readRecapBuildData", () => {
     expect(readRecapBuildData().index.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
   });
 
-  it("reads a document as null when it is not a recap document, and an index that is not one as an error", () => {
+  it("reads a document that is not a recap document as null, and says so once, by its channel and period and not by what it holds", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const dir = tempDir();
     mkdirSync(join(dir, "2026", "channels"), { recursive: true });
-    const damaged = join(dir, "2026", "channels", `${MINA_ID}.json`);
-    writeFileSync(damaged, "{ not json");
-    expect(readRecapBuildData(dir).document("2026", MINA_ID)).toBeNull();
-    writeFileSync(damaged, JSON.stringify({ version: "2.0.0" }));
-    expect(readRecapBuildData(dir).document("2026", MINA_ID)).toBeNull();
+    writeFileSync(join(dir, "2026", "channels", `${MINA_ID}.json`), "{ not json");
+    writeFileSync(join(dir, "2026", "channels", `${OTHER_ID}.json`), JSON.stringify({ version: "2.0.0", note: "what it holds" }));
+    const data = readRecapBuildData(dir);
+    expect(data.document("2026", MINA_ID)).toBeNull();
+    expect(data.document("2026", OTHER_ID)).toBeNull();
+    expect(data.document("2026", "UCnotDownloaded000000000")).toBeNull(); // no file: the download step said why
+    expect(data.document("2026", MINA_ID)).toBeNull(); // every image and every page asks again
+    expect(readRecapBuildData(dir).document("2026", OTHER_ID)).toBeNull();
+    expect(warn.mock.calls).toEqual([
+      [`recap build data: the document of channel ${MINA_ID} in 2026 is not JSON, so its page gets the generic link preview`],
+      [`recap build data: the document of channel ${OTHER_ID} in 2026 is not a version 1.0.0 recap document, so its page gets the generic link preview`],
+    ]);
+  });
+
+  it("reads an index that is not a recap index as an error", () => {
+    const dir = tempDir();
     writeFileSync(join(dir, "index.json"), JSON.stringify({ version: "2.0.0", periods: [] }));
     expect(() => readRecapBuildData(dir)).toThrow("is not a recap index");
   });
