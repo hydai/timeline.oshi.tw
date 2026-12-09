@@ -211,6 +211,38 @@ describe("the landscape image", () => {
     expect(node).toHaveTextContent("非官方統計 · 算到 2026/12/31");
   });
 
+  // The review of the whole branch, Ruling R42: the link preview (OgImages.tsx) is the design, and this image follows it where the two
+  // differed at the same scale: the address is in the regular weight and the secondary colour, the frame has 14 px at the bottom as it
+  // has at the other three sides, and the hours have no tracking.
+  it("sets the address as the link preview does: regular, in the secondary colour", () => {
+    const url = within(landscape()).getByText("timeline.oshi.tw/recap/2026/mina");
+    expect(url).toHaveClass("text-[#CBD5E1]");
+    expect(url.className).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)/);
+  });
+
+  // Satori sets a line of text in the line height of its font when none is given: the link preview gives the lines of its coverage, its
+  // pills and its note none, and a line with Chinese or Japanese in it comes out 1.45 of its size (16 px at 11 px: measured on a picture
+  // drawn by satori), where a line of Latin letters alone is 1.3 (the address). The image gives those lines the same.
+  it("sets the lines that the link preview leaves to the font as the font would: 1.45 with Chinese in them, 1.3 for the address", () => {
+    const node = landscape();
+    expect(byWholeText("YouTube 全年 · Twitch 10/1 起")).toHaveClass("text-[11px]", "leading-[1.45]");
+    for (const pill of within(node).getAllByTestId("landscape-pill")) expect(pill).toHaveClass("text-[11px]", "leading-[1.45]");
+    expect(within(node).getByText("非官方統計 · 算到 2026/12/31")).toHaveClass("leading-[1.45]");
+    expect(within(node).getByText("timeline.oshi.tw/recap/2026/mina")).toHaveClass("leading-[1.3]");
+  });
+
+  it("has 14 px of room on every side, as the link preview does", () => {
+    expect(landscape()).toHaveClass("px-3.5", "pt-3.5", "pb-3.5");
+    expect([...landscape().classList]).not.toContain("pb-3");
+  });
+
+  it("sets the hours as the link preview does, with no tracking", () => {
+    const hours = within(landscape()).getByTestId("landscape-hours").firstElementChild!;
+    expect(hours).toHaveTextContent("512");
+    expect(hours).toHaveClass("text-[40px]", "leading-none", "font-black");
+    expect(hours.className).not.toMatch(/tracking/);
+  });
+
   it("holds a name to two lines, and holds each pill to one", () => {
     const doc = yearDocument();
     doc.channel.displayName = NAME_22;
@@ -234,6 +266,22 @@ describe("the landscape image", () => {
     const heading = within(frame("landscape", "summary", recapContext(doc))).getByRole("heading");
     expect(heading).toHaveClass(`text-[${size}px]`, "line-clamp-2");
     expect(heading.className.match(/text-\[(?:22|18|14)px\]/g)).toHaveLength(1);
+  });
+
+  // The lines of the headline are balanced when it goes in two lines, and not when it is cut off, as the link preview's are (Ruling R42:
+  // satori cannot balance a clamped text, and the image follows the preview).
+  it("balances the lines of a headline that goes in two lines, and not those of one that is cut off", () => {
+    const heading = (name: string) => {
+      const doc = yearDocument();
+      doc.channel.displayName = name;
+      cleanup();
+      return within(frame("landscape", "summary", recapContext(doc))).getByRole("heading");
+    };
+    for (const name of ["汐月ミナ", NAME_22]) {
+      expect(heading(name)).toHaveClass("text-balance", "line-clamp-2");
+    }
+    expect(heading("あ".repeat(40))).toHaveClass("line-clamp-2");
+    expect(heading("あ".repeat(40))).not.toHaveClass("text-balance");
   });
 
   // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with nothing but text in it, and this
