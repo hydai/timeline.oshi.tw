@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { SITE_URL } from "@/lib/site";
+import { SITE_HOST } from "@/lib/recap/config";
 import { cardUrl, intentUrls, landscapePills, shareFileName } from "@/lib/recap/share";
 import { summaryView } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
@@ -73,6 +75,31 @@ describe("cardUrl", () => {
 
   it("writes the slug the way the page's address does", () => {
     expect(cardUrl("実hitomi", "2026", "summary")).toBe(`https://timeline.oshi.tw/recap/2026/${encodeURIComponent("実hitomi")}#summary`);
+  });
+
+  // The recap keeps its own copy of the host, since the site's (site.ts) comes with the channel registry. The two are one address.
+  it("is written from the recap's own host, which is the site's", () => {
+    expect(SITE_HOST).toBe(new URL(SITE_URL).host);
+    expect(cardUrl("mina", "2026", "rhythm")).toBe(`${SITE_URL}/recap/2026/mina#rhythm`);
+  });
+});
+
+// The deck of a recap page loads share.ts for the address of a card, and share.ts read the host from site.ts, which imports the
+// channel registry: 14 KB of every channel's names and handles in a page that has no use for them (the review of the whole branch).
+describe("what a card's share loads", () => {
+  it("does not load the channel registry, however the deck is reached", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/channel-aliases", () => {
+      throw new Error("the channel registry was loaded");
+    });
+    try {
+      await expect(import("@/lib/recap/share")).resolves.toHaveProperty("cardUrl");
+      await expect(import("@/lib/recap/format")).resolves.toHaveProperty("displayUrl");
+      await expect(import("@/app/components/recap/RecapDeck")).resolves.toHaveProperty("default");
+    } finally {
+      vi.doUnmock("@/lib/channel-aliases");
+      vi.resetModules();
+    }
   });
 });
 

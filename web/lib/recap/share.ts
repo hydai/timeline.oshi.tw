@@ -2,8 +2,7 @@
 // preview (built on the server) and the share panel (drawn in the browser) put the same words on the same image, and what a share
 // sends and saves (UI §7.2): the file's name, the card's address and the places the text can go.
 // Client-safe: no node module comes in here.
-import { SITE_URL } from "../site";
-import type { ShareSize } from "./config";
+import { SITE_HOST, type ShareSize } from "./config";
 import type { CardId } from "./types";
 import { recapPath } from "./views/context";
 import type { SummaryView } from "./views/labels";
@@ -38,7 +37,7 @@ export function shareFileName(slug: string, periodId: string, card: CardId, size
 
 /** The card's address on the site: the recap's page, a month's with `?month=`, opened on the card by its `#id`. */
 export function cardUrl(slug: string, periodId: string, card: CardId): string {
-  return `${SITE_URL}${recapPath(slug, periodId, card)}`;
+  return `https://${SITE_HOST}${recapPath(slug, periodId, card)}`;
 }
 
 /**
