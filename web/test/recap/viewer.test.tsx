@@ -438,6 +438,22 @@ describe("a recap that cannot be read", () => {
     const badges = within(screen.getByRole("region", { name: "成就" }));
     expect(badges.getAllByTestId("badge-name").map((name) => name.textContent)).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
   });
+
+  // The final review (S1): a document whose badges are all of kinds this page has no words for used to say 「回顧暫時讀不到」 for the whole deck.
+  it("draws the deck without the 成就 card, instead of saying that the recap cannot be read, when it knows none of the badges", async () => {
+    const doc = yearDocument();
+    doc.badges = [
+      { id: "nightOwl" as BadgeId, tier: 1, value: 3, from: null, to: null },
+      { id: "constructor" as BadgeId, tier: 1, value: 3, from: null, to: null },
+    ];
+    stubFetch(published({ [documentUrl("2026")]: json(doc) }));
+    renderViewer();
+    await screen.findByRole("region", { name: "封面" });
+    expect(screen.queryByText(UNREADABLE)).toBeNull();
+    expect(screen.queryByRole("region", { name: "成就" })).toBeNull();
+    expect(labelsOf()).toEqual(YEAR_LABELS.filter((label) => label !== "成就"));
+    expect(screen.getByText("1 / 11")).toBeInTheDocument();
+  });
 });
 
 // Review Focus 4: a recap that was withdrawn after a reader's browser kept a copy of it.
