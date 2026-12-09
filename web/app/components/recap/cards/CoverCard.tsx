@@ -5,6 +5,16 @@ import { RingedAvatar } from "../RingedAvatar";
 import type { CardMode } from "./CardBody";
 import { PANEL_PILL } from "./panel";
 
+/**
+ * The size of the VTuber's name: 16 px. The page sets it in the browser's own text size, like the rest of its type; a share image is a
+ * picture of fixed size, and must not grow with the reader's text size, so its 16 px is a fixed one (Ruling R44).
+ */
+const NAME_SIZE: Record<CardMode, string> = {
+  page: "text-base",
+  story: "text-[16px]",
+  post: "text-[16px]",
+};
+
 /** The title's size in each mode. A post's stays on one line, so it is the size the longest title, a month's, fits in 312 px. */
 const TITLE_SIZE: Record<CardMode, string> = {
   page: "text-[40px]",
@@ -28,7 +38,7 @@ export function CoverCard({ view, mode }: { view: CoverView; mode: CardMode }) {
       <RingedAvatar src={view.avatar} name={view.name} size={mode === "post" ? 80 : 112} ring={mode === "post" ? 3 : 4} lazy={page} />
       <div className="flex w-full min-w-0 flex-col gap-2.5">
         <div className="flex flex-col gap-0.5">
-          <p title={view.name} className="line-clamp-2 text-base font-bold text-balance text-[#E2E8F0]">{view.name}</p>
+          <p title={view.name} className={`line-clamp-2 ${NAME_SIZE[mode]} font-bold text-balance text-[#E2E8F0]`}>{view.name}</p>
           <p className="text-[13px] font-semibold text-balance text-[#A5B4CB]">{view.group}</p>
         </div>
         <h2 className={`recap-gradient-text ${TITLE_SIZE[mode]} leading-[1.08] font-black tracking-[-0.02em] text-balance`}>

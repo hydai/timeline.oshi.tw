@@ -16,20 +16,25 @@ interface Sizes {
   boxLabel: string;
   /** The height of a cell of the grid, by how many rows of seven there are: up to 4, up to 6, and more. */
   cell: [number, number, number];
+  /**
+   * The rounding of a cell: the page's is the theme's named radius, which is in rem like the rest of its type, and a share image's is 6 px,
+   * the same at the default text size and the same at any other (Ruling R44).
+   */
+  radius: string;
 }
 
 const SIZES: Record<CardMode, Sizes> = {
   page: {
     gap: "gap-3.5", lead: "text-[18px]", hours: "text-[96px]", hoursLong: "text-[76px]", unit: "text-[24px]", conversion: "text-[17px]",
-    boxValue: "text-[30px]", boxLabel: "text-[13px]", cell: [22, 16, 12],
+    boxValue: "text-[30px]", boxLabel: "text-[13px]", cell: [22, 16, 12], radius: "rounded-md",
   },
   story: {
     gap: "gap-3", lead: "text-[15px]", hours: "text-[80px]", hoursLong: "text-[64px]", unit: "text-[20px]", conversion: "text-[15px]",
-    boxValue: "text-[24px]", boxLabel: "text-[12px]", cell: [18, 14, 10],
+    boxValue: "text-[24px]", boxLabel: "text-[12px]", cell: [18, 14, 10], radius: "rounded-[6px]",
   },
   post: {
     gap: "gap-2.5", lead: "text-[14px]", hours: "text-[64px]", hoursLong: "text-[52px]", unit: "text-[18px]", conversion: "text-[14px]",
-    boxValue: "text-[22px]", boxLabel: "text-[12px]", cell: [0, 0, 0],
+    boxValue: "text-[22px]", boxLabel: "text-[12px]", cell: [0, 0, 0], radius: "rounded-[6px]",
   },
 };
 
@@ -67,11 +72,11 @@ export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode })
           <div role="img" aria-label={grid.ariaLabel} className="grid grid-cols-7 gap-1">
             {Array.from({ length: grid.cells }, (_, index) =>
               index === grid.cells - 1 && grid.lastFill < 1 ? (
-                <span key={index} className={`relative block overflow-hidden rounded-md ${EMPTY}`} style={{ height: cellHeight }}>
+                <span key={index} className={`relative block overflow-hidden ${sizes.radius} ${EMPTY}`} style={{ height: cellHeight }}>
                   <span className={`absolute inset-y-0 left-0 ${FILLED}`} style={{ width: `${Math.round(grid.lastFill * 1000) / 10}%` }} />
                 </span>
               ) : (
-                <span key={index} className={`block rounded-md ${FILLED}`} style={{ height: cellHeight }} />
+                <span key={index} className={`block ${sizes.radius} ${FILLED}`} style={{ height: cellHeight }} />
               ),
             )}
           </div>
