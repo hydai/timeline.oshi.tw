@@ -145,6 +145,70 @@ describe("buildContext", () => {
   });
 });
 
+// The review of the whole branch: a document that parses (it has its version, its ids and its card list, which is all `parseRecapDocument`
+// asks) but lacks a block that the summary reads used to stop the whole build, from the route that draws its image and from the metadata of
+// its page. It is a recap with nothing to draw, as one that cannot be read is: its page gets the generic preview and the others are built.
+// The build says so in the log, with the channel and the period and nothing of what the document holds.
+describe("a recap whose summary cannot be built", () => {
+  const CHANNELS = Object.keys(channelProfiles);
+  /** A year of the registry's `n`th channel (each test has a channel of its own, since the build says it once for each) with the block of totals gone. */
+  function withoutTotals(n: number): RecapDocument {
+    const doc = yearOf(CHANNELS[n]!);
+    doc.totals = null as unknown as RecapDocument["totals"];
+    doc.channel.displayName = "秘密の名前ミナ";
+    return doc;
+  }
+  const quiet = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  it("is no recap to draw, and the log names the channel and the period and says nothing of the document", () => {
+    const warn = quiet();
+    const data = buildOf([withoutTotals(10)]);
+    expect(buildContext(data, "2026", CHANNELS[10]!)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = warn.mock.calls[0]!.map(String).join(" ");
+    expect(line).toContain(CHANNELS[10]!);
+    expect(line).toContain("2026");
+    expect(line).not.toContain("秘密の名前ミナ");
+    expect(line).not.toMatch(/Cannot read|TypeError/);
+  });
+
+  it("says so once, however often the build asks for it: every image and every page asks", () => {
+    const warn = quiet();
+    const data = buildOf([withoutTotals(11)]);
+    for (let asked = 0; asked < 5; asked += 1) expect(buildContext(data, "2026", CHANNELS[11]!)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing of a recap that can be drawn", () => {
+    const warn = quiet();
+    expect(buildContext(buildOf([yearOf()]), "2026", HITOMI_ID)).not.toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("has no personal image, and the other channels of the year keep theirs", () => {
+    quiet();
+    const good = yearOf(HITOMI_ID);
+    const data = buildOf([withoutTotals(12), good]);
+    expect(personalOgFiles(data, 2026).map(({ ctx }) => ctx.doc.channel.id)).toEqual([HITOMI_ID]);
+    build.data = data;
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T12:00:00+08:00") });
+    expect(generateStaticParams()).toEqual([
+      { year: "2026", file: "generic.png" },
+      { year: "2026", file: ogFileFor(buildContext(data, "2026", HITOMI_ID)!) },
+    ]);
+  });
+
+  it("gives its page the year's generic image and the generic line, and does not stop the page", () => {
+    quiet();
+    const data = buildOf([withoutTotals(13)]);
+    expect(recapMetadata(CHANNELS[13]!, 2026, data)).toMatchObject({
+      description: GENERIC_DESCRIPTION,
+      openGraph: { description: GENERIC_DESCRIPTION, images: [{ url: "/recap/og/2026/generic.png", width: 1200, height: 630, alt: "2026 直播回顧" }] },
+      twitter: { card: "summary_large_image" },
+    });
+  });
+});
+
 describe("personalOgFiles", () => {
   it("lists a file for every channel the year lists whose document was downloaded and that has a slug", () => {
     const other = Object.keys(channelProfiles).find((id) => id !== HITOMI_ID)!;

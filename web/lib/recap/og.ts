@@ -23,18 +23,37 @@ export function ogImagePath(year: number, file: string): string {
   return `/recap/og/${year}/${file}`;
 }
 
+/** The recaps the build has said it cannot draw, so that asking for one again (every image and every page does) says so once. */
+const warnedOf = new Set<string>();
+
 /**
  * The context a channel's recap in a period is drawn from, or null when there is no recap to draw. That is what the page itself would
  * call 找不到: the index lacks the period or does not list the channel in it (a VTuber who has since asked to be left out is no longer
  * listed, whatever the snapshot still holds), or the document was not downloaded or cannot be read. A channel with no slug has no page
  * to preview. The slug is the channel's main one, whatever alias a page is reached by.
+ *
+ * A document that is read, but lacks a block that the summary needs, is no recap to draw either: its summary is what the image and the
+ * description show, and a view that throws would stop the whole build. The log says which one, by its channel and its period and
+ * nothing that the document holds, and the page gets the generic preview.
  */
 export function buildContext(data: RecapBuildData, periodId: string, channelId: string): RecapContext | null {
   const profile = channelProfiles[channelId];
   const period = findPeriod(data.index, periodId);
   if (!profile || !period || !listsChannel(period, channelId)) return null;
   const doc = data.document(periodId, channelId);
-  return doc ? { doc, period, index: data.index, slug: profile.slug } : null;
+  if (!doc) return null;
+  const ctx: RecapContext = { doc, period, index: data.index, slug: profile.slug };
+  try {
+    summaryView(ctx);
+  } catch {
+    const key = `${periodId}/${channelId}`;
+    if (!warnedOf.has(key)) {
+      warnedOf.add(key);
+      console.warn(`recap: the document of channel ${channelId} in ${periodId} cannot be drawn as a summary, so its page gets the generic link preview`);
+    }
+    return null;
+  }
+  return ctx;
 }
 
 /**
