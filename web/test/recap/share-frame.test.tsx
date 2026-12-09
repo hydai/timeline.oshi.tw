@@ -5,6 +5,7 @@ import { ShareFrame } from "@/app/components/recap/ShareFrame";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_FONT_STACK } from "@/lib/recap/share-image";
 import { landscapePills } from "@/lib/recap/share";
+import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
 import type { CardId } from "@/lib/recap/types";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
@@ -275,6 +276,30 @@ describe("the landscape image", () => {
   });
 });
 
+/**
+ * Calls `visit` with every card of `context` as the share panel draws it, in each frame it has, and with the card on the page too
+ * when `page` is set. `where` names the card and its size, for the message of a failed expectation.
+ */
+function eachCard(context: RecapContext, visit: (container: HTMLElement, where: string) => void, { page = false } = {}) {
+  for (const view of cardViews(context)) {
+    if (page) {
+      const drawn = render(<CardBody view={view} mode="page" ctx={context} />);
+      visit(drawn.container, `${view.id} page`);
+      drawn.unmount();
+    }
+    for (const size of ["story", "post", "landscape"] as const) {
+      if (size === "landscape" && view.id !== "summary") continue;
+      const drawn = render(
+        <ShareFrame ctx={context} size={size} card={view.id}>
+          {size === "landscape" ? null : <CardBody view={view} mode={size} ctx={context} />}
+        </ShareFrame>,
+      );
+      visit(drawn.container, `${view.id} ${size}`);
+      drawn.unmount();
+    }
+  }
+}
+
 describe("every clamp", () => {
   // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with no element inside it, and in Chromium
   // a title that is cut off with one (a span for a number and its unit, say) ends bare, with nothing to say so. So an element that a
@@ -285,33 +310,54 @@ describe("every clamp", () => {
     doc.milestones![0]!.stream = { ...doc.milestones![0]!.stream!, title: "【3 週年】感謝 3 年來的陪伴" };
     let clamps = 0;
     let glued = 0;
-    function check(container: HTMLElement, where: string) {
-      for (const clamp of container.querySelectorAll<HTMLElement>("[class*='line-clamp-']")) {
-        expect(clamp.childElementCount, `${where}: ${clamp.textContent}`).toBe(0);
-        clamps += 1;
-        if (clamp.textContent!.includes(" ")) glued += 1;
-      }
-    }
     for (const context of [recapContext(doc), recapContext(monthDocument())]) {
-      for (const view of cardViews(context)) {
-        const page = render(<CardBody view={view} mode="page" ctx={context} />);
-        check(page.container, `${view.id} page`);
-        page.unmount();
-        for (const size of ["story", "post", "landscape"] as const) {
-          if (size === "landscape" && view.id !== "summary") continue;
-          const framed = render(
-            <ShareFrame ctx={context} size={size} card={view.id}>
-              {size === "landscape" ? null : <CardBody view={view} mode={size} ctx={context} />}
-            </ShareFrame>,
-          );
-          check(framed.container, `${view.id} ${size}`);
-          framed.unmount();
-        }
-      }
+      eachCard(
+        context,
+        (container, where) => {
+          for (const clamp of container.querySelectorAll<HTMLElement>("[class*='line-clamp-']")) {
+            expect(clamp.childElementCount, `${where}: ${clamp.textContent}`).toBe(0);
+            clamps += 1;
+            if (clamp.textContent!.includes("\u00A0")) glued += 1;
+          }
+        },
+        { page: true },
+      );
     }
     // Not an empty search: the cards have clamps, and some of their texts hold a number with its unit.
     expect(clamps).toBeGreaterThan(40);
     expect(glued).toBeGreaterThan(10);
+  });
+});
+
+describe("no box-shadow", () => {
+  // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow: the text of
+  // every frame came out at about a third of Chromium's sharpness, and at nine tenths of it with the rings drawn another way. So
+  // nothing a frame captures has one. A ring is a wrapper behind the picture, an outline, or nothing.
+  it("is anywhere in no card of any frame, in a year or in a month", () => {
+    let frames = 0;
+    for (const context of [recapContext(), recapContext(monthDocument())]) {
+      eachCard(context, (container, where) => {
+        frames += 1;
+        expect(container.innerHTML, where).not.toMatch(/shadow/i);
+      });
+    }
+    expect(frames).toBeGreaterThan(20);
+  });
+
+  it("rings the avatar of the identity row with a wrapper of 2 px", () => {
+    const avatar = within(frame("story")).getByTestId("share-identity").querySelector("img")!.parentElement!;
+    expect(avatar).toHaveStyle({ width: "40px", height: "40px" });
+    const wrapper = avatar.parentElement!;
+    expect(wrapper).toHaveClass("rounded-full", "bg-[rgba(255,255,255,0.10)]");
+    expect(wrapper).toHaveStyle({ padding: "2px", margin: "-2px" });
+  });
+
+  // The link preview (OgImages.tsx) has no ring on its avatar, and the landscape image is the same design (Ruling R2, R14).
+  it("draws the avatar of the landscape image with no ring at all", () => {
+    const avatar = within(frame("landscape", "summary")).getByTestId("share-landscape").querySelector("img")!.parentElement!;
+    expect(avatar).toHaveStyle({ width: "112px", height: "112px" });
+    expect(avatar.parentElement).toHaveClass("flex", "flex-1", "items-center", "gap-4");
+    expect(avatar.className).not.toMatch(/shadow|ring|outline/);
   });
 });
 

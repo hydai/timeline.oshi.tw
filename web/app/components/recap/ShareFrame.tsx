@@ -10,6 +10,7 @@ import { summaryView, type SummaryView } from "@/lib/recap/views/labels";
 import { PANEL } from "./cards/panel";
 import NightBackground from "./NightBackground";
 import { glueUnits, NO_BREAK_SPACE, NoBreakUnits } from "./NoBreakUnits";
+import { RingedAvatar } from "./RingedAvatar";
 
 /**
  * A frame is laid out at a third of its image and exported at 3x (plan decision 2): 1080 x 1920, 1080 x 1350 and 1200 x 630. At that
@@ -50,13 +51,7 @@ function Header({ title }: { title: string }) {
 function Identity({ summary }: { summary: SummaryView }) {
   return (
     <div data-testid="share-identity" className="flex items-center gap-2.5">
-      <ChannelAvatar
-        src={summary.avatar}
-        name={summary.name}
-        size={40}
-        className="shadow-[0_0_0_2px_rgba(255,255,255,0.10)]"
-        lazy={false}
-      />
+      <RingedAvatar src={summary.avatar} name={summary.name} size={40} ring={2} lazy={false} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="line-clamp-2 text-[14px] leading-[1.25] font-bold text-balance text-[#F8FAFC]">{summary.name}</p>
         <p className="text-[10.5px] leading-[1.3] text-balance text-[#CBD5E1]">
@@ -82,7 +77,8 @@ const LANDSCAPE_HEADLINE = { 22: "text-[22px]", 18: "text-[18px]", 14: "text-[14
 /**
  * The summary's landscape image (UI §7.3, §8): the avatar on the left, and on the right the name and period, what the numbers
  * cover, the hours and the pills, with the address and the note under both. It is the design of the link preview (OgImages.tsx), and
- * the pills are the same words (landscapePills).
+ * the pills are the same words (landscapePills). Its avatar has no ring, as the preview's has none (Ruling R40: a ring drawn as a
+ * box-shadow makes WebKit draw the whole image at low resolution, and the preview, which is the design, has none to draw).
  *
  * The headline, the name and then the period, is one block that is cut off after two lines, in the size the link preview sets it in
  * (`landscapeHeadlineSize`: 22 px for a line, 18 for two, 14 for the longest names). The column has 163 px between the top and the
@@ -101,13 +97,7 @@ function Landscape({ summary }: { summary: SummaryView }) {
   return (
     <div data-testid="share-landscape" style={CONTENT_STYLE} className="relative flex h-full flex-col px-3.5 pt-3.5 pb-3">
       <div className="flex flex-1 items-center gap-4">
-        <ChannelAvatar
-          src={summary.avatar}
-          name={summary.name}
-          size={112}
-          className="shadow-[0_0_0_4px_rgba(255,255,255,0.10)]"
-          lazy={false}
-        />
+        <ChannelAvatar src={summary.avatar} name={summary.name} size={112} lazy={false} />
         <div className="flex min-w-0 flex-1 flex-col">
           <h2
             aria-label={summary.headline}
