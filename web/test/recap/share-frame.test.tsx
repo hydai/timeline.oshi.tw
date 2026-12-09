@@ -383,6 +383,62 @@ describe("no box-shadow", () => {
   });
 });
 
+// The review of the whole branch, Ruling R44: a frame is a picture of a fixed size, drawn at 3x. A class of Tailwind's own scales (the type,
+// the radius, the containers) is in rem, which is the browser's text size, so a reader whose browser sets the text larger would draw an
+// image whose type and corners had grown (the spacing is in pixels already: the frame sets `--spacing`). Every class in a frame is in
+// pixels or in a ratio, in the story, the post and the landscape. The page keeps the type and the corners it always had.
+describe("the browser's text size", () => {
+  /** The classes of Tailwind's scales that are in rem, and any class with an arbitrary value in rem or in the viewport's units. */
+  const SIZED_BY_THE_TEXT_SIZE = [
+    /^text-(?:xs|sm|base|lg|xl|[2-9]xl)$/,
+    /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|4xl))?$/,
+    /^(?:min-|max-)?[wh]-(?:3xs|2xs|xs|sm|md|lg|xl|[2-7]xl|prose)$/,
+    /\[[^\]]*\d(?:rem|rlh|vw|vh|dvw|dvh|svw|svh|lvw|lvh)\b[^\]]*\]/,
+  ];
+  const sizedByTheTextSize = (root: HTMLElement) =>
+    [...root.querySelectorAll("*")].flatMap((element) => [...element.classList].filter((name) => SIZED_BY_THE_TEXT_SIZE.some((rule) => rule.test(name))));
+
+  const contexts = () => [recapContext(), recapContext(monthDocument())];
+
+  it.each(["story", "post"] as const)("sizes nothing in a %s frame of any card, with its body", (size) => {
+    for (const ctx of contexts()) {
+      for (const view of cardViews(ctx)) {
+        const { container, unmount } = render(
+          <ShareFrame ctx={ctx} size={size} card={view.id}>
+            <CardBody view={view} mode={size} ctx={ctx} />
+          </ShareFrame>,
+        );
+        expect(sizedByTheTextSize(container), `${view.id} in ${size}`).toEqual([]);
+        unmount();
+      }
+    }
+  });
+
+  it("sizes nothing in the landscape frame", () => {
+    for (const ctx of contexts()) {
+      const { container, unmount } = render(<ShareFrame ctx={ctx} size="landscape" card="summary" />);
+      expect(sizedByTheTextSize(container), "summary in landscape").toEqual([]);
+      unmount();
+    }
+  });
+
+  it("finds the classes it looks for", () => {
+    const { container } = render(<div className="text-base"><p className="rounded-md">a</p><p className="rounded-[0.5rem]">b</p><p className="w-[10rem]">c</p><p className="text-[16px] rounded-[6px]">d</p></div>);
+    expect(sizedByTheTextSize(container)).toEqual(["text-base", "rounded-md", "rounded-[0.5rem]", "w-[10rem]"]);
+  });
+
+  // The page's own type is the browser's: the name on the cover is 1 rem and the cells of the hours' grid have a named radius there.
+  it("leaves the page's own convention alone", () => {
+    const cover = cardViews(recapContext()).find((view) => view.id === "cover")!;
+    const { container } = render(<CardBody view={cover} mode="page" ctx={recapContext()} />);
+    expect(sizedByTheTextSize(container)).toContain("text-base");
+    cleanup();
+    const totals = cardViews(recapContext()).find((view) => view.id === "totals")!;
+    const page = render(<CardBody view={totals} mode="page" ctx={recapContext()} />);
+    expect(sizedByTheTextSize(page.container)).toContain("rounded-md");
+  });
+});
+
 describe("no backdrop-filter", () => {
   // UI §11: snapdom draws a hole where one is.
   it("is nowhere in the frame", () => {
