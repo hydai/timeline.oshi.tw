@@ -15,7 +15,7 @@ import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { genericRecapMetadata, recapMetadata } from "@/lib/recap/metadata";
 import {
-  GENERIC_OG_FILE, avatarDataUrl, buildContext, ogFileFor, ogFonts, ogImagePath, personalOgFiles, textOf,
+  GENERIC_OG_FILE, OG_LAYOUT_VERSION, avatarDataUrl, buildContext, ogFileFor, ogFonts, ogImagePath, personalOgFiles, textOf,
 } from "@/lib/recap/og";
 import type { RecapDocument } from "@/lib/recap/types";
 import { summaryView } from "@/lib/recap/views/labels";
@@ -114,9 +114,9 @@ describe("the names of the preview images", () => {
     expect(ogFileFor(recapContext(changed))).not.toBe(a); // a new number gets a new name (data §6.9)
   });
 
-  it("is the first ten digits of the SHA-256 of the summary's view, so the name moves with anything the image shows", () => {
+  it("is the first ten digits of the SHA-256 of the layout's version and the summary's view, so the name moves with anything the image shows", () => {
     const ctx = recapContext();
-    const hash = createHash("sha256").update(JSON.stringify(summaryView(ctx))).digest("hex").slice(0, 10);
+    const hash = createHash("sha256").update(`${OG_LAYOUT_VERSION}:${JSON.stringify(summaryView(ctx))}`).digest("hex").slice(0, 10);
     expect(ogFileFor(ctx)).toBe(`${MINA_ID}-${hash}.png`);
     const renamed = yearDocument();
     renamed.channel.displayName = "汐月ミナ（改名）";
@@ -124,6 +124,18 @@ describe("the names of the preview images", () => {
     const newAvatar = yearDocument();
     newAvatar.channel.avatar = "https://yt3.ggpht.com/mina-fictional-2=s800";
     expect(ogFileFor(recapContext(newAvatar))).not.toBe(ogFileFor(ctx));
+  });
+
+  // The review of the whole branch: a platform keeps a preview for a long time, and an image drawn another way under the name of the old
+  // one would be shown as the old one. The name hashes the version of the layouts as well, so that a change to how the images are drawn,
+  // made after some were published, gives every one of them a new name.
+  it("moves with the version of the layouts, so that an image drawn another way after it was published has another name", () => {
+    const ctx = recapContext();
+    const names = [1, 2, 3].map((version) => ogFileFor(ctx, version));
+    expect(new Set(names).size).toBe(3);
+    for (const name of names) expect(name).toMatch(new RegExp(`^${MINA_ID}-[0-9a-f]{10}\\.png$`));
+    expect(ogFileFor(ctx)).toBe(ogFileFor(ctx, OG_LAYOUT_VERSION));
+    expect(Number.isInteger(OG_LAYOUT_VERSION) && OG_LAYOUT_VERSION >= 1).toBe(true);
   });
 });
 
@@ -378,6 +390,7 @@ describe("avatarDataUrl", () => {
   });
 
   it("is null when there is no picture to ask for, or the host does not give one, so the avatar falls back to the initial", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await avatarDataUrl(null, answer(() => new Response(png)))).toBeNull();
     expect(await avatarDataUrl("https://yt3.ggpht.com/a", answer(() => new Response("gone", { status: 404 })))).toBeNull();
     expect(await avatarDataUrl("https://yt3.ggpht.com/a", answer(() => new Response("<html>", { headers: { "content-type": "text/html" } })))).toBeNull();
@@ -385,8 +398,62 @@ describe("avatarDataUrl", () => {
   });
 
   it("is null for a picture satori cannot draw, as a WebP is, because drawing it would fail the whole image and with it the build", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const webp = Buffer.from("RIFF$\u0000\u0000\u0000WEBPVP8 ", "latin1");
     expect(await avatarDataUrl("https://yt3.ggpht.com/a", answer(() => new Response(webp, { headers: { "content-type": "image/webp" } })))).toBeNull();
+  });
+
+  // The review of the whole branch: every way the avatar could fail was silent, so a build whose host refused it (or whose pictures were
+  // all WebP) drew the initial for every channel and said nothing. The build goes on with the initial, as before, and the log says which
+  // avatar was left out and why.
+  describe("in the log", () => {
+    const webp = Buffer.from("RIFF$\u0000\u0000\u0000WEBPVP8 ", "latin1");
+    const lines = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls.map((call) => call.map(String).join(" "));
+
+    it("names the avatar and what the host answered, when it did not answer with the picture", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await avatarDataUrl("https://yt3.ggpht.com/gone", answer(() => new Response("gone", { status: 404 })))).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(lines(warn)[0]).toContain("https://yt3.ggpht.com/gone");
+      expect(lines(warn)[0]).toContain("404");
+    });
+
+    it("names the avatar and the failure, when the host cannot be reached", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await avatarDataUrl("https://yt3.ggpht.com/down", vi.fn(async () => { throw new TypeError("fetch failed"); }))).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(lines(warn)[0]).toContain("https://yt3.ggpht.com/down");
+      expect(lines(warn)[0]).toContain("fetch failed");
+    });
+
+    it("names the avatar and the kinds of picture the preview can draw, when what it got is another kind", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await avatarDataUrl("https://yt3.ggpht.com/webp", answer(() => new Response(webp, { headers: { "content-type": "image/webp" } })))).toBeNull();
+      expect(await avatarDataUrl("https://yt3.ggpht.com/html", answer(() => new Response("<html>", { headers: { "content-type": "text/html" } })))).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(2);
+      for (const [index, address] of ["https://yt3.ggpht.com/webp", "https://yt3.ggpht.com/html"].entries()) {
+        expect(lines(warn)[index]).toContain(address);
+        expect(lines(warn)[index]).toContain("PNG, JPEG or GIF");
+      }
+    });
+
+    it("says that the host did not answer in time, when it did not", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")));
+      const hangs = vi.fn((_url: string | URL | Request, init?: RequestInit) => new Promise<Response>((_resolve, reject) => reject(init?.signal?.reason)));
+      expect(await avatarDataUrl("https://yt3.ggpht.com/slow", hangs as unknown as typeof fetch)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(lines(warn)[0]).toContain("https://yt3.ggpht.com/slow");
+      expect(lines(warn)[0]).toContain("timed out");
+    });
+
+    it("says nothing when there is no avatar to ask for, or when the picture is had", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await avatarDataUrl(null, answer(() => new Response(png)))).toBeNull();
+      expect(await avatarDataUrl("", answer(() => new Response(png)))).toBeNull();
+      expect(await avatarDataUrl("https://yt3.ggpht.com/a", answer(() => new Response(png)))).not.toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   it("gives up on a host that does not answer in time, rather than hold the build", async () => {
@@ -397,6 +464,7 @@ describe("avatarDataUrl", () => {
       if (init?.signal?.aborted) reject(init.signal.reason);
       else init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
     }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await avatarDataUrl("https://yt3.ggpht.com/a", hangs as unknown as typeof fetch)).toBeNull();
     expect(timeout).toHaveBeenCalledWith(expect.any(Number));
     expect(hangs).toHaveBeenCalledWith("https://yt3.ggpht.com/a", { signal: expired });
@@ -553,12 +621,16 @@ describe("the route", () => {
   });
 
   it("draws the image of a channel whose avatar cannot be had, with the initial of its name in the avatar's place", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     build.data = buildOf([yearOf()]);
     buildNetwork("gone");
     const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!);
     expect(await drawn(await GET(request("2026", file), params("2026", file)))).toEqual({
       status: 200, type: "image/png", signature: true, width: 1200, height: 630,
     });
+    // The build goes on, and says which avatar it left out.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain(AVATAR_URL);
   });
 
   it("draws the longest display name of the registry, over two lines, and a channel with no avatar at all", async () => {

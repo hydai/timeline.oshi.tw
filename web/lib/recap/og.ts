@@ -57,12 +57,21 @@ export function buildContext(data: RecapBuildData, periodId: string, channelId: 
 }
 
 /**
- * The name of a channel's image: the channel and a hash of what the image shows, which is the summary view, so that a new number
- * makes a new name (data §6.9). Platforms keep a preview for a long time, and a name that stays the same while the image changes
- * would show the old one. What does not show, such as when the document was generated, is not in the view, and the name stays.
+ * The version of the way the images are drawn (OgImages.tsx and the fonts): the name of an image hashes it along with what the image
+ * shows. The summary view says what the numbers and the words are, and says nothing of the layout, so an image drawn another way after
+ * some were published would have kept its name, and a platform that keeps a preview a long time would have kept showing the old one
+ * (the review of the whole branch). Raise it with any change to how the images look, once images are published: every name then moves.
  */
-export function ogFileFor(ctx: RecapContext): string {
-  const hash = createHash("sha256").update(JSON.stringify(summaryView(ctx))).digest("hex").slice(0, 10);
+export const OG_LAYOUT_VERSION = 1;
+
+/**
+ * The name of a channel's image: the channel and a hash of what the image shows, which is the summary view, and of the version of the
+ * layouts, so that a new number or a new layout makes a new name (data §6.9). Platforms keep a preview for a long time, and a name that
+ * stays the same while the image changes would show the old one. What does not show, such as when the document was generated, is not in
+ * the view, and the name stays.
+ */
+export function ogFileFor(ctx: RecapContext, layoutVersion: number = OG_LAYOUT_VERSION): string {
+  const hash = createHash("sha256").update(`${layoutVersion}:${JSON.stringify(summaryView(ctx))}`).digest("hex").slice(0, 10);
   return `${ctx.doc.channel.id}-${hash}.png`;
 }
 
@@ -165,20 +174,28 @@ function drawableType(bytes: Buffer): string | null {
   return null;
 }
 
+/** Says in the log that an avatar is left out of its image, and why, and answers null: the image shows the initial of the name instead. */
+function avatarLeftOut(url: string, why: string): null {
+  console.warn(`recap: the avatar ${url} is left out of its link preview, which shows the initial of the name instead: ${why}`);
+  return null;
+}
+
 /**
  * The avatar as a data URL, which is how the layout is given a picture, so that drawing it needs no request of its own. Null when
  * there is no avatar, the host does not give it in time or at all, or what it gives is not a picture `next/og` can draw: the image
- * shows the initial of the name instead, the way the avatar of the pages does, and the build goes on.
+ * shows the initial of the name instead, the way the avatar of the pages does, and the build goes on. Every one of these but having no
+ * avatar is said in the log, with the avatar's address and the reason: a build whose host refused every avatar would otherwise draw
+ * the initial for every channel and say nothing.
  */
 export async function avatarDataUrl(url: string | null, fetchImpl: typeof fetch = fetch): Promise<string | null> {
   if (!url) return null;
   try {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(AVATAR_TIMEOUT_MS) });
-    if (!response.ok) return null;
+    if (!response.ok) return avatarLeftOut(url, `the host answered ${response.status}`);
     const bytes = Buffer.from(await response.arrayBuffer());
     const type = drawableType(bytes);
-    return type === null ? null : `data:${type};base64,${bytes.toString("base64")}`;
-  } catch {
-    return null;
+    return type === null ? avatarLeftOut(url, "it is not a PNG, JPEG or GIF, the pictures that can be drawn") : `data:${type};base64,${bytes.toString("base64")}`;
+  } catch (error) {
+    return avatarLeftOut(url, `it could not be had (${error instanceof Error ? error.message : String(error)})`);
   }
 }
