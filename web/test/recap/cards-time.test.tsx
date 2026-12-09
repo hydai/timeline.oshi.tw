@@ -684,6 +684,23 @@ describe("the records card", () => {
     }
   });
 
+  // Ruling R43: 「8 小時」 and 「3 週年」 in a title are held to their numbers by a no-break space, and the two characters of the unit
+  // are held to each other by a word joiner (U+2060), so that a clamped line cannot break inside the unit and leave a lone 「時」 or 「年」.
+  // The paragraph is still one text node, and the attribute that holds the whole title is the VTuber's own words.
+  it.each(MODES)("holds the two characters of 「小時」 and 「週年」 in a title together in the %s card, and keeps the attribute plain", (mode) => {
+    const title = "【3 週年】耐久 8 小時，唱到天亮";
+    const doc = yearDocument();
+    doc.records!.longest = { ...doc.records!.longest, title };
+    const { container } = render(recordsCard(mode, recapContext(doc)));
+    const detail = container.querySelector<HTMLElement>("p[title]")!;
+    expect(detail.getAttribute("title")).toBe(`8/15（六）19:00 開台〈${title}〉`);
+    expect(detail.textContent).toBe("8/15（六）19:00\u00a0開台〈【3\u00a0週\u2060年】耐久 8\u00a0小\u2060時，唱到天亮〉");
+    // The whole-text query reads the words the view wrote: a no-break space is a space to it, and a word joiner is nothing.
+    expect(byWholeText(`8/15（六）19:00 開台〈${title}〉`)).toBe(detail);
+    expect(detail.childElementCount).toBe(0);
+    expect(detail.childNodes).toHaveLength(1);
+  });
+
   it("draws each row as a panel of the night, 22 px round", () => {
     render(recordsCard("page"));
     for (const kind of ["longest", "busiestDay", "latestSignOff"]) {
