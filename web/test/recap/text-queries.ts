@@ -3,9 +3,17 @@
 // everything inside it.
 import { screen } from "@testing-library/react";
 
-/** The innermost element whose whole text is `text`: for a string that NoBreakUnits has cut into spans, which getByText cannot find whole. */
+/** A no-break space is a space to a reader and to a query: `glueUnits` writes one where a number meets its unit. */
+const spaced = (text: string | null): string => (text ?? "").replaceAll(" ", " ");
+
+/**
+ * The innermost element whose whole text is `text`: for a string that NoBreakUnits has cut into spans, which getByText cannot find
+ * whole. A no-break space of `glueUnits` counts as the plain space of the view's own string.
+ */
 export function byWholeText(text: string): HTMLElement {
-  return screen.getByText((_, element) => element?.textContent === text && ![...element.children].some((child) => child.textContent === text));
+  return screen.getByText(
+    (_, element) => element !== null && spaced(element.textContent) === text && ![...element.children].some((child) => spaced(child.textContent) === text),
+  );
 }
 
 /** Every piece of text a render shows, one per text node. */
