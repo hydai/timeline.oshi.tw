@@ -9,7 +9,7 @@ import { periodWords, type RecapContext } from "@/lib/recap/views/context";
 import { summaryView, type SummaryView } from "@/lib/recap/views/labels";
 import { PANEL } from "./cards/panel";
 import NightBackground from "./NightBackground";
-import { NoBreakUnits } from "./NoBreakUnits";
+import { glueUnits, NO_BREAK_SPACE, NoBreakUnits } from "./NoBreakUnits";
 
 /**
  * A frame is laid out at a third of its image and exported at 3x (plan decision 2): 1080 x 1920, 1080 x 1350 and 1200 x 630. At that
@@ -89,6 +89,10 @@ const LANDSCAPE_HEADLINE = { 22: "text-[22px]", 18: "text-[18px]", 14: "text-[14
  * address, and the coverage, the hours and two rows of pills take 117 of them, so the headline has 46: two lines at 18 px are 41,
  * and at 14 px 32. The period is one piece, as the summary card keeps it. A name that went to two lines of its own, with the period
  * on a third, used to push the address out of the frame.
+ *
+ * The block is one piece of text and holds no element (Ruling R39): snapdom draws the 「…」 of a clamp only on an element with
+ * nothing inside it but text. So the period is kept whole by no-break spaces in place of a nowrap span around it, and a number in
+ * the name is held to its unit by one (glueUnits).
  */
 function Landscape({ summary }: { summary: SummaryView }) {
   const [name, period] = summary.headline.startsWith(summary.name)
@@ -109,12 +113,7 @@ function Landscape({ summary }: { summary: SummaryView }) {
             aria-label={summary.headline}
             className={`line-clamp-2 ${LANDSCAPE_HEADLINE[landscapeHeadlineSize(summary.headline)]} leading-[1.15] font-black text-balance text-[#F8FAFC]`}
           >
-            <NoBreakUnits text={name} />
-            {period !== "" && (
-              <span className="whitespace-nowrap">
-                <NoBreakUnits text={period} />
-              </span>
-            )}
+            {glueUnits(name) + period.replaceAll(" ", NO_BREAK_SPACE)}
           </h2>
           <p className="mt-[3px] text-[11px] leading-[1.3] text-balance text-[#CBD5E1]">
             <NoBreakUnits text={summary.coverage} />

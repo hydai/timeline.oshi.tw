@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { CardBody } from "@/app/components/recap/cards/CardBody";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_FONT_STACK } from "@/lib/recap/share-image";
 import { landscapePills } from "@/lib/recap/share";
-import { summaryView } from "@/lib/recap/views/labels";
+import { cardViews, summaryView } from "@/lib/recap/views/labels";
 import type { CardId } from "@/lib/recap/types";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
 import { byWholeText } from "./text-queries";
@@ -234,12 +235,32 @@ describe("the landscape image", () => {
     expect(heading.className.match(/text-\[(?:22|18|14)px\]/g)).toHaveLength(1);
   });
 
-  it("is one block of text, the name and then the period that is kept whole", () => {
+  // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with nothing but text in it, and this
+  // headline is clamped, so it is one piece of text, with no span for the period or for a number. The period is kept whole by
+  // no-break spaces, which hold it to one line as the span did, and a number in the name is held to its unit by one.
+  it("is one piece of text, the name and then the period that is kept whole by no-break spaces", () => {
     const heading = within(frame("landscape", "summary")).getByRole("heading");
-    expect(heading.children).toHaveLength(1);
-    expect(heading.lastElementChild).toHaveClass("whitespace-nowrap");
-    expect(heading.lastElementChild).toHaveTextContent("的 2026");
-    expect(heading).toHaveTextContent("汐月ミナ的 2026");
+    expect(heading.childElementCount).toBe(0);
+    expect(heading.childNodes).toHaveLength(1);
+    expect(heading.textContent).toBe("汐月ミナ的 2026");
+    expect(heading).toHaveAttribute("aria-label", "汐月ミナ的 2026");
+  });
+
+  it("keeps the whole period of a month together, and writes no plain space in it", () => {
+    const heading = within(frame("landscape", "summary", recapContext(monthDocument()))).getByRole("heading");
+    expect(heading.childElementCount).toBe(0);
+    expect(heading.textContent).toBe("汐月ミナ的 2026 年 11 月");
+    expect(heading).toHaveAttribute("aria-label", "汐月ミナ的 2026 年 11 月");
+  });
+
+  it("holds a number in a long name to its unit, in the same piece of text", () => {
+    const doc = yearDocument();
+    doc.channel.displayName = "星見ミナ 2 號機 / Mina Unit 2";
+    cleanup();
+    const heading = within(frame("landscape", "summary", recapContext(doc))).getByRole("heading");
+    expect(heading.className).toContain("line-clamp-2");
+    expect(heading.childElementCount).toBe(0);
+    expect(heading.textContent).toBe("星見ミナ 2 號機 / Mina Unit 2的 2026");
   });
 
   it("is drawn from the summary whatever card it is asked for, and takes no body", () => {
@@ -251,6 +272,46 @@ describe("the landscape image", () => {
     );
     expect(screen.queryByText("不會出現")).toBeNull();
     expect(screen.getByTestId("share-landscape")).toBeInTheDocument();
+  });
+});
+
+describe("every clamp", () => {
+  // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with no element inside it, and in Chromium
+  // a title that is cut off with one (a span for a number and its unit, say) ends bare, with nothing to say so. So an element that a
+  // card or the frame cuts off after some lines holds nothing but text, in every card, in every size, on the page as in an image.
+  it("holds nothing but text, in every card, in every size and period", () => {
+    const doc = yearDocument();
+    doc.channel.displayName = "星見ミナ 2 號機 / Mina Unit 2";
+    doc.milestones![0]!.stream = { ...doc.milestones![0]!.stream!, title: "【3 週年】感謝 3 年來的陪伴" };
+    let clamps = 0;
+    let glued = 0;
+    function check(container: HTMLElement, where: string) {
+      for (const clamp of container.querySelectorAll<HTMLElement>("[class*='line-clamp-']")) {
+        expect(clamp.childElementCount, `${where}: ${clamp.textContent}`).toBe(0);
+        clamps += 1;
+        if (clamp.textContent!.includes(" ")) glued += 1;
+      }
+    }
+    for (const context of [recapContext(doc), recapContext(monthDocument())]) {
+      for (const view of cardViews(context)) {
+        const page = render(<CardBody view={view} mode="page" ctx={context} />);
+        check(page.container, `${view.id} page`);
+        page.unmount();
+        for (const size of ["story", "post", "landscape"] as const) {
+          if (size === "landscape" && view.id !== "summary") continue;
+          const framed = render(
+            <ShareFrame ctx={context} size={size} card={view.id}>
+              {size === "landscape" ? null : <CardBody view={view} mode={size} ctx={context} />}
+            </ShareFrame>,
+          );
+          check(framed.container, `${view.id} ${size}`);
+          framed.unmount();
+        }
+      }
+    }
+    // Not an empty search: the cards have clamps, and some of their texts hold a number with its unit.
+    expect(clamps).toBeGreaterThan(40);
+    expect(glued).toBeGreaterThan(10);
   });
 });
 
