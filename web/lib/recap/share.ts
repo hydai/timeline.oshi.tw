@@ -1,6 +1,11 @@
 // What the share images say that the card does not already say for itself (UI §7), kept apart from the views so that the link
-// preview (built on the server) and the share panel (drawn in the browser) put the same words on the same image.
+// preview (built on the server) and the share panel (drawn in the browser) put the same words on the same image, and what a share
+// sends and saves (UI §7.2): the file's name, the card's address and the places the text can go.
 // Client-safe: no node module comes in here.
+import { SITE_URL } from "../site";
+import type { ShareSize } from "./config";
+import type { CardId } from "./types";
+import { recapPath } from "./views/context";
 import type { SummaryView } from "./views/labels";
 
 /**
@@ -24,4 +29,27 @@ export function landscapePills(view: SummaryView): string[] {
     return pill === undefined ? [] : [pill];
   });
   return view.archetype ? [...pills, view.archetype] : pills;
+}
+
+/** The name a saved image goes by (UI §7.2): `mina-2026-rhythm-story.png`, and for a month `mina-2026-11-rhythm-story.png`. */
+export function shareFileName(slug: string, periodId: string, card: CardId, size: ShareSize): string {
+  return `${slug}-${periodId}-${card}-${size}.png`;
+}
+
+/** The card's address on the site: the recap's page, a month's with `?month=`, opened on the card by its `#id`. */
+export function cardUrl(slug: string, periodId: string, card: CardId): string {
+  return `${SITE_URL}${recapPath(slug, periodId, card)}`;
+}
+
+/**
+ * The post boxes of X, Threads and LINE, with `text` in them (UI §7.2). These carry the words and the address and no picture:
+ * a picture goes with 「分享圖片」.
+ */
+export function intentUrls(text: string): { x: string; threads: string; line: string } {
+  const query = `text=${encodeURIComponent(text)}`;
+  return {
+    x: `https://x.com/intent/post?${query}`,
+    threads: `https://www.threads.com/intent/post?${query}`,
+    line: `https://line.me/R/share?${query}`,
+  };
 }

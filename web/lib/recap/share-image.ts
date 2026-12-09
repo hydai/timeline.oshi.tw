@@ -1,8 +1,22 @@
 // Turns a share frame into a PNG in the browser (UI §7.5). Client only: the engine reads the
 // live DOM, and the subset fonts are installed into the page's own document.
-import { snapdom } from "@zumer/snapdom";
 
 export interface PixelSize { width: number; height: number }
+
+/**
+ * The engine is a chunk of its own: snapdom is 117 KB gzipped, over a third of the 330 that the recap page's script came to with it
+ * in, and only the share panel draws with it. It is fetched when the panel opens (`warmShareEngine`) or, failing that, when the
+ * first image is drawn, and not with the page. The module system keeps the first load, so asking again costs nothing.
+ */
+const loadEngine = () => import("@zumer/snapdom");
+
+/** Starts fetching the engine, in the time that the fonts take. It never rejects: the draw that needs the engine fails on its own. */
+export function warmShareEngine(): Promise<void> {
+  return loadEngine().then(
+    () => undefined,
+    () => undefined,
+  );
+}
 
 /** A frame is laid out at a third of its image size and exported at 3x, so a 360 px frame gives 1080 px. */
 const SCALE = 3;
@@ -22,6 +36,7 @@ export const SHARE_FONT_STACK =
 export async function renderToPng(node: HTMLElement, size: PixelSize): Promise<Blob> {
   // A face that is still loading would be measured and embedded as its fallback.
   await document.fonts?.ready;
+  const { snapdom } = await loadEngine();
   // The frame is laid out at a third of its image, so this is 3 for every size. It is worked out from the width the browser gave
   // the frame, so that the image is `size` wide whatever that came to; a node with no layout is the frame it should have been.
   const scale = node.offsetWidth > 0 ? size.width / node.offsetWidth : SCALE;
