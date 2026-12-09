@@ -1,6 +1,6 @@
 import type { SummaryView } from "@/lib/recap/views/labels";
-import ChannelAvatar from "@/app/components/ChannelAvatar";
 import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
+import { RingedAvatar } from "../RingedAvatar";
 import type { CardMode } from "./CardBody";
 import { PANEL } from "./panel";
 
@@ -88,13 +88,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
   return (
     <div className={`flex flex-col ${sizes.gap}`}>
       <div data-testid="summary-head" className={`flex items-center ${sizes.headGap}`}>
-        <ChannelAvatar
-          src={view.avatar}
-          name={view.name}
-          size={sizes.avatar}
-          className="shadow-[0_0_0_3px_rgba(255,255,255,0.10)]"
-          lazy={mode === "page"}
-        />
+        <RingedAvatar src={view.avatar} name={view.name} size={sizes.avatar} ring={3} lazy={mode === "page"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* The two parts are two blocks to a browser, which reads a space between them: the label gives a screen reader the headline whole. */}
           <h2

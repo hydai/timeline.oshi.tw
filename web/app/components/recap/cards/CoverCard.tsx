@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
-import ChannelAvatar from "@/app/components/ChannelAvatar";
 import type { CoverView } from "@/lib/recap/views/basics";
 import { NoBreakUnits } from "../NoBreakUnits";
+import { RingedAvatar } from "../RingedAvatar";
 import type { CardMode } from "./CardBody";
 import { PANEL_PILL } from "./panel";
 
@@ -25,13 +25,7 @@ export function CoverCard({ view, mode }: { view: CoverView; mode: CardMode }) {
   const page = mode === "page";
   return (
     <div className="flex flex-col items-start gap-[18px]">
-      <ChannelAvatar
-        src={view.avatar}
-        name={view.name}
-        size={mode === "post" ? 80 : 112}
-        className={mode === "post" ? "shadow-[0_0_0_3px_rgba(255,255,255,0.10)]" : "shadow-[0_0_0_4px_rgba(255,255,255,0.10)]"}
-        lazy={page}
-      />
+      <RingedAvatar src={view.avatar} name={view.name} size={mode === "post" ? 80 : 112} ring={mode === "post" ? 3 : 4} lazy={page} />
       <div className="flex w-full min-w-0 flex-col gap-2.5">
         <div className="flex flex-col gap-0.5">
           <p title={view.name} className="line-clamp-2 text-base font-bold text-balance text-[#E2E8F0]">{view.name}</p>

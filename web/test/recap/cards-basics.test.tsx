@@ -148,6 +148,21 @@ describe("the cover card", () => {
     expect(screen.getByText(NAME_22)).toHaveClass("line-clamp-2");
   });
 
+  // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the ring of
+  // the avatar is a wider circle of the same faint white behind the picture, and its negative margin takes back the room that it takes.
+  it.each([["page", 112, 4], ["story", 112, 4], ["post", 80, 3]] as const)(
+    "rings the avatar of the %s cover (%d px) with a wrapper of %d px, and draws no shadow",
+    (mode, size, ring) => {
+      const { container } = render(<CoverCard view={coverView(recapContext())} mode={mode} />);
+      const avatar = container.querySelector("img")!.parentElement!;
+      expect(avatar).toHaveStyle({ width: `${size}px`, height: `${size}px` });
+      const wrapper = avatar.parentElement!;
+      expect(wrapper).toHaveClass("rounded-full", "bg-[rgba(255,255,255,0.10)]");
+      expect(wrapper).toHaveStyle({ padding: `${ring}px`, margin: `-${ring}px` });
+      expect(container.innerHTML).not.toMatch(/shadow/i);
+    },
+  );
+
   it("keeps the title of a post on one line", () => {
     render(<CoverCard view={coverView(recapContext(monthDocument()))} mode="post" />);
     expect(screen.getByRole("heading", { name: "2026 年 11 月直播回顧" })).toHaveClass("whitespace-nowrap");
@@ -487,6 +502,17 @@ describe("the summary card", () => {
     doc.totals.minutes = 1620 * 60;
     render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
     expect(screen.getByText("1,620")).toHaveClass("text-[30px]");
+  });
+
+  // Ruling R40: the ring of the avatar is a wrapper in the same faint white, and no shadow (see the cover's).
+  it.each([["page", 52], ["story", 52], ["post", 36]] as const)("rings the avatar of the %s summary (%d px) with a wrapper of 3 px, and draws no shadow", (mode, size) => {
+    const { container } = render(<SummaryCard view={summaryView(recapContext())} mode={mode} />);
+    const avatar = container.querySelector("img")!.parentElement!;
+    expect(avatar).toHaveStyle({ width: `${size}px`, height: `${size}px` });
+    const wrapper = avatar.parentElement!;
+    expect(wrapper).toHaveClass("rounded-full", "bg-[rgba(255,255,255,0.10)]");
+    expect(wrapper).toHaveStyle({ padding: "3px", margin: "-3px" });
+    expect(container.innerHTML).not.toMatch(/shadow/i);
   });
 
   it("gives the page and the story a roomier head, with the year after the name in the same row", () => {
