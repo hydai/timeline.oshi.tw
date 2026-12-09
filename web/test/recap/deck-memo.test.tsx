@@ -51,9 +51,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  expect(console.error).not.toHaveBeenCalled();
+  // What was logged is read before the spy is taken off, and checked after: a test that fails does not hand its spy or its stubs to the next one.
+  const errors = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  expect(errors).toEqual([]);
 });
 
 function scrollToCard(card: number) {
