@@ -4,7 +4,10 @@ import { listsChannel } from "../data";
 import { formatHours1, fullDate, monthDayWeekday, taipeiClock, taipeiDate } from "../format";
 import type { CardId, Period, Platform, RecapDocument, RecapIndex, RecapPeriod, StreamRef } from "../types";
 
-/** What a view is built from: a channel's document, its period as the index lists it, the index, and the slug the page was reached by. */
+/**
+ * What a view is built from: a channel's document, its period as the index lists it, the index, and the channel's main slug. The slug is
+ * the main one whatever address the page was reached by, so that every address a view writes (the links, the share addresses) is the same one.
+ */
 export interface RecapContext { doc: RecapDocument; period: RecapPeriod; index: RecapIndex; slug: string }
 
 /**
