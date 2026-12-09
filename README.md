@@ -159,7 +159,7 @@ npm test
 
 部署到 **Cloudflare Pages**：build 指令 `npm run build`、輸出目錄 `out/`。資料來源以 `NEXT_PUBLIC_SNAPSHOT_URL` 指定，未設定時預設回退到 `https://data.oshi.tw/streams/v1/snapshot.json`（見 [`web/.env.example`](web/.env.example)）。提供快照的主機必須送出 `Access-Control-Allow-Origin`，因為瀏覽器是跨來源抓取的。
 
-`npm run build` 會先下載已發布的直播回顧：快照網址旁 `recap/` 目錄裡的 `index.json`，以及索引列出的每個年度的各頻道文件，用來產生回顧頁的標題、分享預覽圖與首頁橫幅。索引回 404 代表還沒有發布任何回顧，build 改用通用預覽圖，照常完成；索引以其他方式失敗（連不上、非 404 的錯誤、格式不符）則 build 會停下來，不會悄悄做出一整套通用預覽。個別文件讀不到只會在輸出中記一筆，該頁改用通用預覽圖。
+`npm run build` 會先下載已發布的直播回顧：快照網址旁 `recap/` 目錄裡的 `index.json`，以及索引列出的每個年度的各頻道文件，用來產生回顧頁的標題、分享預覽圖與首頁橫幅。索引回 404 代表還沒有發布任何回顧，build 改用通用預覽圖，照常完成；索引以其他方式失敗（連不上、非 404 的錯誤、格式不符）則 build 會停下來，不會悄悄做出一整套通用預覽。個別文件的回應若不是 OK（例如頻道在索引寫好之後被撤下），只會在輸出中記一筆並略過，該頁改用通用預覽圖；請求完全沒有得到回應（索引或文件都一樣）則 build 會停下來。
 
 這個下載步驟（[`web/scripts/recap-build-data.mjs`](web/scripts/recap-build-data.mjs)）讀的是執行 `npm run build` 的行程環境變數，**不會讀 `.env.local`**，而且只看 `NEXT_PUBLIC_SNAPSHOT_URL`：未設定時用上面的預設網址；設成相對路徑（如 `.env.example` 的 `/streams-sample.json`）時沒有地方可以下載，build 會寫入空的索引。要在本機建出含回顧的版本，把變數寫在指令前：`NEXT_PUBLIC_SNAPSHOT_URL=https://… npm run build`。`next build` 本身仍會讀 `.env.local`；兩邊的值不同時，瀏覽器抓的快照和 build 時下載的回顧會來自不同的地方。
 
