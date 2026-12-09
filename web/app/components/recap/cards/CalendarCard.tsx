@@ -27,8 +27,12 @@ const LEVEL_INK: Record<DayLevel, string> = {
   5: "text-[#0B0818]",
 };
 
-/** The days of a streak are outlined in 1 px of the text's own white, outside their fill, so the ring does not shrink the cell. */
-const STREAK_RING = "shadow-[0_0_0_1px_#F8FAFC]";
+/**
+ * The days of a streak are outlined in 1 px of the text's own white, outside their fill, so the ring does not shrink the cell. It is
+ * an outline and not a box-shadow: WebKit draws a whole share image at low resolution when anything in it has a box-shadow (the
+ * review of Task 15, Ruling R40). An outline takes no room either.
+ */
+const STREAK_RING = "outline outline-1 outline-[#F8FAFC]";
 
 const LEVELS: DayLevel[] = [1, 2, 3, 4, 5];
 

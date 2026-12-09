@@ -321,9 +321,20 @@ describe("the calendar card of a year", () => {
     expect(dayOf(date)).toHaveClass(color, "aspect-square", "rounded-[2px]");
   });
 
+  // The review of Task 15, Ruling R40: WebKit draws a whole share image at low resolution when anything in it has a box-shadow, so the
+  // ring of a streak is an outline, which takes no room either; the same ring, drawn by an outline, measured as sharp as an image with
+  // none. It is outside the cell, as the shadow was.
+  it.each(MODES)("draws no shadow in the %s calendar, and rings the days of the streak with a 1 px outline", (mode) => {
+    const { container } = render(calendarCard(mode));
+    expect(container.innerHTML).not.toMatch(/shadow/i);
+    const ringed = container.querySelectorAll("[data-streak='true']");
+    expect(ringed).toHaveLength(14);
+    for (const day of ringed) expect(day).toHaveClass("outline", "outline-1", "outline-[#F8FAFC]");
+  });
+
   it("outlines the days of the streak in #F8FAFC, 1 px, and no other day", () => {
     render(calendarCard("page"));
-    const outlined = screen.getAllByTestId(/^day-/).filter((day) => day.classList.contains("shadow-[0_0_0_1px_#F8FAFC]"));
+    const outlined = screen.getAllByTestId(/^day-/).filter((day) => day.classList.contains("outline-[#F8FAFC]"));
     expect(outlined.map((day) => day.getAttribute("data-testid"))).toEqual(
       Array.from({ length: 14 }, (_, index) => `day-2026-03-${String(index + 2).padStart(2, "0")}`),
     );
@@ -370,7 +381,7 @@ describe("the calendar card of a year", () => {
     expect(swatches.map((swatch) => swatch.getAttribute("data-level"))).toEqual(["0", "1", "2", "3", "4", "5", "3"]);
     expect(swatches[0]).toHaveClass("bg-[rgba(255,255,255,0.08)]");
     expect(swatches.slice(1, 6).map((swatch) => swatch.className.match(/bg-\[(#\w+)\]/)?.[1])).toEqual(["#DB2777", "#EC4899", "#F472B6", "#F9A8D4", "#FCE7F3"]);
-    expect(swatches[6]).toHaveClass("shadow-[0_0_0_1px_#F8FAFC]");
+    expect(swatches[6]).toHaveClass("outline", "outline-1", "outline-[#F8FAFC]");
     // The words are the legend; the squares are for the eye.
     expect(legend).toHaveAttribute("aria-hidden", "true");
   });
@@ -500,7 +511,7 @@ describe("the calendar card of a month", () => {
 
   it("outlines the eight days of the streak, and tells the hours of a day that is pressed", async () => {
     render(calendarCard("page", month()));
-    const outlined = screen.getAllByTestId(/^day-/).filter((day) => day.classList.contains("shadow-[0_0_0_1px_#F8FAFC]"));
+    const outlined = screen.getAllByTestId(/^day-/).filter((day) => day.classList.contains("outline-[#F8FAFC]"));
     expect(outlined.map((day) => day.textContent)).toEqual(["14", "15", "16", "17", "18", "19", "20", "21"]);
     await userEvent.click(dayOf("2026-11-14"));
     expect(byWholeText("11/14（六）· 4.0 小時")).toBeInTheDocument();
