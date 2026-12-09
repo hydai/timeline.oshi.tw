@@ -264,6 +264,18 @@ describe("the landscape image", () => {
     expect(heading.textContent).toBe("星見ミナ 2 號機 / Mina Unit 2的 2026");
   });
 
+  // Ruling R43: the 「3 週年」 of a long name is held to its number by a no-break space, and its two characters are held to each other
+  // by a word joiner, so that the clamped headline cannot break between 「週」 and 「年」. The label of the heading is the plain words.
+  it("holds the two characters of 「週年」 in a name together, and keeps the label plain", () => {
+    const doc = yearDocument();
+    doc.channel.displayName = "星見ミナ 3 週年紀念 / Mina 3rd Anniversary";
+    cleanup();
+    const heading = within(frame("landscape", "summary", recapContext(doc))).getByRole("heading");
+    expect(heading.childElementCount).toBe(0);
+    expect(heading.textContent).toBe("星見ミナ 3\u00a0週\u2060年紀念 / Mina 3rd Anniversary的\u00a02026");
+    expect(heading).toHaveAttribute("aria-label", "星見ミナ 3 週年紀念 / Mina 3rd Anniversary的 2026");
+  });
+
   it("is drawn from the summary whatever card it is asked for, and takes no body", () => {
     cleanup();
     render(
