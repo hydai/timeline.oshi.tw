@@ -5,9 +5,8 @@ import { ShareFrame } from "@/app/components/recap/ShareFrame";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import { landscapePills } from "@/lib/recap/share";
-import type { RecapContext } from "@/lib/recap/views/context";
+import type { DeckCardId, RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
-import type { CardId } from "@/lib/recap/types";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
 import { byWholeText } from "./text-queries";
 
@@ -21,7 +20,7 @@ const ctx = recapContext();
 const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 
 /** The frame of a card, with a body that is only a word, so that the chrome is what is read. */
-function frame(size: ShareSize, card: CardId = "rhythm", context = ctx) {
+function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
   const { container } = render(
     <ShareFrame ctx={context} size={size} card={card}>
       <p>本文</p>

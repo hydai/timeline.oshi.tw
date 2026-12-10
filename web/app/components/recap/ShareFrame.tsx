@@ -4,8 +4,7 @@ import type { ShareSize } from "@/lib/recap/config";
 import { landscapeHeadline, landscapeHeadlineFits, landscapeHeadlineSize } from "@/lib/recap/landscape";
 import { landscapePills } from "@/lib/recap/share";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
-import type { CardId } from "@/lib/recap/types";
-import { periodWords, type RecapContext } from "@/lib/recap/views/context";
+import { periodWords, type DeckCardId, type RecapContext } from "@/lib/recap/views/context";
 import { summaryView, type SummaryView } from "@/lib/recap/views/labels";
 import { PANEL } from "./cards/panel";
 import NightBackground from "./NightBackground";
@@ -41,8 +40,8 @@ const CONTENT_STYLE = {
  * cover, so the identity row would say it twice. The summary is a share image of its own (UI §6.14): who it is, the address and the
  * note on the numbers, so it takes neither the identity row nor the foot, and keeps the header.
  */
-const OWN_IDENTITY: ReadonlySet<CardId> = new Set<CardId>(["cover", "summary"]);
-const OWN_FOOT: ReadonlySet<CardId> = new Set<CardId>(["summary"]);
+const OWN_IDENTITY: ReadonlySet<DeckCardId> = new Set<DeckCardId>(["cover", "summary"]);
+const OWN_FOOT: ReadonlySet<DeckCardId> = new Set<DeckCardId>(["summary"]);
 
 /** The header (UI §7.3): the site's name in the gradient on the left, and which recap this is on the right. */
 function Header({ title }: { title: string }) {
@@ -151,7 +150,7 @@ function Landscape({ summary }: { summary: SummaryView }) {
  * The card's body sits in the middle of what the rest leaves, so a body that is shorter than that has the space above and below it.
  * The frame holds nothing to press: the cards in story and post mode are plain pictures, and so is this.
  */
-export function ShareFrame({ ctx, size, card, children }: { ctx: RecapContext; size: ShareSize; card: CardId; children?: ReactNode }) {
+export function ShareFrame({ ctx, size, card, children }: { ctx: RecapContext; size: ShareSize; card: DeckCardId; children?: ReactNode }) {
   const summary = summaryView(ctx);
   return (
     <NightBackground className={`relative overflow-hidden ${FRAME_SIZE[size]}`}>

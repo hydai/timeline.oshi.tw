@@ -30,8 +30,10 @@ describe("the type of the recap, in globals.css", () => {
 
   // That rule is (0,2,1) in specificity, and `.recap-num` and `.recap-num-label` are (0,1,0). Left to match them, it made a
   // `<strong class="recap-num">` 400 and an `<h2 class="recap-num-label">` 400 in headless Chrome, where they ask for 900 and 800.
-  it("leaves out of that rule the numbers and their labels, which set their own weight, and the old night", () => {
-    expect(headingRule().leavesOut).toEqual([".recap-num", ".recap-num-label", ".recap-night *"]);
+  // The scope of the night (the share panel and the copy toast, which the deck wraps in it) is the old night's type as well: the panel's
+  // title asks for 900 with a utility, and this rule, which is in no layer, would make it 400.
+  it("leaves out of that rule the numbers and their labels, which set their own weight, and the old night with its scope", () => {
+    expect(headingRule().leavesOut).toEqual([".recap-num", ".recap-num-label", ".recap-night *", ".recap-night-scope *"]);
   });
 
   it("gives a big number Nunito 900 and the label of a small one Nunito 800", () => {

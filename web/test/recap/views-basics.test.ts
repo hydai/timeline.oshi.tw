@@ -81,6 +81,11 @@ describe("recap paths", () => {
     expect(recapPath("mina", "2026", "summary")).toBe("/recap/2026/mina#summary");
   });
 
+  // The cards that the redesign adds to a month (spec §7.1) have an address of their own, as any card has.
+  it.each(["tease", "longest", "night", "highlight"] as const)("puts the new card %s after the month", (card) => {
+    expect(recapPath("mina", "2026-11", card)).toBe(`/recap/2026/mina?month=11#${card}`);
+  });
+
   it("writes the month without a leading zero, and the year of the period into the path", () => {
     expect(recapPath("mina", "2026-03")).toBe("/recap/2026/mina?month=3");
     expect(recapPath("mina", "2027-02", "totals")).toBe("/recap/2027/mina?month=2#totals");

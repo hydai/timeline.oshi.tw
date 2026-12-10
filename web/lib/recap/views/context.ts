@@ -44,11 +44,18 @@ export function periodWords(period: Period): PeriodWords {
 }
 
 /**
+ * The cards of the deck, by the id that is their address (`#tease`) and their share image's name. These are the document's cards, but
+ * for the two of phase 2 that have no card in the deck (`songs`, `growth`), and the four that the redesign adds to a month: `tease`,
+ * `longest`, `night` and `highlight` (spec §7.1). `records` stays until Task 10 turns it into `longest`.
+ */
+export type DeckCardId = Exclude<CardId, "songs" | "growth"> | "tease" | "longest" | "night" | "highlight";
+
+/**
  * The page of a recap and, when it is given, the card to open it on (UI §5.1). A month is `?month=` on its year's page,
  * written without a leading zero. The cover is where a page opens, so it takes no hash. The slug is encoded the way the
  * channel page's path encodes it.
  */
-export function recapPath(slug: string, periodId: string, card?: CardId): string {
+export function recapPath(slug: string, periodId: string, card?: DeckCardId): string {
   const month = periodId.slice(5);
   const query = month === "" ? "" : `?month=${Number(month)}`;
   const hash = card === undefined || card === "cover" ? "" : `#${card}`;
@@ -93,7 +100,7 @@ export function streamItem(ref: StreamRef, twitchUrl: string | null): StreamItem
  * `shareLine` is what the share text puts after the colon (UI §7.2): the headline, except on the cover, which has none, and
  * on the total hours and the records, whose headlines read badly there (decision 11).
  */
-export interface CardBase { id: CardId; label: string; headline: string; shareLine: string | null }
+export interface CardBase { id: DeckCardId; label: string; headline: string; shareLine: string | null }
 
 /** A figure with what it counts, for the small boxes: 「182」 「場直播」. */
 export interface Box { value: string; label: string }

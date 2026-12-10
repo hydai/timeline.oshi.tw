@@ -1,14 +1,14 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CardContent from "@/app/components/recap/CardContent";
 import NightBackground from "@/app/components/recap/NightBackground";
 import RecapDeck from "@/app/components/recap/RecapDeck";
+import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { GLOBALS_CSS, allDeclarationsOf, declarationsOf, selectorsContaining } from "./css";
 
 // The share panel draws an image when it opens, with an engine that needs a real browser: here it draws a blob at once.
 vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
@@ -20,9 +20,10 @@ vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
   inlinePicture: vi.fn(async () => null),
 }));
 
-// The deck of a recap (UI §5.2 to §5.4): one full-height card at a time, snapped into place, with a top bar, a row of
-// dots and a 「下一張」 button over it. jsdom lays nothing out, so the tests give the scroller the height of the visible
-// part of an iPhone's Safari, 660 px (UI §5.2), and read its position back as card = scrollTop / 660.
+// The deck of a recap (UI §5.2 to §5.4, and spec §6 for its look): one full-height card at a time, snapped into place, with a bar of
+// progress and the VTuber's name over it, and the buttons for sharing and for the next card under it. jsdom lays nothing out, so the
+// tests give the scroller the height of the visible part of an iPhone's Safari, 660 px (UI §5.2), and read its position back as
+// card = scrollTop / 660.
 
 const CARD = 660;
 const YEAR_LABELS = [
@@ -80,16 +81,15 @@ function sized(area: Element, { scrollHeight, clientHeight }: { scrollHeight: nu
   Object.defineProperty(area, "clientHeight", { configurable: true, value: clientHeight });
 }
 
-/** The stylesheet of the site, without its comments. */
-const GLOBALS_CSS = readFileSync(join(import.meta.dirname, "../../app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** The surface that a card is painted on: the one that its section's paper names in a class. */
+const surfaceOfSection = (label: string) =>
+  /(?:^|\s)recap-surface-(\w+)(?:\s|$)/.exec(screen.getByRole("region", { name: label }).firstElementChild!.className)?.[1];
 
-/** What the rule written with exactly `selector` declares, on one line. A missing rule fails the test that asks for it. */
-function declarationsOf(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = new RegExp(`(?:^|[}\\s])${escaped}\\s*\\{([^}]*)\\}`).exec(GLOBALS_CSS)?.[1];
-  if (body === undefined) throw new Error(`No rule for ${selector} in globals.css`);
-  return body.replace(/\s+/g, " ").trim();
-}
+/**
+ * Takes the cards off the list of those still drawn in the night (P15), so that each of them is on the surface of its own, as it will be
+ * once its task has redrawn it. The year's calendar has no `variant` and stays in the night whatever the list says.
+ */
+const redrawEveryCard = () => vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
 
 describe("the deck's cards", () => {
   it("is a section for each view, in order, named by the card's label", () => {
@@ -108,13 +108,18 @@ describe("the deck's cards", () => {
     expect(scroller).toHaveClass("overscroll-y-contain");
   });
 
-  it("is a column 440 px wide at most, and on a wide screen at most 900 px tall, with the dots 16 px outside it", () => {
+  it("is a column 440 px wide at most, and on a wide screen at most 900 px tall", () => {
     const { scroller } = renderDeck();
     const column = screen.getByRole("main");
     expect(column).toHaveClass("h-dvh", "w-full", "max-w-[440px]", "md:h-[min(100dvh,900px)]");
     expect(column).toContainElement(scroller);
     for (const section of screen.getAllByRole("region")) expect(section).toHaveClass("md:h-[min(100dvh,900px)]");
-    expect(screen.getByTestId("recap-dots")).toHaveClass("right-[7px]", "md:right-auto", "md:left-[calc(100%+16px)]");
+  });
+
+  // Spec §6: the progress bar at the top takes the place of the dots down the side.
+  it("has no dots down its side", () => {
+    renderDeck();
+    expect(screen.queryByTestId("recap-dots")).toBeNull();
   });
 
   it("puts a month's own cards in the deck", () => {
@@ -142,13 +147,65 @@ describe("the deck's cards", () => {
   });
 });
 
+// Spec §6: the page behind the cards is the VTuber's light with a dot every 18 px, and each card is painted on one surface of its own.
+describe("the deck's surfaces", () => {
+  it("lays the deck on the light surface with dots, the whole screen of it", () => {
+    renderDeck();
+    const deck = screen.getByRole("main").closest(".recap-surface-light");
+    expect(deck).not.toBeNull();
+    expect(deck).toHaveClass("fixed", "inset-0");
+    expect(deck).not.toHaveClass("recap-night");
+    expect(screen.getByRole("main").parentElement).toBe(deck);
+  });
+
+  it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
+    renderDeck();
+    for (const section of screen.getAllByRole("region")) {
+      const paper = section.firstElementChild!;
+      expect(paper).toHaveClass("recap-surface-night", "recap-night", "absolute", "inset-0");
+      expect(paper.querySelector("[data-overflow]")).not.toBeNull();
+    }
+  });
+
+  it("lays each card on the surface of its own once it is no longer one of the night's, and the year's calendar on the night still", () => {
+    redrawEveryCard();
+    renderDeck();
+    expect(YEAR_LABELS.map(surfaceOfSection)).toEqual([
+      "light", "base", "soft", "night", "soft", "light", "base", "soft", "deep", "light", "base", "light",
+    ]);
+    // Only the night's paper carries the night's own look.
+    for (const section of screen.getAllByRole("region")) {
+      expect(section.firstElementChild!.classList.contains("recap-night")).toBe(surfaceOfSection(section.getAttribute("aria-label")!) === "night");
+    }
+  });
+
+  it("lays a month's cards on their surfaces too", () => {
+    redrawEveryCard();
+    renderDeck({ ctx: recapContext(monthDocument()) });
+    expect(["封面", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"].map(surfaceOfSection)).toEqual([
+      "light", "base", "night", "soft", "light", "light",
+    ]);
+  });
+});
+
 describe("the deck's bars", () => {
-  it("counts the card in view, politely, out of the cards shown", () => {
+  // Spec §6: the number of the card is for whoever cannot see the bar of progress.
+  it("counts the card in view for a screen reader only, and politely, out of the cards shown", () => {
     const { scroller } = renderDeck();
     const counter = screen.getByText("1 / 12");
     expect(counter).toHaveAttribute("aria-live", "polite");
+    expect(counter).toHaveClass("sr-only");
     scrollToCard(scroller, 2);
     expect(counter).toHaveTextContent("3 / 12");
+  });
+
+  it("counts the cards of a month out of its own", () => {
+    const { scroller } = renderDeck({ ctx: recapContext(monthDocument()) });
+    const counter = screen.getByText("1 / 6");
+    expect(counter).toHaveClass("sr-only");
+    expect(counter).toHaveAttribute("aria-live", "polite");
+    scrollToCard(scroller, 5);
+    expect(counter).toHaveTextContent("6 / 6");
   });
 
   // The cover names the VTuber too, so the bar is asked for what it holds.
@@ -177,21 +234,36 @@ describe("the deck's bars", () => {
     expect(screen.getByRole("button", { name: "關閉回顧" })).toBeInTheDocument();
   });
 
-  it("shows one dot per card for orientation only, the one in view long and pink", () => {
+  // Spec §6: a segment 3 px tall for each card, 3 px apart; the cards seen and the one in view are lit.
+  it("shows one progress segment per card, for the eye only, the cards seen and the one in view lit", () => {
     const { scroller } = renderDeck();
-    const dots = screen.getByTestId("recap-dots");
-    expect(dots).toHaveAttribute("aria-hidden", "true");
-    expect(dots.children).toHaveLength(12);
-    const current = () => [...dots.children].findIndex((dot) => dot.getAttribute("data-current") === "true");
-    expect(current()).toBe(0);
-    expect(dots.children[0]).toHaveClass("h-[18px]", "w-[5px]", "bg-[#F472B6]");
-    expect(dots.children[1]).toHaveClass("h-[5px]", "w-[5px]");
+    const progress = screen.getByTestId("recap-progress");
+    expect(progress).toHaveAttribute("aria-hidden", "true");
+    expect(progress.children).toHaveLength(12);
+    const lit = () => [...progress.children].map((segment) => segment.getAttribute("data-lit"));
+    expect(lit()).toEqual(["true", ...Array<string>(11).fill("false")]);
     scrollToCard(scroller, 4);
-    expect(current()).toBe(4);
-    expect(dots.children[4]).toHaveClass("h-[18px]", "bg-[#F472B6]");
-    expect(dots.children[0]).toHaveClass("h-[5px]");
-    // Nothing in them can be pressed or tabbed to.
-    expect(within(dots).queryAllByRole("button")).toHaveLength(0);
+    expect(lit()).toEqual([...Array<string>(5).fill("true"), ...Array<string>(7).fill("false")]);
+    // Back up the deck, the cards that are ahead of the one in view go dark again.
+    scrollToCard(scroller, 1);
+    expect(lit()).toEqual(["true", "true", ...Array<string>(10).fill("false")]);
+    scrollToCard(scroller, 11);
+    expect(lit()).toEqual(Array<string>(12).fill("true"));
+    // Nothing in it can be pressed or tabbed to.
+    expect(within(progress).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("draws the segments 3 px tall and 3 px apart, in the colours that the surface in view gives them", () => {
+    const { scroller } = renderDeck();
+    const progress = screen.getByTestId("recap-progress");
+    expect(progress).toHaveClass("flex", "gap-[3px]", "pointer-events-none");
+    for (const segment of progress.children) expect(segment).toHaveClass("h-[3px]", "flex-1", "rounded-full");
+    expect(progress.children[0]).toHaveClass("bg-surface-progress-on");
+    expect(progress.children[0]).not.toHaveClass("bg-surface-progress-off");
+    expect(progress.children[1]).toHaveClass("bg-surface-progress-off");
+    expect(progress.children[1]).not.toHaveClass("bg-surface-progress-on");
+    scrollToCard(scroller, 1);
+    expect(progress.children[1]).toHaveClass("bg-surface-progress-on");
   });
 
   it("gives every control a name and the size of a thumb", () => {
@@ -200,10 +272,57 @@ describe("the deck's bars", () => {
     expect(screen.getByRole("button", { name: "下一張" })).toHaveClass("h-12", "w-12", "rounded-full");
   });
 
-  it("sits the top bar 12 px from the top, 44 px tall, and the bottom bar 16 px from the bottom", () => {
+  // Spec §6 and the mockups: the progress bar is 10 px from the top and 14 px from each side, and the row of who it is, 44 px tall to
+  // hold the close button, starts 18 px from the top, under it.
+  it("sits the progress bar 10 px from the top, the identity row under it 44 px tall, and the bottom bar 16 px from the bottom", () => {
     renderDeck();
-    expect(screen.getByRole("button", { name: "關閉回顧" }).parentElement).toHaveClass("top-3", "h-11");
-    expect(screen.getByRole("button", { name: "下一張" }).parentElement).toHaveClass("bottom-4");
+    const progress = screen.getByTestId("recap-progress");
+    expect(progress).toHaveClass("absolute", "top-2.5", "inset-x-3.5");
+    const identity = screen.getByRole("button", { name: "關閉回顧" }).parentElement!;
+    expect(identity).toHaveClass("absolute", "top-[18px]", "h-11", "pl-3.5", "pr-1");
+    expect(progress.compareDocumentPosition(identity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "下一張" }).parentElement).toHaveClass("bottom-4", "h-12");
+  });
+
+  it("draws who it is in the colour of the surface in view: a 26 px avatar, the name and the period, and the close button", () => {
+    renderDeck();
+    const close = screen.getByRole("button", { name: "關閉回顧" });
+    const identity = close.parentElement!;
+    expect(identity.querySelector("[style*='width: 26px']")).not.toBeNull();
+    expect(topBar().getByText("汐月ミナ").closest("p")).toHaveClass("text-[13px]", "text-surface-fg");
+    expect(topBar().getByText("· 2026 回顧").closest("p")).toBe(topBar().getByText("汐月ミナ").closest("p"));
+    expect(close).toHaveClass("text-surface-fg", "pointer-events-auto");
+    // It has no button drawn around the X, but its focus ring is as round as the other buttons' are.
+    expect(close).toHaveClass("rounded-full");
+    expect(close).not.toHaveClass("border", "bg-[rgba(255,255,255,0.10)]");
+  });
+
+  it("themes the bars by the card in view: the column takes the surface's tokens, and follows the scroll", () => {
+    redrawEveryCard();
+    const { scroller } = renderDeck();
+    const column = screen.getByRole("main");
+    expect(column).toHaveAttribute("data-surface", "light");
+    expect(column).toHaveClass("recap-tokens-light");
+    scrollToCard(scroller, 1);
+    expect(column).toHaveAttribute("data-surface", "base");
+    expect(column).toHaveClass("recap-tokens-base");
+    expect(column).not.toHaveClass("recap-tokens-light");
+    scrollToCard(scroller, 8);
+    expect(column).toHaveAttribute("data-surface", "deep");
+    expect(column).toHaveClass("recap-tokens-deep");
+    // The year's calendar is still in the night, which has the tokens of the deep surface.
+    scrollToCard(scroller, 3);
+    expect(column).toHaveAttribute("data-surface", "night");
+    expect(column).toHaveClass("recap-tokens-night");
+    scrollToCard(scroller, 0);
+    expect(column).toHaveAttribute("data-surface", "light");
+    expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
+  });
+
+  it("themes the bars as the night while the card in view is one of the night's", () => {
+    renderDeck();
+    expect(screen.getByRole("main")).toHaveAttribute("data-surface", "night");
+    expect(screen.getByRole("main")).toHaveClass("recap-tokens-night");
   });
 
   it("lets a swipe through the bars, so a card can be swiped from anywhere on it", () => {
@@ -610,13 +729,24 @@ describe("a card's content area", () => {
 
   // Fix round 1: a focus ring is 2 px wide and 2 px off what it is on, and `overflow` clips whatever goes past the padding
   // box, so the area holds the 4 px that a link or button against its edge needs to keep the whole ring. The wrapper gives up
-  // the same 4 px, which leaves the content where UI §5.2 puts it: 350 x 528 at 390 x 660.
-  it("sits between the bars: its content 56 px under the top and 76 px above the bottom, 20 px in from the sides", () => {
+  // the same 4 px, which leaves the content where the spec puts it: 350 x 518 at 390 x 660, 66 px under the top (the progress bar
+  // at 10, the identity row from 18 to 62, and 4 px of air) and 76 px above the bottom (the bottom bar from 16 to 64, and 12).
+  it("sits between the bars: its content 66 px under the top and 76 px above the bottom, 20 px in from the sides", () => {
     const { container } = render(<CardContent><p>內容</p></CardContent>);
     const area = container.querySelector<HTMLElement>("[data-overflow]")!;
-    // 16 + 4 at the sides, 52 + 4 under the top bar, 72 + 4 above the bottom bar.
-    expect(area.parentElement).toHaveClass("absolute", "inset-0", "px-4", "pt-[52px]", "pb-[72px]");
+    // 16 + 4 at the sides, 62 + 4 under the progress bar and the identity row, 72 + 4 above the bottom bar.
+    expect(area.parentElement).toHaveClass("absolute", "inset-0", "px-4", "pt-[62px]", "pb-[72px]");
     expect(area).toHaveClass("p-1");
+  });
+
+  it("clears the bars of the deck it is in: the identity row ends 4 px above its content, and the bottom bar 12 px under it", () => {
+    renderDeck();
+    const identity = screen.getByRole("button", { name: "關閉回顧" }).parentElement!;
+    const bottom = screen.getByRole("button", { name: "下一張" }).parentElement!;
+    // top-[18px] + h-11 = 62 px, and bottom-4 + h-12 = 64 px: the wrapper's padding is 62 and 72, and the area's 4 px come on top of both.
+    expect(identity).toHaveClass("top-[18px]", "h-11");
+    expect(bottom).toHaveClass("bottom-4", "h-12");
+    expect(areaOf("封面").parentElement).toHaveClass("pt-[62px]", "pb-[72px]");
   });
 
   // Seen in Chrome: a link that the keyboard brings into view from out of sight is scrolled to the edge of the area itself, and
@@ -644,22 +774,64 @@ describe("a card's content area", () => {
     expect(declarationsOf(".recap-night :focus-visible")).toBe("outline: 2px solid #F9A8D4; outline-offset: 2px;");
   });
 
-  it("draws its own ring 2 px inside its edge, where the fade at the bottom does not cut it off", () => {
+  // Spec §6: 2 px wide and 2 px out, in the colour that the surface it is on gives it (ink on the light ones, white on the dark ones).
+  it("draws the ring of what is on a surface 2 px wide and 2 px out, in the surface's own colour", () => {
+    expect(declarationsOf(".recap-type :focus-visible")).toBe("outline: 2px solid var(--surface-focus); outline-offset: 2px;");
+  });
+
+  // Both rules are as specific as each other and neither is in a layer, so the one that comes later in the file is the one that wins where
+  // they meet: in the night, which is inside the page's own `.recap-type`, and has no surface tokens of its own to take a colour from.
+  it("lets the night's ring win where the night is inside a surface's, by coming after it in the file", () => {
+    const surfaces = GLOBALS_CSS.search(/\.recap-type :focus-visible\s*\{/);
+    const night = GLOBALS_CSS.search(/\.recap-night :focus-visible\s*\{/);
+    expect(surfaces).toBeGreaterThan(-1);
+    expect(night).toBeGreaterThan(surfaces);
+  });
+
+  it("draws its own ring 2 px inside its edge, where the fade at the bottom does not cut it off, on every surface", () => {
     // `mask-image` clips an element's outline to its border box, so a ring that is 2 px out never shows while the fade is on.
     expect(declarationsOf(".recap-night [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
+    expect(declarationsOf(".recap-type [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
   });
 
   // The review of Task 15, M3: the dismiss button of a share link (useShareLink) is the site's, and it draws a ring of its own, a box-shadow,
   // when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer cannot undo the
   // outline, since the rule above is in none, so the button's own ring goes by its attribute, and the night's outline is the ring that stays.
+  // The toast is now outside the night, in its scope, which has the same ring.
   it("draws one ring on the dismiss button of a share link: the night's outline, with none of the button's own", () => {
     expect(declarationsOf(".recap-night [data-share-dismiss]:focus-visible")).toBe("box-shadow: none;");
+    expect(declarationsOf(".recap-night-scope [data-share-dismiss]:focus-visible")).toBe("box-shadow: none;");
   });
 
-  it("leaves the rest of the site its ring: nothing outside the night is told to take one off", () => {
-    expect(GLOBALS_CSS.match(/[^{}]*data-share-dismiss[^{]*\{/g)?.map((selector) => selector.trim())).toEqual([
-      ".recap-night [data-share-dismiss]:focus-visible {",
+  it("leaves the rest of the site its ring: nothing outside the night and its scope is told to take one off", () => {
+    expect(selectorsContaining("data-share-dismiss")).toEqual([
+      ".recap-night [data-share-dismiss]:focus-visible",
+      ".recap-night-scope [data-share-dismiss]:focus-visible",
     ]);
+  });
+
+  it("draws no ring on the share panel's sheet itself, in the night or in its scope: its buttons and links have theirs", () => {
+    expect(declarationsOf(".recap-night .share-sheet:focus-visible")).toBe("outline: none;");
+    expect(declarationsOf(".recap-night-scope .share-sheet:focus-visible")).toBe("outline: none;");
+    expect(selectorsContaining(".share-sheet:focus-visible")).toEqual([
+      ".recap-night .share-sheet:focus-visible",
+      ".recap-night-scope .share-sheet:focus-visible",
+    ]);
+  });
+
+  // The share panel and the copy toast are the site's own, in its dark theme, and sit in the deck's light page: the scope gives them the
+  // night's tokens, its type and its colour of text and its ring, and paints nothing.
+  it("is the night without its paint, for what the night's tokens and ring are wanted: the share panel and the copy toast", () => {
+    const scope = allDeclarationsOf(".recap-night-scope").join(" ");
+    expect(scope).toContain("color-scheme: dark;");
+    expect(scope).toContain("color: #F8FAFC;");
+    expect(scope).toContain("--surface-focus: #F9A8D4;");
+    expect(scope).toMatch(/font-family: var\(--font-dm-sans\), "DM Sans", "PingFang TC"/);
+    expect(scope).not.toMatch(/background/);
+    // The tokens of the dark theme, which the rule of `html.dark` and the night has, are the scope's as well.
+    expect(selectorsContaining("recap-night-scope")).toContain(".recap-night-scope");
+    expect(allDeclarationsOf(".recap-night-scope").join(" ")).toContain("--bg-surface: #1A1B2E;");
+    expect(allDeclarationsOf(".recap-night-scope").join(" ")).toContain("--text-primary: #E8EAF0;");
   });
 
   it("is in every card, and only one in each", () => {
@@ -738,16 +910,52 @@ describe("sharing from the deck", () => {
     return writeText;
   };
 
-  it("puts 「分享這張」 in the bottom bar as a pink capsule that fills it, beside the round 「下一張」", () => {
+  it("puts 「分享這張」 in the bottom bar as a capsule that fills it, in the colours of the surface in view, beside the round 「下一張」", () => {
     renderDeck();
     const share = screen.getByRole("button", { name: "分享這張" });
     const next = screen.getByRole("button", { name: "下一張" });
     expect(share.parentElement).toBe(next.parentElement);
-    expect(share.parentElement).toHaveClass("gap-3", "h-12", "bottom-4");
-    expect(share).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-[28px]", "bg-[#DB2777]", "text-white");
-    expect(share).toHaveClass("shadow-[0_10px_30px_rgba(219,39,119,0.45)]");
+    expect(share.parentElement).toHaveClass("gap-2.5", "h-12", "bottom-4", "px-4", "pointer-events-none");
+    expect(share).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-full", "bg-surface-share-bg", "text-surface-share-fg");
+    // The pink of the night and the shadow under it are gone with the night.
+    expect(share.className).not.toMatch(/DB2777|rgba\(219/);
+    expect(share.querySelector("svg")).toHaveClass("lucide-share-2");
     // The share is the main thing to do, so it comes first; the round button for the next card is at the end of the bar.
     expect(share.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("points the next button down with a chevron, in the colours of the surface in view", () => {
+    renderDeck();
+    const next = screen.getByRole("button", { name: "下一張" });
+    expect(next).toHaveClass(
+      "pointer-events-auto", "h-12", "w-12", "rounded-full", "border-[1.5px]", "border-surface-next-border", "bg-surface-next-bg", "text-surface-next-fg",
+    );
+    const icon = next.querySelector("svg")!;
+    expect(icon).toHaveClass("lucide-chevron-down");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(next.querySelector(".lucide-arrow-down")).toBeNull();
+  });
+
+  it("leaves the next button off the last card, and keeps the share capsule there", () => {
+    const { scroller } = renderDeck();
+    scrollToCard(scroller, 10);
+    expect(screen.getByRole("button", { name: "下一張" })).toBeInTheDocument();
+    scrollToCard(scroller, 11);
+    expect(screen.queryByRole("button", { name: "下一張" })).toBeNull();
+    expect(screen.getByRole("button", { name: "分享收藏卡" })).toBeInTheDocument();
+  });
+
+  it("says 「分享這張」 on every card but the summary, which says 「分享收藏卡」 and has 「複製連結」", () => {
+    const { scroller } = renderDeck();
+    for (let card = 0; card < 12; card++) {
+      scrollToCard(scroller, card);
+      const summary = card === 11;
+      expect(screen.queryByRole("button", { name: "分享這張" }) !== null, `card ${card + 1}`).toBe(!summary);
+      expect(screen.queryByRole("button", { name: "分享收藏卡" }) !== null, `card ${card + 1}`).toBe(summary);
+      expect(screen.queryByRole("button", { name: "複製連結" }) !== null, `card ${card + 1}`).toBe(summary);
+      // The old words are not left on any card.
+      expect(screen.queryByRole("button", { name: "分享圖片" }), `card ${card + 1}`).toBeNull();
+    }
   });
 
   it("opens the share panel for the card in view", async () => {
@@ -771,14 +979,38 @@ describe("sharing from the deck", () => {
     await screen.findByRole("img", { name: "年曆的分享圖" });
   });
 
-  it("opens it inside the night, as a sibling of the column, so that the focus ring is the night's and the column can be left as it is", async () => {
+  it("opens it in the night's scope, as a sibling of the column, so that the focus ring and the colours are the night's and the column can be left as it is", async () => {
     const user = userEvent.setup();
     renderDeck();
     await user.click(screen.getByRole("button", { name: "分享這張" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog.closest(".recap-night")).not.toBeNull();
+    const scope = dialog.closest(".recap-night-scope");
+    expect(scope).not.toBeNull();
     expect(dialog.closest("main")).toBeNull();
+    // The scope is on the page of the deck, beside the column, and paints nothing: the page behind the panel is still the VTuber's.
+    expect(scope!.parentElement).toBe(screen.getByRole("main").parentElement);
+    expect(scope).not.toHaveClass("recap-night");
+    expect([...scope!.classList].filter((name) => name.startsWith("recap-surface-"))).toEqual([]);
     await screen.findByRole("img", { name: "封面的分享圖" });
+  });
+
+  it("puts the copy toast of the summary in the night's scope too, outside the column", async () => {
+    const user = userEvent.setup();
+    clipboard();
+    const { scroller } = renderDeck();
+    scrollToCard(scroller, 11);
+    await user.click(screen.getByRole("button", { name: "複製連結" }));
+    const toast = await screen.findByText("已複製分享連結");
+    expect(toast.closest(".recap-night-scope")).not.toBeNull();
+    expect(toast.closest("main")).toBeNull();
+    expect(screen.getByRole("status").closest(".recap-night-scope")).not.toBeNull();
+  });
+
+  it("has the night's scope on the page the whole time, so that nothing of it is drawn anew when the panel or the toast comes", () => {
+    renderDeck();
+    const scopes = document.querySelectorAll(".recap-night-scope");
+    expect(scopes).toHaveLength(1);
+    expect(scopes[0]!.parentElement).toBe(screen.getByRole("main").parentElement);
   });
 
   it.each([
@@ -828,31 +1060,36 @@ describe("sharing from the deck", () => {
   });
 
   describe("on the summary", () => {
-    it("has 「分享圖片」 and 「複製連結」 in the bar, in place of 「分享這張」 and 「下一張」", () => {
+    it("has 「分享收藏卡」 and 「複製連結」 in the bar, in place of 「分享這張」 and 「下一張」", () => {
       const { scroller } = renderDeck();
       scrollToCard(scroller, 11);
       expect(screen.queryByRole("button", { name: "分享這張" })).toBeNull();
       expect(screen.queryByRole("button", { name: "下一張" })).toBeNull();
-      const share = screen.getByRole("button", { name: "分享圖片" });
+      const share = screen.getByRole("button", { name: "分享收藏卡" });
       const copy = screen.getByRole("button", { name: "複製連結" });
       expect(share.parentElement).toBe(copy.parentElement);
-      expect(share.parentElement).toHaveClass("gap-3", "h-12", "bottom-4", "pointer-events-none");
-      expect(share).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-[28px]", "bg-[#DB2777]", "text-white");
-      expect(copy).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-[28px]", "text-[#F8FAFC]");
-      expect(copy).not.toHaveClass("bg-[#DB2777]");
+      expect(share.parentElement).toHaveClass("gap-2.5", "h-12", "bottom-4", "pointer-events-none");
+      expect(share).toHaveClass("pointer-events-auto", "h-12", "min-w-0", "flex-1", "rounded-full", "bg-surface-share-bg", "text-surface-share-fg");
+      expect(share.querySelector("svg")).toHaveClass("lucide-share-2");
+      // 「複製連結」 is styled like the next button of the other cards: an outline in the surface's colours, as wide as its words.
+      expect(copy).toHaveClass(
+        "pointer-events-auto", "h-12", "rounded-full", "border-[1.5px]", "border-surface-next-border", "bg-surface-next-bg", "text-surface-next-fg",
+      );
+      expect(copy).not.toHaveClass("bg-surface-share-bg");
+      expect(copy).not.toHaveClass("flex-1");
     });
 
     it("opens the share panel for the summary, which has the landscape image too", async () => {
       const user = userEvent.setup();
       const { scroller } = renderDeck();
       scrollToCard(scroller, 11);
-      await user.click(screen.getByRole("button", { name: "分享圖片" }));
+      await user.click(screen.getByRole("button", { name: "分享收藏卡" }));
       const dialog = screen.getByRole("dialog", { name: "分享這張卡" });
       expect(within(dialog).getByText("總結 · 第 12 張，共 12 張")).toBeInTheDocument();
       expect(within(within(dialog).getByRole("radiogroup", { name: "圖片尺寸" })).getAllByRole("radio")).toHaveLength(3);
       await screen.findByRole("img", { name: "總結的分享圖" });
       await user.keyboard("{Escape}");
-      expect(screen.getByRole("button", { name: "分享圖片" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "分享收藏卡" })).toHaveFocus();
     });
 
     it("copies the summary's address with 「複製連結」, and says so", async () => {

@@ -3,8 +3,7 @@
 // sends and saves (UI §7.2): the file's name, the card's address and the places the text can go.
 // Client-safe: no node module comes in here.
 import { SITE_HOST, type ShareSize } from "./config";
-import type { CardId } from "./types";
-import { recapPath } from "./views/context";
+import { recapPath, type DeckCardId } from "./views/context";
 import type { SummaryView } from "./views/labels";
 
 /**
@@ -31,12 +30,12 @@ export function landscapePills(view: SummaryView): string[] {
 }
 
 /** The name a saved image goes by (UI §7.2): `mina-2026-rhythm-story.png`, and for a month `mina-2026-11-rhythm-story.png`. */
-export function shareFileName(slug: string, periodId: string, card: CardId, size: ShareSize): string {
+export function shareFileName(slug: string, periodId: string, card: DeckCardId, size: ShareSize): string {
   return `${slug}-${periodId}-${card}-${size}.png`;
 }
 
 /** The card's address on the site: the recap's page, a month's with `?month=`, opened on the card by its `#id`. */
-export function cardUrl(slug: string, periodId: string, card: CardId): string {
+export function cardUrl(slug: string, periodId: string, card: DeckCardId): string {
   return `https://${SITE_HOST}${recapPath(slug, periodId, card)}`;
 }
 

@@ -36,6 +36,9 @@ vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   return { ...actual, readRecapBuildData: () => build.data ?? actual.readRecapBuildData() };
 });
 
+// The recap page pulls in the viewer, which names the page's fonts, and those come from next/font, whose loaders only the build can run.
+vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-variable nunito-variable" }));
+
 const execFileAsync = promisify(execFile);
 const SCRIPT = join(import.meta.dirname, "..", "..", "scripts", "verify-recap-pages.mjs");
 const SITE = "https://timeline.oshi.tw";

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
 import ChannelAvatar from "@/app/components/ChannelAvatar";
 import { HttpStatusError } from "@/lib/data-cache";
@@ -15,12 +15,16 @@ import {
   recapDocumentUrl,
   recapIndexUrl,
 } from "@/lib/recap/data";
+import type { Palette } from "@/lib/recap/palette";
 import type { RecapDocument } from "@/lib/recap/types";
 import { channelPeriods, periodWords, recapPath, type RecapContext } from "@/lib/recap/views/context";
 import { cardViews, type CardView } from "@/lib/recap/views/labels";
+import { RECAP_FONT_VARIABLES } from "./fonts";
 import NightBackground from "./NightBackground";
+import { Paper } from "./Paper";
 import RecapDeck from "./RecapDeck";
 import RecapNotFound, { type OtherRecap } from "./RecapNotFound";
+import { paletteVars } from "./surfaces";
 
 export interface RecapViewerProps {
   channelId: string;
@@ -29,6 +33,8 @@ export interface RecapViewerProps {
   year: number;
   name: string;
   avatar: string | null;
+  /** The VTuber's colours, which the build computed from the avatar. They are on the page from its first draw, the skeleton's too. */
+  palette: Palette;
 }
 
 /** What loading ended in. */
@@ -86,20 +92,21 @@ async function load({ channelId, slug, year, month, force }: Wanted): Promise<Se
 const pageTitle = (doc: RecapDocument) => `${doc.channel.displayName}的 ${periodWords(doc.period).title}｜timeline.oshi.tw`;
 
 /**
- * The page before the recap is there (UI §5.1): the night, the VTuber's avatar as a circle and two bars where the lines of text
- * will be, and 「載入中」 for the readers who cannot see them. Nothing spins or pulses, because the page has no motion of its own.
- * The exported page has it in its HTML, so it is what is on the screen while the page's script loads.
+ * The page before the recap is there (UI §5.1, with the colours of spec §6): the VTuber's light with its dots, the avatar as a circle
+ * and two bars where the lines of text will be, in the VTuber's soft colour, and 「載入中」 for the readers who cannot see them. Nothing
+ * spins or pulses, because the page has no motion of its own. The exported page has it in its HTML, with the palette already on the page,
+ * so it is what is on the screen while the page's script loads.
  */
 function Skeleton({ name, avatar }: { name: string; avatar: string | null }) {
   return (
-    <NightBackground className="fixed inset-0">
+    <Paper surface="light" className="fixed inset-0">
       <main className="relative mx-auto flex h-full w-full max-w-[440px] flex-col items-center justify-center gap-4 px-5">
         <ChannelAvatar src={avatar} name={name} size={112} />
-        <span aria-hidden="true" className="mt-2 block h-8 w-56 max-w-full rounded-full bg-[rgba(255,255,255,0.10)]" />
-        <span aria-hidden="true" className="block h-4 w-36 max-w-full rounded-full bg-[rgba(255,255,255,0.10)]" />
+        <span aria-hidden="true" className="mt-2 block h-8 w-56 max-w-full rounded-full bg-recap-soft" />
+        <span aria-hidden="true" className="block h-4 w-36 max-w-full rounded-full bg-recap-soft" />
         <p role="status" className="sr-only">載入中</p>
       </main>
-    </NightBackground>
+    </Paper>
   );
 }
 
@@ -120,7 +127,7 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function RecapLoader({ channelId, slug, year, name, avatar }: RecapViewerProps) {
+function RecapLoader({ channelId, slug, year, name, avatar }: Omit<RecapViewerProps, "palette">) {
   const month = parseMonthParam(useSearchParams().get("month"));
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; settled: Settled } | null>(null);
@@ -154,11 +161,17 @@ function RecapLoader({ channelId, slug, year, name, avatar }: RecapViewerProps) 
  * The page of one VTuber's recap of a year, or of one month of it with `?month=` (UI §5.1). The exported page holds only the
  * skeleton: the recap is published after the build, so it is read in the browser from the data host. `useSearchParams` reads
  * the query in the browser too, so it sits inside a Suspense boundary, as a static export needs.
+ *
+ * Whatever the page shows, it is inside one element that has the recap's fonts and type and the VTuber's palette (spec §6, §12), so that
+ * the skeleton, the deck, and the pages that say a recap is not there or could not be read all read the same page-wide variables. The
+ * last two keep the night.
  */
-export default function RecapViewer(props: RecapViewerProps) {
+export default function RecapViewer({ palette, ...recap }: RecapViewerProps) {
   return (
-    <Suspense fallback={<Skeleton name={props.name} avatar={props.avatar} />}>
-      <RecapLoader {...props} />
-    </Suspense>
+    <div className={`${RECAP_FONT_VARIABLES} recap-type`} style={paletteVars(palette) as CSSProperties}>
+      <Suspense fallback={<Skeleton name={recap.name} avatar={recap.avatar} />}>
+        <RecapLoader {...recap} />
+      </Suspense>
+    </div>
   );
 }

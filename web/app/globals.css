@@ -23,6 +23,31 @@
   /* Preserve the existing decorative glow colors across the v4 palette change. */
   --color-pink-300: #F9A8D4;
   --color-blue-300: #93C5FD;
+
+  /* The colours of a recap (spec §6): the VTuber's palette, which RecapViewer writes on the page (paletteVars), and the tokens of the
+     surface that a card is on, which the surface classes below set. A card writes bg-recap-light or text-surface-fg. */
+  --color-recap-base: var(--recap-base);
+  --color-recap-on-base: var(--recap-on-base);
+  --color-recap-light: var(--recap-light);
+  --color-recap-soft: var(--recap-soft);
+  --color-recap-line: var(--recap-line);
+  --color-recap-strong: var(--recap-strong);
+  --color-recap-ink: var(--recap-ink);
+  --color-recap-deep: var(--recap-deep);
+  --color-recap-accent: var(--recap-accent);
+  --color-recap-bar: var(--recap-bar);
+  --color-recap-sky: var(--recap-sky);
+  --color-surface-bg: var(--surface-bg);
+  --color-surface-fg: var(--surface-fg);
+  --color-surface-dots: var(--surface-dots);
+  --color-surface-progress-on: var(--surface-progress-on);
+  --color-surface-progress-off: var(--surface-progress-off);
+  --color-surface-share-bg: var(--surface-share-bg);
+  --color-surface-share-fg: var(--surface-share-fg);
+  --color-surface-next-bg: var(--surface-next-bg);
+  --color-surface-next-border: var(--surface-next-border);
+  --color-surface-next-fg: var(--surface-next-fg);
+  --color-surface-focus: var(--surface-focus);
 }
 
 @layer base {
@@ -94,9 +119,11 @@ html {
 }
 
 /* The recap pages are always the night (UI §7.2, §11), so their root carries the dark tokens as well:
-   anything drawn inside it, the share link's toast among it, comes out dark. */
+   anything drawn inside it, the share link's toast among it, comes out dark. The deck is now the VTuber's light, and what stays dark in
+   it, the share panel and the copy toast, is wrapped in the night's scope, which has the tokens and no paint. */
 html.dark,
-.recap-night {
+.recap-night,
+.recap-night-scope {
   --accent-pink: #F472B6;
   --accent-pink-dark: #EC4899;
   --accent-pink-light: #F9A8D4;
@@ -260,6 +287,15 @@ body {
   display: none;
 }
 
+/* The ring of a focused control in a recap (spec §6): 2 px wide and 2 px out, in the colour that the surface it is on gives it, which is
+   `--surface-focus`: ink on the light surfaces, white on the dark ones. It comes before the night's ring below. The two are as specific as
+   each other and neither is in a layer, so the later one wins where they meet, and the night's ring has to be it: the night is inside
+   the page's `.recap-type` in the deck's legacy cards and in the pages with no deck, and has no surface tokens to take a colour from. */
+.recap-type :focus-visible {
+  outline: 2px solid var(--surface-focus);
+  outline-offset: 2px;
+}
+
 /* The night look of the recap pages (UI §11). Put only layout on the element that carries it: these rules are not in a
    layer, so they beat any color, background or type utility on the same element. */
 .recap-night {
@@ -267,10 +303,21 @@ body {
     radial-gradient(circle at 85% 0%, rgba(236, 72, 153, 0.30), transparent 50%),
     radial-gradient(circle at 0% 100%, rgba(59, 130, 246, 0.32), transparent 55%),
     linear-gradient(170deg, #0B0818 0%, #151233 55%, #1E1B4B 100%);
+}
+
+/* The night's type and colour. What the deck keeps in the night, the share panel and the copy toast, has them as well, in a scope that
+   paints nothing: the page behind them is the VTuber's. */
+.recap-night,
+.recap-night-scope {
   /* DM Sans for Latin letters and digits, then the Traditional Chinese fonts of the system (UI §11.4). */
   font-family: var(--font-dm-sans), "DM Sans", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   color: #F8FAFC;
   color-scheme: dark;
+}
+
+/* The scope is not on a surface, so no token gives its controls a ring: this is the night's own. */
+.recap-night-scope {
+  --surface-focus: #F9A8D4;
 }
 
 .recap-night :focus-visible {
@@ -280,21 +327,25 @@ body {
 
 /* The share panel takes the focus when it opens, so that a screen reader starts at its heading. The sheet is not a control: the ring
    belongs to the buttons and links in it, and a sheet opened by the keyboard would otherwise be outlined as a whole. */
-.recap-night .share-sheet:focus-visible {
+.recap-night .share-sheet:focus-visible,
+.recap-night-scope .share-sheet:focus-visible {
   outline: none;
 }
 
 /* A card's content area fades its last 24 px with a mask, and a mask clips an element's own outline to its border box, so a
-   ring 2 px out would not show on it. This one is drawn 2 px in, over the padding that the area keeps clear of its content. */
-.recap-night [data-overflow]:focus-visible {
+   ring 2 px out would not show on it. This one is drawn 2 px in, over the padding that the area keeps clear of its content. A card is
+   on a surface of its own or in the night, and both are inside the page's `.recap-type`. */
+.recap-night [data-overflow]:focus-visible,
+.recap-type [data-overflow]:focus-visible {
   outline-offset: -2px;
 }
 
 /* The dismiss button of a share link's manual fallback (useShareLink) belongs to the whole site, and it draws a ring of its own, a
-   box-shadow, when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer
-   cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the attribute that the
-   hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
-.recap-night [data-share-dismiss]:focus-visible {
+   box-shadow, when the keyboard focuses it. Inside the night, and its scope, the outline above comes with it, which made two rings. A
+   utility in a layer cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the
+   attribute that the hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
+.recap-night [data-share-dismiss]:focus-visible,
+.recap-night-scope [data-share-dismiss]:focus-visible {
   box-shadow: none;
 }
 
@@ -322,8 +373,9 @@ body {
 }
 
 /* Not a number or the label of one: they set their own weight below, and this rule, with its more specific selector, would win over them
-   on a `<strong class="recap-num">` or an `<h2 class="recap-num-label">`. */
-.recap-type :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *) {
+   on a `<strong class="recap-num">` or an `<h2 class="recap-num-label">`. Nor what is in the night or in its scope, which the deck wraps
+   the share panel and the copy toast in: the panel's title asks for 900 with a utility, and this rule, which is in no layer, would win. */
+.recap-type :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *, .recap-night-scope *) {
   font-weight: 400;
 }
 
@@ -392,4 +444,100 @@ body {
     animation: none;
     opacity: 1;
   }
+}
+
+/* The surfaces of a recap (spec §6). RecapViewer writes the VTuber's palette on the page as `--recap-*` (paletteVars in surfaces.ts), and
+   each surface turns it into the tokens that the bars and the cards on it read: the colour of the page and of the text, the dots, the
+   progress bar lit and dark, the share button, the next button, and the focus ring. `.recap-tokens-<surface>` sets the tokens alone, for
+   what only follows a card, the bars over the deck; `.recap-surface-<surface>` sets them and paints (Paper, surfaces.ts). Light and soft
+   are the VTuber's pale colours, base its own, deep its dark one, and sky the late-night card's. The night is the old look, which a card
+   has until it is redrawn (P15): the deep tokens, the dark colour under the gradient of `.recap-night`, and no dots. */
+.recap-tokens-light,
+.recap-surface-light {
+  --surface-bg: var(--recap-light);
+  --surface-fg: var(--recap-ink);
+  --surface-dots: var(--recap-light-dots);
+  --surface-progress-on: var(--recap-strong);
+  --surface-progress-off: var(--recap-strong-22);
+  --surface-share-bg: var(--recap-ink);
+  --surface-share-fg: #FFFFFF;
+  --surface-next-bg: #FFFFFF;
+  --surface-next-border: var(--recap-line);
+  --surface-next-fg: var(--recap-ink);
+  --surface-focus: var(--recap-ink);
+}
+
+.recap-tokens-soft,
+.recap-surface-soft {
+  --surface-bg: var(--recap-soft);
+  --surface-fg: var(--recap-ink);
+  --surface-dots: rgba(255, 255, 255, 0.45);
+  --surface-progress-on: var(--recap-ink);
+  --surface-progress-off: var(--recap-ink-20);
+  --surface-share-bg: var(--recap-ink);
+  --surface-share-fg: #FFFFFF;
+  --surface-next-bg: #FFFFFF;
+  --surface-next-border: #FFFFFF;
+  --surface-next-fg: var(--recap-ink);
+  --surface-focus: var(--recap-ink);
+}
+
+/* The base's buttons, dots and ring depend on whether its colour is a strong one or a light one, which paletteVars decides by the route. */
+.recap-tokens-base,
+.recap-surface-base {
+  --surface-bg: var(--recap-base);
+  --surface-fg: var(--recap-on-base);
+  --surface-dots: var(--recap-base-dots);
+  --surface-progress-on: var(--recap-on-base);
+  --surface-progress-off: var(--recap-base-progress-off);
+  --surface-share-bg: var(--recap-base-share-bg);
+  --surface-share-fg: var(--recap-base-share-fg);
+  --surface-next-bg: var(--recap-base-next-bg);
+  --surface-next-border: var(--recap-base-next-border);
+  --surface-next-fg: var(--recap-base-next-fg);
+  --surface-focus: var(--recap-base-focus);
+}
+
+.recap-tokens-deep,
+.recap-surface-deep,
+.recap-tokens-sky,
+.recap-surface-sky,
+.recap-tokens-night,
+.recap-surface-night {
+  --surface-bg: var(--recap-deep);
+  --surface-fg: #FFFFFF;
+  --surface-dots: rgba(255, 255, 255, 0.07);
+  --surface-progress-on: #FDE68A;
+  --surface-progress-off: rgba(255, 255, 255, 0.28);
+  --surface-share-bg: #FFFFFF;
+  --surface-share-fg: var(--recap-ink);
+  --surface-next-bg: transparent;
+  --surface-next-border: rgba(255, 255, 255, 0.6);
+  --surface-next-fg: #FFFFFF;
+  --surface-focus: #FFFFFF;
+}
+
+.recap-tokens-sky,
+.recap-surface-sky {
+  --surface-bg: var(--recap-sky);
+}
+
+.recap-surface-light,
+.recap-surface-soft,
+.recap-surface-base,
+.recap-surface-deep,
+.recap-surface-sky,
+.recap-surface-night {
+  background-color: var(--surface-bg);
+  color: var(--surface-fg);
+}
+
+/* A dot 3 px across every 18 px. The night has its own gradient, from `.recap-night`, which `Paper` puts on it beside its surface. */
+.recap-surface-light,
+.recap-surface-soft,
+.recap-surface-base,
+.recap-surface-deep,
+.recap-surface-sky {
+  background-image: radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
 }

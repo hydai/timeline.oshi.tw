@@ -10,13 +10,14 @@ export function canScroll(area: HTMLElement, direction: 1 | -1): boolean {
   return direction === 1 ? area.scrollHeight - area.clientHeight - area.scrollTop > SLACK : area.scrollTop > SLACK;
 }
 
-/** The last 24 px of the area fade out, which says that there is more below. A mask, so the night shows through whatever is behind it. */
+/** The last 24 px of the area fade out, which says that there is more below. A mask, so the card's paper shows through whatever is behind it. */
 const FADE = "linear-gradient(to top, transparent 0, #000 24px)";
 const FADE_STYLE: CSSProperties = { maskImage: FADE, WebkitMaskImage: FADE };
 
 /**
- * A card's content area (UI §5.2): the content sits 56 px under the top bar, 76 px above the bottom bar and 20 px in from each
- * side, centered. A card whose content is taller than that, on an iPhone SE for one, scrolls inside the area, and `data-overflow`
+ * A card's content area (UI §5.2, with the top of spec §6): the content sits 66 px under the top, below the progress bar (10 px from the
+ * top) and the identity row (from 18 to 62 px), 76 px above the bottom bar and 20 px in from each side, centered. A card whose content
+ * is taller than that, on an iPhone SE for one, scrolls inside the area, and `data-overflow`
  * says that there is more below until the area has been scrolled to its end. The deck leaves the keys to an area that can still
  * scroll that way, and a swipe at its end goes on to the next card.
  *
@@ -56,7 +57,7 @@ export default function CardContent({ children }: { children: ReactNode }) {
   }, [measure]);
 
   return (
-    <div className="absolute inset-0 px-4 pt-[52px] pb-[72px]">
+    <div className="absolute inset-0 px-4 pt-[62px] pb-[72px]">
       <div
         ref={areaRef}
         data-overflow={scroll.more}
