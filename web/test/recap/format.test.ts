@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   coverageText, daysAndHours, displayUrl, formatCount, formatHours1, fullDate, hoursPhrase, largestRemainder,
-  monthDay, monthDayWeekday, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock, taipeiDate,
-  tenthsWords, weekdayName, wholeHours,
+  monthDay, monthDayWeekday, shownTenths, signOffLateness, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
+  taipeiDate, tenthsWords, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
+import { twitch } from "../fixtures/recap";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 9 and 10, so a test never
 // repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8). Every instant below is written in UTC, so
@@ -52,6 +53,27 @@ describe("numbers", () => {
       const exact = minutes / 60;
       expect(Math.abs(written - exact)).toBeLessThanOrEqual(0.05 + 1e-9);
       if (minutes % 6 === 3) expect(written).toBeGreaterThan(exact);
+    }
+  });
+
+  it("counts the tenths of an hour that formatHours1 writes, half up", () => {
+    expect(shownTenths(716)).toBe(119); // 11.93 hours is written 11.9
+    expect(shownTenths(717)).toBe(120); // 11.95 hours is written 12.0
+    expect(shownTenths(480)).toBe(80);
+    expect(shownTenths(696)).toBe(116);
+    expect(shownTenths(0)).toBe(0);
+    expect(shownTenths(2)).toBe(0);
+    expect(shownTenths(3)).toBe(1); // the exact half of a tenth goes up
+  });
+
+  it("counts the minutes of an average, which are not whole, the same way", () => {
+    expect(shownTenths(4266 / 18)).toBe(40); // 237 minutes
+    expect(shownTenths(4265 / 18)).toBe(39); // 236.94 minutes
+  });
+
+  it("counts exactly the tenths that formatHours1 writes, for every minute", () => {
+    for (let minutes = 0; minutes <= 6000; minutes++) {
+      expect(Math.round(Number(formatHours1(minutes)) * 10)).toBe(shownTenths(minutes));
     }
   });
 
@@ -365,6 +387,38 @@ describe("spokenSignOff", () => {
 
   it("reads a stream without usable times as empty", () => {
     expect(signOff("not-a-date", "not-a-date")).toBe("");
+  });
+});
+
+describe("signOffLateness", () => {
+  it("counts lateness from noon of the start's day, or of the day before for a start before noon", () => {
+    expect(signOffLateness(twitch("a", "x", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z"))).toBe(16); // 20:00 → 04:00
+    expect(signOffLateness(twitch("b", "x", "2026-11-22T17:00:00Z", "2026-11-22T19:00:00Z"))).toBe(15); // starts 01:00, ends 03:00
+    expect(signOffLateness(twitch("c", "x", "2026-11-21T13:00:00Z", "2026-11-21T16:00:00Z"))).toBe(12); // ends 00:00 exactly: not past midnight
+  });
+
+  it("switches from the day before to the same day at 12:00 sharp", () => {
+    expect(signOffLateness(twitch("a", "x", "2026-11-22T04:00:00Z", "2026-11-22T06:00:00Z"))).toBe(2); // 12:00 → 14:00, from that day's noon
+    expect(signOffLateness(twitch("b", "x", "2026-11-22T03:59:00Z", "2026-11-22T05:00:00Z"))).toBe(25); // 11:59 → 13:00, from the noon before
+  });
+
+  it("keeps the minutes as a fraction of an hour", () => {
+    // 11/21 21:00 → 11/22 06:40 is 18 hours and 40 minutes after the noon of 11/21.
+    expect(signOffLateness(twitch("a", "x", "2026-11-21T13:00:00Z", "2026-11-21T22:40:00Z"))).toBeCloseTo(18 + 2 / 3, 10);
+    expect(signOffLateness(twitch("b", "x", "2026-11-21T13:00:00Z", "2026-11-21T22:00:00Z"))).toBe(18);
+    expect(signOffLateness(twitch("c", "x", "2026-11-21T13:00:00Z", "2026-11-21T16:01:00Z"))).toBeGreaterThan(12);
+  });
+
+  it("goes back across a month and a year to the noon before", () => {
+    expect(signOffLateness(twitch("a", "x", "2026-12-31T17:00:00Z", "2026-12-31T19:00:00Z"))).toBe(15); // 1/1 01:00 → 03:00, from 12/31 noon
+    expect(signOffLateness(twitch("b", "x", "2026-11-30T17:00:00Z", "2026-11-30T19:00:00Z"))).toBe(15); // 12/1 01:00 → 03:00, from 11/30 noon
+  });
+
+  it("is not a number for a stream without usable times, which no threshold is met by", () => {
+    const lateness = signOffLateness(twitch("a", "x", "soon", "later"));
+    expect(lateness).toBeNaN();
+    expect(lateness > 12).toBe(false);
+    expect(lateness <= 12).toBe(false);
   });
 });
 

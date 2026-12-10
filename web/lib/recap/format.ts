@@ -17,12 +17,18 @@ export function formatCount(value: number): string {
 }
 
 /**
- * Hours with one decimal, rounded half up: 696 → "11.6", 480 → "8.0". Minutes can land exactly halfway between two
- * tenths (9 minutes is 0.15 hours), and `(9 / 60).toFixed(1)` rounds that one down, because 0.15 is stored just below
- * itself. So the tenths are counted in whole numbers: minutes / 6, plus a half, which is 3 / 6.
+ * The tenths of an hour that `formatHours1` writes for some minutes, rounded half up: 696 → 116, 480 → 80, 717 → 120. Minutes can
+ * land exactly halfway between two tenths (9 minutes is 0.15 hours), and `(9 / 60).toFixed(1)` rounds that one down, because 0.15 is
+ * stored just below itself. So the tenths are counted in whole numbers: minutes / 6, plus a half, which is 3 / 6. Whatever has to agree
+ * with the hours a card prints, such as a title's threshold, counts them here, so that it and the card cannot round differently.
  */
+export function shownTenths(minutes: number): number {
+  return Math.floor((minutes + 3) / 6);
+}
+
+/** Hours with one decimal, rounded half up: 696 → "11.6", 480 → "8.0". */
 export function formatHours1(minutes: number): string {
-  const tenths = Math.floor((minutes + 3) / 6);
+  const tenths = shownTenths(minutes);
   return `${Math.floor(tenths / 10)}.${tenths % 10}`;
 }
 
@@ -115,6 +121,21 @@ export function spokenSignOff(ref: StreamRef): string {
   if (time === "") return "";
   const nextDay = taipeiDate(ref.end) === shiftDayKey(taipeiDate(ref.start), 1);
   return nextDay ? `隔天${time}` : time;
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * How many hours after noon a stream signed off, as the Worker counts it (`lateness` in worker/src/recap/metrics.ts): from 12:00 of
+ * the Taipei date the stream started on, or, for a start before 12:00, from 12:00 of the day before. From 5/2 20:00 to 5/3 04:00 is 16,
+ * and a sign-off at midnight is 12 exactly, so past midnight is a lateness over 12. It is not a number for a stream with no usable
+ * times, and no comparison with a threshold holds for that. Taipei is UTC+8 all year, which is what its noon is written with.
+ */
+export function signOffLateness(ref: StreamRef): number {
+  const startDate = taipeiDate(ref.start);
+  const startedAfterNoon = Number(taipeiClock(ref.start).slice(0, 2)) >= 12;
+  const noonDate = startedAfterNoon ? startDate : shiftDayKey(startDate, -1);
+  return (Date.parse(ref.end) - Date.parse(`${noonDate}T12:00:00+08:00`)) / HOUR_MS;
 }
 
 /** 512 → 「21 天又 8 小時」, 528 → 「22 天」; under a day it is only the hours: 8 → 「8 小時」. */

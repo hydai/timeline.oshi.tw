@@ -26,7 +26,7 @@ export const RULES: RecapRulesSnapshot = rules();
 const minutesBetween = (start: string, end: string) => (Date.parse(end) - Date.parse(start)) / 60_000;
 
 /** A YouTube stream has a watch URL and a thumbnail, both built from its id the way YouTube does. */
-function youtube(id: string, title: string, start: string, end: string): StreamRef {
+export function youtube(id: string, title: string, start: string, end: string): StreamRef {
   return {
     id, platform: "youtube", title, start, end, minutes: minutesBetween(start, end),
     url: `https://www.youtube.com/watch?v=${id}`, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
@@ -34,7 +34,7 @@ function youtube(id: string, title: string, start: string, end: string): StreamR
 }
 
 /** A Twitch stream has neither: the Worker knows no URL or thumbnail for one. */
-function twitch(id: string, title: string, start: string, end: string): StreamRef {
+export function twitch(id: string, title: string, start: string, end: string): StreamRef {
   return { id, platform: "twitch", title, start, end, minutes: minutesBetween(start, end), url: null, thumbnail: null };
 }
 

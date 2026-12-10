@@ -50,3 +50,15 @@ export const SITE_COVERAGE: Partial<Record<number, string>> = {
  * begin with 2026-10, which is Twitch's first month, so both platforms cover the whole of every month that has one.
  */
 export const SITE_MONTH_COVERAGE = "YouTube 和 Twitch 全月";
+
+/**
+ * What a month's title asks for (spec §9.1). The title is picked from these (`monthTitle`) and the about page's list of the titles is
+ * written from them (`MONTH_TITLES`), so a threshold is changed here and nowhere else. A lateness is hours after noon on the day the
+ * stream began (`signOffLateness`): 12 is midnight, 14 is 2 at night, 18 is 6 in the morning. `midnightLateness` is also where the
+ * night card begins (spec §7.7).
+ */
+export const TITLE_RULES = {
+  streakDays: 14, bothMinutes: 60, ironmanMinutes: 720, weekendShare: 0.6, karaokeShare: 0.4, dawnLateness: 18,
+  activeDays: 20, longAverageMinutes: 240, marathonMinutes: 480, nightOwlLateness: 14, dualSessions: 3,
+  midnightLateness: 12, karaokeSessions: 3,
+} as const;

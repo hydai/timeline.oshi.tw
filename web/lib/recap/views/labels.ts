@@ -4,10 +4,11 @@
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
 import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, wholeHours } from "../format";
-import type { Archetype, Badge, BadgeId, Cadence, Crossed, Highlight, RecapRulesSnapshot, TimeAxis } from "../types";
+import type { Archetype, Badge, BadgeId, Cadence, RecapRulesSnapshot, TimeAxis } from "../types";
 import { bookendsView, coverView, totalsView, type BookendsView, type CoverView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
+import { crossedOn, highlightText } from "./highlight";
 import { calendarView, recordsView, rhythmView, type CalendarView, type RecordsView, type RhythmView } from "./time";
 
 /** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
@@ -134,12 +135,6 @@ export function archetypeView(ctx: RecapContext): ArchetypeView {
 export interface BadgeItem { id: BadgeId; name: string; description: string }
 export interface BadgesView extends CardBase { id: "badges"; columns: 2 | 3; items: BadgeItem[]; footer: string; aboutHref: string }
 
-/** 「11/24 是 timeline 上的第 500 場」, 「8/3 在 timeline 上累計到 2,000 小時」: the day a threshold was crossed (decision 11). */
-const crossedOn = (kind: Crossed["kind"], value: number, date: string): string =>
-  kind === "sessions"
-    ? `${monthDay(date)} 是 timeline 上的第 ${formatCount(value)} 場`
-    : `${monthDay(date)} 在 timeline 上累計到 ${formatCount(value)} 小時`;
-
 /**
  * A badge's name and the sentence under it (UI §6.13). A badge earned by reaching a count is named by the threshold of its
  * tier: the `tier`th of the period's rules, which count from 1. A tier those rules do not reach is named by the count itself,
@@ -216,15 +211,6 @@ export interface SummaryView extends CardBase {
    * day is the day alone; `footnote` keeps the full date for the link preview.
    */
   note: string;
-}
-
-/** A month's highlight in a sentence: its debut or anniversary, or the threshold it crossed (decision 11). */
-function highlightText(highlight: Highlight): string {
-  switch (highlight.type) {
-    case "anniversary": return `${monthDay(highlight.date)} 出道 ${highlight.years} 週年`;
-    case "debut": return `${monthDay(highlight.date)} 出道`;
-    case "crossed": return crossedOn(highlight.kind, highlight.value, highlight.date);
-  }
 }
 
 /**
