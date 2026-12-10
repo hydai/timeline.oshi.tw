@@ -26,9 +26,17 @@ vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
 // card = scrollTop / 660.
 
 const CARD = 660;
+// The year's twelve cards and the tease that follows the cover (spec §7.1), 13 in all: the cover is the first, the totals the third, and the summary the last.
 const YEAR_LABELS = [
-  "封面", "直播時數", "作息", "年曆", "紀錄", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
+  "封面", "猜猜看", "直播時數", "作息", "年曆", "紀錄", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
 ];
+/** The month's: the cover, the tease, the totals, the calendar, the records, the first and last streams, and the summary. */
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"];
+/** The index of the last card of the year's deck, and of the month's. */
+const YEAR_LAST = 12;
+const MONTH_LAST = 6;
+/** The cards that Task 8 redrew, which lie on their own surfaces whatever the night's list says. */
+const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數"];
 const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
@@ -124,8 +132,8 @@ describe("the deck's cards", () => {
 
   it("puts a month's own cards in the deck", () => {
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(labelsOf()).toEqual(["封面", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"]);
-    expect(screen.getByText("1 / 6")).toBeInTheDocument();
+    expect(labelsOf()).toEqual(MONTH_LABELS);
+    expect(screen.getByText("1 / 7")).toBeInTheDocument();
   });
 
   it("is the night, with nine stars that stay where they are", () => {
@@ -160,9 +168,14 @@ describe("the deck's surfaces", () => {
 
   it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
     renderDeck();
+    // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base: no night under them.
+    const own: Record<string, string> = { 封面: "light", 猜猜看: "soft", 直播時數: "base" };
+    expect(REDRAWN_LABELS).toEqual(Object.keys(own));
     for (const section of screen.getAllByRole("region")) {
+      const label = section.getAttribute("aria-label")!;
       const paper = section.firstElementChild!;
-      expect(paper).toHaveClass("recap-surface-night", "recap-night", "absolute", "inset-0");
+      expect(paper, label).toHaveClass(`recap-surface-${own[label] ?? "night"}`, "absolute", "inset-0");
+      expect(paper.classList.contains("recap-night"), label).toBe(own[label] === undefined);
       expect(paper.querySelector("[data-overflow]")).not.toBeNull();
     }
   });
@@ -171,7 +184,7 @@ describe("the deck's surfaces", () => {
     redrawEveryCard();
     renderDeck();
     expect(YEAR_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "base", "soft", "night", "soft", "light", "base", "soft", "deep", "light", "base", "light",
+      "light", "soft", "base", "soft", "night", "soft", "light", "base", "soft", "deep", "light", "base", "light",
     ]);
     // Only the night's paper carries the night's own look.
     for (const section of screen.getAllByRole("region")) {
@@ -182,8 +195,8 @@ describe("the deck's surfaces", () => {
   it("lays a month's cards on their surfaces too", () => {
     redrawEveryCard();
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(["封面", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"].map(surfaceOfSection)).toEqual([
-      "light", "base", "night", "soft", "light", "light",
+    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual([
+      "light", "soft", "base", "night", "soft", "light", "light",
     ]);
   });
 });
@@ -192,20 +205,20 @@ describe("the deck's bars", () => {
   // Spec §6: the number of the card is for whoever cannot see the bar of progress.
   it("counts the card in view for a screen reader only, and politely, out of the cards shown", () => {
     const { scroller } = renderDeck();
-    const counter = screen.getByText("1 / 12");
+    const counter = screen.getByText("1 / 13");
     expect(counter).toHaveAttribute("aria-live", "polite");
     expect(counter).toHaveClass("sr-only");
     scrollToCard(scroller, 2);
-    expect(counter).toHaveTextContent("3 / 12");
+    expect(counter).toHaveTextContent("3 / 13");
   });
 
   it("counts the cards of a month out of its own", () => {
     const { scroller } = renderDeck({ ctx: recapContext(monthDocument()) });
-    const counter = screen.getByText("1 / 6");
+    const counter = screen.getByText("1 / 7");
     expect(counter).toHaveClass("sr-only");
     expect(counter).toHaveAttribute("aria-live", "polite");
-    scrollToCard(scroller, 5);
-    expect(counter).toHaveTextContent("6 / 6");
+    scrollToCard(scroller, MONTH_LAST);
+    expect(counter).toHaveTextContent("7 / 7");
   });
 
   // The cover names the VTuber too, so the bar is asked for what it holds.
@@ -230,7 +243,7 @@ describe("the deck's bars", () => {
     expect(name).toHaveAttribute("title", NAME_22);
     // The period stays whole beside it, and so do the counter and the close button.
     expect(topBar().getByText("· 2026 回顧")).not.toHaveClass("truncate");
-    expect(screen.getByText("1 / 12")).toBeInTheDocument();
+    expect(screen.getByText("1 / 13")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "關閉回顧" })).toBeInTheDocument();
   });
 
@@ -239,16 +252,16 @@ describe("the deck's bars", () => {
     const { scroller } = renderDeck();
     const progress = screen.getByTestId("recap-progress");
     expect(progress).toHaveAttribute("aria-hidden", "true");
-    expect(progress.children).toHaveLength(12);
+    expect(progress.children).toHaveLength(13);
     const lit = () => [...progress.children].map((segment) => segment.getAttribute("data-lit"));
-    expect(lit()).toEqual(["true", ...Array<string>(11).fill("false")]);
+    expect(lit()).toEqual(["true", ...Array<string>(12).fill("false")]);
     scrollToCard(scroller, 4);
-    expect(lit()).toEqual([...Array<string>(5).fill("true"), ...Array<string>(7).fill("false")]);
+    expect(lit()).toEqual([...Array<string>(5).fill("true"), ...Array<string>(8).fill("false")]);
     // Back up the deck, the cards that are ahead of the one in view go dark again.
     scrollToCard(scroller, 1);
-    expect(lit()).toEqual(["true", "true", ...Array<string>(10).fill("false")]);
-    scrollToCard(scroller, 11);
-    expect(lit()).toEqual(Array<string>(12).fill("true"));
+    expect(lit()).toEqual(["true", "true", ...Array<string>(11).fill("false")]);
+    scrollToCard(scroller, YEAR_LAST);
+    expect(lit()).toEqual(Array<string>(13).fill("true"));
     // Nothing in it can be pressed or tabbed to.
     expect(within(progress).queryAllByRole("button")).toHaveLength(0);
   });
@@ -288,7 +301,12 @@ describe("the deck's bars", () => {
     renderDeck();
     const close = screen.getByRole("button", { name: "關閉回顧" });
     const identity = close.parentElement!;
-    expect(identity.querySelector("[style*='width: 26px']")).not.toBeNull();
+    // A circle of 26 px in the palette (PaletteAvatar): without its picture, the initial is the palette's, and not the brand gradient's.
+    const avatar = within(identity).getByTestId("palette-avatar");
+    expect(avatar).toHaveClass("h-[26px]", "w-[26px]", "rounded-full", "bg-recap-soft");
+    fireEvent.error(avatar.querySelector("img")!);
+    expect(avatar).toHaveTextContent("汐");
+    expect(avatar.firstElementChild).toHaveClass("text-recap-strong");
     expect(topBar().getByText("汐月ミナ").closest("p")).toHaveClass("text-[13px]", "text-surface-fg");
     expect(topBar().getByText("· 2026 回顧").closest("p")).toBe(topBar().getByText("汐月ミナ").closest("p"));
     expect(close).toHaveClass("text-surface-fg", "pointer-events-auto");
@@ -304,14 +322,17 @@ describe("the deck's bars", () => {
     expect(column).toHaveAttribute("data-surface", "light");
     expect(column).toHaveClass("recap-tokens-light");
     scrollToCard(scroller, 1);
+    expect(column).toHaveAttribute("data-surface", "soft");
+    expect(column).toHaveClass("recap-tokens-soft");
+    scrollToCard(scroller, 2);
     expect(column).toHaveAttribute("data-surface", "base");
     expect(column).toHaveClass("recap-tokens-base");
     expect(column).not.toHaveClass("recap-tokens-light");
-    scrollToCard(scroller, 8);
+    scrollToCard(scroller, 9);
     expect(column).toHaveAttribute("data-surface", "deep");
     expect(column).toHaveClass("recap-tokens-deep");
     // The year's calendar is still in the night, which has the tokens of the deep surface.
-    scrollToCard(scroller, 3);
+    scrollToCard(scroller, 4);
     expect(column).toHaveAttribute("data-surface", "night");
     expect(column).toHaveClass("recap-tokens-night");
     scrollToCard(scroller, 0);
@@ -320,7 +341,10 @@ describe("the deck's bars", () => {
   });
 
   it("themes the bars as the night while the card in view is one of the night's", () => {
-    renderDeck();
+    // The cover is redrawn (Task 8), so the deck opens on the light; the rhythm, the first card that is still the night's, is the fourth.
+    const { scroller } = renderDeck();
+    expect(screen.getByRole("main")).toHaveAttribute("data-surface", "light");
+    scrollToCard(scroller, 3);
     expect(screen.getByRole("main")).toHaveAttribute("data-surface", "night");
     expect(screen.getByRole("main")).toHaveClass("recap-tokens-night");
   });
@@ -351,30 +375,30 @@ describe("the deck's position", () => {
     const { scroller } = renderDeck();
     scroller.scrollTop = 1320;
     fireEvent.scroll(scroller);
-    expect(screen.getByText("3 / 12")).toBeInTheDocument();
+    expect(screen.getByText("3 / 13")).toBeInTheDocument();
     // Short of halfway between two cards is the one it is leaving; past halfway is the one it is going to.
     scroller.scrollTop = CARD * 3 + 329;
     fireEvent.scroll(scroller);
-    expect(screen.getByText("4 / 12")).toBeInTheDocument();
+    expect(screen.getByText("4 / 13")).toBeInTheDocument();
     scroller.scrollTop = CARD * 3 + 331;
     fireEvent.scroll(scroller);
-    expect(screen.getByText("5 / 12")).toBeInTheDocument();
+    expect(screen.getByText("5 / 13")).toBeInTheDocument();
   });
 
   it("stays on a card of the deck however far the page is pulled past either end", () => {
     const { scroller } = renderDeck();
     scroller.scrollTop = -80;
     fireEvent.scroll(scroller);
-    expect(screen.getByText("1 / 12")).toBeInTheDocument();
-    scroller.scrollTop = 11 * CARD + 120;
+    expect(screen.getByText("1 / 13")).toBeInTheDocument();
+    scroller.scrollTop = YEAR_LAST * CARD + 120;
     fireEvent.scroll(scroller);
-    expect(screen.getByText("12 / 12")).toBeInTheDocument();
+    expect(screen.getByText("13 / 13")).toBeInTheDocument();
   });
 
   it("writes the card into the address with replaceState, so Back does not step through the cards", () => {
     const { scroller, replaceState } = renderDeck();
     expect(replaceState).not.toHaveBeenCalled();
-    scrollToCard(scroller, 2);
+    scrollToCard(scroller, 3);
     expect(replaceState).toHaveBeenLastCalledWith(null, "", "/recap/2026/mina#rhythm");
     scrollToCard(scroller, 0);
     expect(replaceState).toHaveBeenLastCalledWith(null, "", "/recap/2026/mina");
@@ -383,15 +407,15 @@ describe("the deck's position", () => {
 
   it("writes the main slug and the month, whichever address the page was reached by", () => {
     const { scroller, replaceState } = renderDeck({ url: "/recap/2026/someAlias?month=11", ctx: recapContext(monthDocument()) });
-    scrollToCard(scroller, 2);
+    scrollToCard(scroller, 3);
     expect(replaceState).toHaveBeenLastCalledWith(null, "", "/recap/2026/mina?month=11#calendar");
   });
 
   it("writes the address once for a card, however many scroll events it took to get there", () => {
     const { scroller, replaceState } = renderDeck();
-    scrollToCard(scroller, 1);
-    scrollToCard(scroller, 1);
-    scroller.scrollTop = CARD + 5;
+    scrollToCard(scroller, 2);
+    scrollToCard(scroller, 2);
+    scroller.scrollTop = 2 * CARD + 5;
     fireEvent.scroll(scroller);
     expect(replaceState).toHaveBeenCalledTimes(1);
     expect(replaceState).toHaveBeenCalledWith(null, "", "/recap/2026/mina#totals");
@@ -404,15 +428,15 @@ describe("the deck's position", () => {
     scroller.scrollTop = CARD;
     for (let event = 0; event < 5; event++) fireEvent.scroll(scroller);
     expect(frames).toHaveLength(1);
-    expect(screen.getByText("1 / 12")).toBeInTheDocument();
+    expect(screen.getByText("1 / 13")).toBeInTheDocument();
     act(() => frames.shift()!(0));
-    expect(screen.getByText("2 / 12")).toBeInTheDocument();
+    expect(screen.getByText("2 / 13")).toBeInTheDocument();
     // The next event, in a later frame, gets its own read.
     scroller.scrollTop = CARD * 2;
     fireEvent.scroll(scroller);
     expect(frames).toHaveLength(1);
     act(() => frames.shift()!(0));
-    expect(screen.getByText("3 / 12")).toBeInTheDocument();
+    expect(screen.getByText("3 / 13")).toBeInTheDocument();
   });
 
   it("drops the frame it was waiting for when it goes away", () => {
@@ -427,8 +451,8 @@ describe("the deck's position", () => {
 
   it("opens on the card the address names", () => {
     const { scroller, replaceState } = renderDeck({ url: "/recap/2026/mina#calendar" });
-    expect(scroller.scrollTop).toBe(1980);
-    expect(screen.getByText("4 / 12")).toBeInTheDocument();
+    expect(scroller.scrollTop).toBe(4 * CARD);
+    expect(screen.getByText("5 / 13")).toBeInTheDocument();
     // The address already says so.
     expect(replaceState).not.toHaveBeenCalled();
   });
@@ -436,13 +460,13 @@ describe("the deck's position", () => {
   it.each(["#nope", "#", "", "#__proto__", "#songs", "#CALENDAR"])("opens on the cover when the address ends in %j", (hash) => {
     const { scroller } = renderDeck({ url: `/recap/2026/mina${hash}` });
     expect(scroller.scrollTop).toBe(0);
-    expect(screen.getByText("1 / 12")).toBeInTheDocument();
+    expect(screen.getByText("1 / 13")).toBeInTheDocument();
   });
 
   it("opens a month on the cover when the address names a card only a year has", () => {
     const { scroller } = renderDeck({ url: "/recap/2026/mina?month=11#rhythm", ctx: recapContext(monthDocument()) });
     expect(scroller.scrollTop).toBe(0);
-    expect(screen.getByText("1 / 6")).toBeInTheDocument();
+    expect(screen.getByText("1 / 7")).toBeInTheDocument();
   });
 });
 
@@ -476,16 +500,16 @@ describe("moving between the cards", () => {
     await userEvent.keyboard("{Home}");
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "smooth" });
     await userEvent.keyboard("{End}");
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11 * CARD, behavior: "smooth" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: YEAR_LAST * CARD, behavior: "smooth" });
   });
 
   it("stays on the first and the last card, however far a key goes past them", async () => {
     const { scroller, scrollTo } = renderDeck();
     await userEvent.keyboard("{ArrowUp}");
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "smooth" });
-    scrollToCard(scroller, 11);
+    scrollToCard(scroller, YEAR_LAST);
     await userEvent.keyboard("{PageDown}");
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11 * CARD, behavior: "smooth" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: YEAR_LAST * CARD, behavior: "smooth" });
   });
 
   it("takes the keys' own scrolling away, so the page does not scroll as well", () => {
@@ -504,10 +528,10 @@ describe("moving between the cards", () => {
     const { scroller, scrollTo } = renderDeck();
     await userEvent.click(screen.getByRole("button", { name: "下一張" }));
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 660, behavior: "smooth" });
-    scrollToCard(scroller, 10);
+    scrollToCard(scroller, YEAR_LAST - 1);
     await userEvent.click(screen.getByRole("button", { name: "下一張" }));
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11 * CARD, behavior: "smooth" });
-    scrollToCard(scroller, 11);
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: YEAR_LAST * CARD, behavior: "smooth" });
+    scrollToCard(scroller, YEAR_LAST);
     expect(screen.queryByRole("button", { name: "下一張" })).toBeNull();
   });
 
@@ -521,12 +545,14 @@ describe("moving between the cards", () => {
     await userEvent.click(screen.getByRole("button", { name: "下一張" }));
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 660, behavior: "auto" });
     await userEvent.keyboard("{End}");
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11 * CARD, behavior: "auto" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: YEAR_LAST * CARD, behavior: "auto" });
   });
 
   it("asks for the reduced-motion setting when it scrolls, not once at the start", async () => {
     let reduce = false;
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query === "(prefers-reduced-motion: reduce)" }));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reduce && query === "(prefers-reduced-motion: reduce)", media: query, addEventListener() {}, removeEventListener() {},
+    }));
     const { scrollTo } = renderDeck();
     await userEvent.keyboard("{ArrowDown}");
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 660, behavior: "smooth" });
@@ -719,6 +745,14 @@ describe("a card's content area", () => {
     expect(area).toHaveAttribute("tabindex", "0");
   });
 
+  // At 320 px a card's decoration (a star, the plate of the collector's card) can reach past the area, which cuts it at its edge, as it cuts
+  // whatever reaches past it. What reaches past the right must not make the card scroll sideways either: the release before the redesign fixed
+  // such a scroll at 320 px.
+  it("never scrolls sideways: what reaches past its sides is cut at its edge", () => {
+    const { container } = render(<CardContent><p>內容</p></CardContent>);
+    expect(container.querySelector("[data-overflow]")).toHaveClass("overflow-y-auto", "overflow-x-hidden");
+  });
+
   it("centers what is short and scrolls what is long, both from the top", () => {
     const { container } = render(<CardContent><p>內容</p></CardContent>);
     const area = container.querySelector<HTMLElement>("[data-overflow]")!;
@@ -872,7 +906,7 @@ describe("a card's content area", () => {
     await userEvent.keyboard("{ArrowDown}");
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 660, behavior: "smooth" });
     await userEvent.keyboard("{End}");
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 11 * CARD, behavior: "smooth" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: YEAR_LAST * CARD, behavior: "smooth" });
   });
 
   it("keeps the key of a link inside it too, and gives it up when there is nothing to scroll", async () => {
@@ -938,18 +972,18 @@ describe("sharing from the deck", () => {
 
   it("leaves the next button off the last card, and keeps the share capsule there", () => {
     const { scroller } = renderDeck();
-    scrollToCard(scroller, 10);
+    scrollToCard(scroller, YEAR_LAST - 1);
     expect(screen.getByRole("button", { name: "下一張" })).toBeInTheDocument();
-    scrollToCard(scroller, 11);
+    scrollToCard(scroller, YEAR_LAST);
     expect(screen.queryByRole("button", { name: "下一張" })).toBeNull();
     expect(screen.getByRole("button", { name: "分享收藏卡" })).toBeInTheDocument();
   });
 
   it("says 「分享這張」 on every card but the summary, which says 「分享收藏卡」 and has 「複製連結」", () => {
     const { scroller } = renderDeck();
-    for (let card = 0; card < 12; card++) {
+    for (let card = 0; card < 13; card++) {
       scrollToCard(scroller, card);
-      const summary = card === 11;
+      const summary = card === YEAR_LAST;
       expect(screen.queryByRole("button", { name: "分享這張" }) !== null, `card ${card + 1}`).toBe(!summary);
       expect(screen.queryByRole("button", { name: "分享收藏卡" }) !== null, `card ${card + 1}`).toBe(summary);
       expect(screen.queryByRole("button", { name: "複製連結" }) !== null, `card ${card + 1}`).toBe(summary);
@@ -961,11 +995,11 @@ describe("sharing from the deck", () => {
   it("opens the share panel for the card in view", async () => {
     const user = userEvent.setup();
     const { scroller } = renderDeck();
-    scrollToCard(scroller, 2);
+    scrollToCard(scroller, 3);
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(screen.getByRole("button", { name: "分享這張" }));
     const dialog = screen.getByRole("dialog", { name: "分享這張卡" });
-    expect(within(dialog).getByText("作息 · 第 3 張，共 12 張")).toBeInTheDocument();
+    expect(within(dialog).getByText("作息 · 第 4 張，共 13 張")).toBeInTheDocument();
     expect(dialog).toHaveFocus();
     expect(await screen.findByRole("img", { name: "作息的分享圖" })).toBeInTheDocument();
   });
@@ -973,9 +1007,9 @@ describe("sharing from the deck", () => {
   it("opens it for another card when another card is in view", async () => {
     const user = userEvent.setup();
     const { scroller } = renderDeck();
-    scrollToCard(scroller, 3);
+    scrollToCard(scroller, 4);
     await user.click(screen.getByRole("button", { name: "分享這張" }));
-    expect(within(screen.getByRole("dialog")).getByText("年曆 · 第 4 張，共 12 張")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("年曆 · 第 5 張，共 13 張")).toBeInTheDocument();
     await screen.findByRole("img", { name: "年曆的分享圖" });
   });
 
@@ -998,7 +1032,7 @@ describe("sharing from the deck", () => {
     const user = userEvent.setup();
     clipboard();
     const { scroller } = renderDeck();
-    scrollToCard(scroller, 11);
+    scrollToCard(scroller, YEAR_LAST);
     await user.click(screen.getByRole("button", { name: "複製連結" }));
     const toast = await screen.findByText("已複製分享連結");
     expect(toast.closest(".recap-night-scope")).not.toBeNull();
@@ -1053,16 +1087,16 @@ describe("sharing from the deck", () => {
     await user.click(screen.getByRole("button", { name: "分享這張" }));
     await screen.findByRole("img", { name: "封面的分享圖" });
     await user.keyboard("{Escape}");
-    scrollToCard(scroller, 4);
+    scrollToCard(scroller, 5);
     await user.click(screen.getByRole("button", { name: "分享這張" }));
-    expect(within(screen.getByRole("dialog")).getByText("紀錄 · 第 5 張，共 12 張")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByText("紀錄 · 第 6 張，共 13 張")).toBeInTheDocument();
     await screen.findByRole("img", { name: "紀錄的分享圖" });
   });
 
   describe("on the summary", () => {
     it("has 「分享收藏卡」 and 「複製連結」 in the bar, in place of 「分享這張」 and 「下一張」", () => {
       const { scroller } = renderDeck();
-      scrollToCard(scroller, 11);
+      scrollToCard(scroller, YEAR_LAST);
       expect(screen.queryByRole("button", { name: "分享這張" })).toBeNull();
       expect(screen.queryByRole("button", { name: "下一張" })).toBeNull();
       const share = screen.getByRole("button", { name: "分享收藏卡" });
@@ -1082,10 +1116,10 @@ describe("sharing from the deck", () => {
     it("opens the share panel for the summary, which has the landscape image too", async () => {
       const user = userEvent.setup();
       const { scroller } = renderDeck();
-      scrollToCard(scroller, 11);
+      scrollToCard(scroller, YEAR_LAST);
       await user.click(screen.getByRole("button", { name: "分享收藏卡" }));
       const dialog = screen.getByRole("dialog", { name: "分享這張卡" });
-      expect(within(dialog).getByText("總結 · 第 12 張，共 12 張")).toBeInTheDocument();
+      expect(within(dialog).getByText("總結 · 第 13 張，共 13 張")).toBeInTheDocument();
       expect(within(within(dialog).getByRole("radiogroup", { name: "圖片尺寸" })).getAllByRole("radio")).toHaveLength(3);
       await screen.findByRole("img", { name: "總結的分享圖" });
       await user.keyboard("{Escape}");
@@ -1096,7 +1130,7 @@ describe("sharing from the deck", () => {
       const user = userEvent.setup();
       const writeText = clipboard();
       const { scroller } = renderDeck();
-      scrollToCard(scroller, 11);
+      scrollToCard(scroller, YEAR_LAST);
       await user.click(screen.getByRole("button", { name: "複製連結" }));
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/recap/2026/mina#summary`);
       expect(await screen.findByText("已複製分享連結")).toBeInTheDocument();
@@ -1107,7 +1141,7 @@ describe("sharing from the deck", () => {
       const writeText = clipboard();
       const ctx = recapContext(monthDocument());
       const { scroller } = renderDeck({ ctx, url: "/recap/2026/mina?month=11" });
-      scrollToCard(scroller, 5);
+      scrollToCard(scroller, MONTH_LAST);
       await user.click(screen.getByRole("button", { name: "複製連結" }));
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/recap/2026/mina?month=11#summary`);
       await screen.findByText("已複製分享連結");
@@ -1117,10 +1151,10 @@ describe("sharing from the deck", () => {
       const user = userEvent.setup();
       clipboard();
       const { scroller } = renderDeck();
-      scrollToCard(scroller, 11);
+      scrollToCard(scroller, YEAR_LAST);
       await user.click(screen.getByRole("button", { name: "複製連結" }));
       await screen.findByText("已複製分享連結");
-      scrollToCard(scroller, 10);
+      scrollToCard(scroller, YEAR_LAST - 1);
       expect(screen.queryByText("已複製分享連結")).toBeNull();
     });
   });

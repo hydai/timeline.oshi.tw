@@ -4,8 +4,8 @@
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
 import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, wholeHours } from "../format";
-import type { Archetype, Badge, BadgeId, Cadence, RecapRulesSnapshot, TimeAxis } from "../types";
-import { bookendsView, coverView, totalsView, type BookendsView, type CoverView, type TotalsView } from "./basics";
+import type { Archetype, Badge, BadgeId, Cadence, CardId, RecapRulesSnapshot, TimeAxis } from "../types";
+import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
 import { crossedOn, highlightText } from "./highlight";
@@ -253,36 +253,46 @@ export function summaryView(ctx: RecapContext): SummaryView {
 }
 
 export type CardView =
-  | CoverView | TotalsView | RhythmView | CalendarView | RecordsView | BookendsView | SeriesView | PlatformsView | MilestonesView
+  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | RecordsView | BookendsView | SeriesView | PlatformsView | MilestonesView
   | ArchetypeView | BadgesView | SummaryView;
 
+/** A card of the document that the deck draws: all of them but the two of phase 2. */
+type BuiltCardId = Exclude<CardId, "songs" | "growth">;
+
+/** The card of one view: the way a card of the document is drawn as itself. */
+const single = (build: (ctx: RecapContext) => CardView) => (ctx: RecapContext): CardView[] => [build(ctx)];
+
 /**
- * Each card's builder, filed under the id of the view it builds. The compiler refuses a builder filed under another card's id,
- * and a view in `CardView` that has no builder.
+ * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
+ * tease right after it, and every other card is its own view; a later card of the redesign changes one entry (`records` becomes the longest
+ * stream and perhaps the night, `summary` the highlight and the summary). The compiler refuses an id of the document that has no entry.
  */
-const BUILDERS: { [View in CardView as View["id"]]: (ctx: RecapContext) => View } = {
-  cover: coverView, totals: totalsView, rhythm: rhythmView, calendar: calendarView, records: recordsView, bookends: bookendsView,
-  series: seriesView, platforms: platformsView, milestones: milestonesView, archetype: archetypeView, badges: badgesView, summary: summaryView,
+const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
+  cover: (ctx) => [coverView(ctx), teaseView(ctx)],
+  totals: single(totalsView), rhythm: single(rhythmView), calendar: single(calendarView), records: single(recordsView),
+  bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
+  archetype: single(archetypeView), badges: single(badgesView), summary: single(summaryView),
 };
 
 /**
- * The builders by card id, in a map keyed by plain strings: the id of a card this page does not draw (`songs`, `growth`, one
+ * The expanders by card id, in a map keyed by plain strings: the id of a card this page does not draw (`songs`, `growth`, one
  * from a newer Worker) finds nothing, whatever it is called, which an object's own names such as `constructor` would not.
  */
-const BUILDER_OF = new Map<string, (ctx: RecapContext) => CardView>(Object.entries(BUILDERS));
+const EXPAND_OF = new Map<string, (ctx: RecapContext) => CardView[]>(Object.entries(EXPAND));
 
 /**
- * The views of the cards a page shows, in the order of `doc.cards` (UI §6). The cards of phase 2 and any id this page does not
- * know are skipped, so the page counts only the cards it shows. So is the badges card of a document whose badges are all of kinds
- * the page has no words for: it has nothing to show, and one card must not take the others down with it. A card the document lists
- * whose block is null throws: the Worker never lists a card it has no data for, so such a document is not one the page can draw.
+ * The views of the cards a page shows, in the order of `doc.cards` (UI §6), each card as the views that it expands to (spec §7.1: the
+ * cover and then the tease). The cards of phase 2 and any id this page does not know are skipped, so the page counts only the cards it
+ * shows. So is the badges card of a document whose badges are all of kinds the page has no words for: it has nothing to show, and one
+ * card must not take the others down with it. A card the document lists whose block is null throws: the Worker never lists a card it
+ * has no data for, so such a document is not one the page can draw.
  */
 export function cardViews(ctx: RecapContext): CardView[] {
   return ctx.doc.cards.flatMap((id) => {
-    const build = BUILDER_OF.get(id);
-    if (!build) return [];
+    const expand = EXPAND_OF.get(id);
+    if (!expand) return [];
     if (id === "badges" && ctx.doc.badges !== null && badgeItems(ctx).length === 0) return [];
-    return [build(ctx)];
+    return expand(ctx);
   });
 }
 

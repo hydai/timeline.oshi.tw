@@ -40,9 +40,9 @@ const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 const documentUrl = (periodId: string) => recapDocumentUrl(RECAP_BASE_URL, periodId, MINA_ID);
 
 const YEAR_LABELS = [
-  "封面", "直播時數", "作息", "年曆", "紀錄", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
+  "封面", "猜猜看", "直播時數", "作息", "年曆", "紀錄", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
 ];
-const MONTH_LABELS = ["封面", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"];
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"];
 const ALL_FOUR = ["2026 直播回顧", "2026 年 12 月直播回顧", "2026 年 11 月直播回顧", "2026 年 10 月直播回顧"];
 const NOT_FOUND = "找不到這份回顧";
 const UNREADABLE = "回顧暫時讀不到，請稍後再試";
@@ -154,7 +154,7 @@ describe("the recap viewer", () => {
     renderViewer();
     await screen.findByRole("region", { name: "作息" });
     expect(labelsOf()).toEqual(YEAR_LABELS);
-    expect(screen.getByText("1 / 12")).toBeInTheDocument();
+    expect(screen.getByText("1 / 13")).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw"));
   });
 
@@ -172,7 +172,11 @@ describe("the recap viewer", () => {
     try {
       expect(screen.getByRole("status")).toHaveTextContent("載入中");
       expect(screen.getByText("載入中")).toHaveClass("sr-only");
-      expect(container.querySelector("[style*='width: 112px']")).not.toBeNull();
+      // A circle of 112 px in the palette (PaletteAvatar): without a picture, the initial is the palette's, and not the brand gradient's.
+      const avatar = screen.getByTestId("palette-avatar");
+      expect(avatar).toHaveClass("h-[112px]", "w-[112px]", "rounded-full", "bg-recap-soft");
+      expect(avatar).toHaveTextContent("汐");
+      expect(avatar.firstElementChild).toHaveClass("text-recap-strong");
       // The avatar's circle, and the two bars where the lines of text will be.
       expect(container.querySelectorAll("[aria-hidden='true'].rounded-full")).toHaveLength(3);
       expect(container.querySelector("[class*='animate-']")).toBeNull();
@@ -245,7 +249,7 @@ describe("the recap viewer", () => {
     renderViewer();
     await screen.findByRole("region", { name: "月曆" });
     expect(labelsOf()).toEqual(MONTH_LABELS);
-    expect(screen.getByText("1 / 6")).toBeInTheDocument();
+    expect(screen.getByText("1 / 7")).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     expect(requestsFor(fetchMock, documentUrl("2026-11"))).toBe(1);
     expect(requestsFor(fetchMock, documentUrl("2026"))).toBe(0);
@@ -267,15 +271,15 @@ describe("the recap viewer", () => {
   it("moves to the month, and back to the year, when the address changes under it", async () => {
     stubFetch(published());
     renderViewer();
-    await screen.findByText("1 / 12");
+    await screen.findByText("1 / 13");
     act(() => openAt("/recap/2026/mina?month=11"));
     expect(screen.queryByRole("region")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("載入中");
-    await screen.findByText("1 / 6");
+    await screen.findByText("1 / 7");
     expect(labelsOf()).toEqual(MONTH_LABELS);
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     act(() => openAt("/recap/2026/mina"));
-    await screen.findByText("1 / 12");
+    await screen.findByText("1 / 13");
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw"));
   });
 
@@ -290,7 +294,8 @@ describe("the recap viewer", () => {
     await screen.findByRole("region", { name: "封面" });
     const replace = vi.spyOn(window.history, "replaceState");
     const scroller = screen.getByTestId("recap-scroller");
-    scroller.scrollTop = 1320;
+    // The rhythm is the fourth card of the year's deck, after the cover, the tease and the totals.
+    scroller.scrollTop = 3 * 660;
     fireEvent.scroll(scroller);
     expect(replace).toHaveBeenLastCalledWith(null, "", "/recap/2026/mina#rhythm");
   });
@@ -511,8 +516,8 @@ describe("a recap that cannot be read", () => {
     stubFetch(published({ [documentUrl("2026")]: json(doc) }));
     renderViewer();
     await screen.findByRole("region", { name: "封面" });
-    expect(labelsOf()).toEqual(["封面", "直播時數", "總結"]);
-    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expect(labelsOf()).toEqual(["封面", "猜猜看", "直播時數", "總結"]);
+    expect(screen.getByText("1 / 4")).toBeInTheDocument();
   });
 
   // The review of the whole branch: a badge this page has no words for, from a Worker newer than the page, used to make the recap unreadable.
@@ -541,7 +546,7 @@ describe("a recap that cannot be read", () => {
     expect(screen.queryByText(UNREADABLE)).toBeNull();
     expect(screen.queryByRole("region", { name: "成就" })).toBeNull();
     expect(labelsOf()).toEqual(YEAR_LABELS.filter((label) => label !== "成就"));
-    expect(screen.getByText("1 / 11")).toBeInTheDocument();
+    expect(screen.getByText("1 / 12")).toBeInTheDocument();
   });
 });
 
@@ -566,7 +571,7 @@ describe("a recap that was withdrawn after it was cached", () => {
     // Nor is it so much as asked for.
     expect(requestsFor(fetchMock, documentUrl("2026"))).toBe(0);
     expect(screen.queryByRole("region")).toBeNull();
-    expect(screen.queryByText("1 / 12")).toBeNull();
+    expect(screen.queryByText("1 / 13")).toBeNull();
   });
 
   it("shows 找不到這份回顧 when the index is gone altogether", async () => {

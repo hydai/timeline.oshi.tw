@@ -12,6 +12,7 @@ import { RecordsCard } from "./RecordsCard";
 import { RhythmCard } from "./RhythmCard";
 import { SeriesCard } from "./SeriesCard";
 import { SummaryCard } from "./SummaryCard";
+import { TeaseCard } from "./TeaseCard";
 import { TotalsCard } from "./TotalsCard";
 
 /** Where a card is drawn: on the recap page, or as a share image in the shape of a story or of a post. */
@@ -28,6 +29,7 @@ export type CardMode = "page" | "story" | "post";
 export const CardBody = memo(function CardBody({ view, mode }: { view: CardView; mode: CardMode; ctx: RecapContext }) {
   switch (view.id) {
     case "cover": return <CoverCard view={view} mode={mode} />;
+    case "tease": return <TeaseCard view={view} mode={mode} />;
     case "totals": return <TotalsCard view={view} mode={mode} />;
     case "rhythm": return <RhythmCard view={view} mode={mode} />;
     case "calendar": return <CalendarCard view={view} mode={mode} />;

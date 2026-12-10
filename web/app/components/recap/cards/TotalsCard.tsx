@@ -1,96 +1,111 @@
+"use client";
+
+import { formatCount } from "@/lib/recap/format";
 import type { TotalsView } from "@/lib/recap/views/basics";
+import { CountUp } from "../CountUp";
+import { useMotionPhase } from "../motion";
 import { NoBreakUnits } from "../NoBreakUnits";
+import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
-import { PANEL } from "./panel";
+import { HEADLINE } from "./headline";
 
 interface Sizes {
-  /** The space between the parts of the card. */
-  gap: string;
   lead: string;
-  /** The hours, and the hours when they have four digits or more, which are wider (「1,620」). */
+  /** The hours, and the hours when they have four characters or more (「1,620」), which are wider and would not leave the unit its room. */
   hours: string;
   hoursLong: string;
   unit: string;
   conversion: string;
   boxValue: string;
   boxLabel: string;
-  /** The height of a cell of the grid, by how many rows of seven there are: up to 4, up to 6, and more. */
-  cell: [number, number, number];
-  /**
-   * The rounding of a cell: the page's is the theme's named radius, which is in rem like the rest of its type, and a share image's is 6 px,
-   * the same at the default text size and the same at any other (Ruling R44).
-   */
-  radius: string;
+  /** The padding of a box and the space between the parts of the card. */
+  box: string;
+  gap: string;
 }
 
+/**
+ * Spec §12 sets the sizes: a lead at 18 px, the number at about 120 px (the mockup's 270 px could not hold a number of three digits). The
+ * story is the page's card as it is, for 360 px of width and 640 of height hold it; a post has 450 px, so the same parts are smaller.
+ * A frame is a picture of fixed size, and its sizes are pixels in the classes as well as on the page (Ruling R44 is about rem and viewport
+ * units, which these are not).
+ */
 const SIZES: Record<CardMode, Sizes> = {
   page: {
-    gap: "gap-3.5", lead: "text-[18px]", hours: "text-[96px]", hoursLong: "text-[76px]", unit: "text-[24px]", conversion: "text-[17px]",
-    boxValue: "text-[30px]", boxLabel: "text-[13px]", cell: [22, 16, 12], radius: "rounded-md",
+    lead: "text-[18px]", hours: "text-[120px]", hoursLong: "text-[88px]", unit: "text-[26px]", conversion: "text-[18px]",
+    boxValue: "text-[34px]", boxLabel: "text-[15px]", box: "px-3 py-3", gap: "gap-4",
   },
   story: {
-    gap: "gap-3", lead: "text-[15px]", hours: "text-[80px]", hoursLong: "text-[64px]", unit: "text-[20px]", conversion: "text-[15px]",
-    boxValue: "text-[24px]", boxLabel: "text-[12px]", cell: [18, 14, 10], radius: "rounded-[6px]",
+    lead: "text-[18px]", hours: "text-[120px]", hoursLong: "text-[88px]", unit: "text-[26px]", conversion: "text-[18px]",
+    boxValue: "text-[34px]", boxLabel: "text-[15px]", box: "px-3 py-3", gap: "gap-4",
   },
   post: {
-    gap: "gap-2.5", lead: "text-[14px]", hours: "text-[64px]", hoursLong: "text-[52px]", unit: "text-[18px]", conversion: "text-[14px]",
-    boxValue: "text-[22px]", boxLabel: "text-[12px]", cell: [0, 0, 0], radius: "rounded-[6px]",
+    lead: "text-[15px]", hours: "text-[84px]", hoursLong: "text-[64px]", unit: "text-[20px]", conversion: "text-[15px]",
+    boxValue: "text-[26px]", boxLabel: "text-[12px]", box: "px-2.5 py-2", gap: "gap-3",
   },
 };
 
-const FILLED = "bg-[#F472B6]";
-const EMPTY = "bg-[rgba(255,255,255,0.10)]";
-
 /**
- * The total hours (UI §6.2): the sentence that leads into the hours, the hours at 96 px, what they come to in days, a grid of
- * one cell a day, or a week past 56 days, with the last cell filled by the share of it the hours cover, and the sessions and
- * the days streamed in two boxes. Under a day the view has no conversion and no grid, and the card has neither.
+ * The total hours (spec §7.4): the sentence that leads into the hours, the hours at about 120 px with 「小時」 on a pill of the accent tucked
+ * under the number's corner, what they come to in days in two lines, and the sessions and the days streamed in two white boxes with a
+ * punch between them, like a ticket's. On the page the number counts up from 0 once, when the card comes into view (spec §10); an image
+ * is drawn at the number's end, since a picture does not count. Under a day the view has no conversion, and the card has none.
  *
- * The story is the same card smaller. The post (UI §7.4) leaves the grid out. The grid is a picture of the number, not a chart
- * to read, so it is one `role="img"` with the view's sentence for a name, and its caption sits outside of it.
+ * The motion is the card's: its root holds the ref that watches it and the phase in `data-motion` (motion.ts), and a share frame draws its
+ * own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12). CountUp's digits take their look from the
+ * element around them, since a still number is a bare text node (the ruling of Task 4), so the number's element is the one that is styled.
+ * While the number counts, it is a grid of one cell that an invisible copy of the final number (the sizer) holds at the final width, with
+ * the digits at its right: the pill under the number's corner follows its width, and would otherwise slide a digit's width each time the
+ * count adds one. A still number is its final text alone and needs no sizer.
+ *
+ * The lead carries the VTuber's name, so it breaks as a headline does (HEADLINE): only at a space or after a punctuation mark, balanced, so
+ * that no line splits one of the name's runs. The price is a run with no space that is wider than its line, which a long kana name and the
+ * 「一共播了」 after it can make: it is cut where the line ends (`wrap-anywhere`, without which forty letters with no space ran 71 px out of
+ * the card), and that can leave 「播了」 alone. The colours are the palette's roles, through the surface's own tokens, so that a bright or a
+ * pastel palette reads as well as a vivid one.
  */
 export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode }) {
+  const [ref, phase] = useMotionPhase<HTMLDivElement>(mode === "page");
   const sizes = SIZES[mode];
-  const { grid } = view;
-  const rows = grid ? Math.ceil(grid.cells / 7) : 0;
-  const cellHeight = sizes.cell[rows <= 4 ? 0 : rows <= 6 ? 1 : 2];
   return (
-    <div className={`flex flex-col ${sizes.gap}`}>
-      <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <p className={`${sizes.lead} font-bold text-balance text-[#E2E8F0]`}><NoBreakUnits text={view.lead} /></p>
-      <h2 className="flex items-baseline gap-2">
-        <span className={`${view.hours.length > 3 ? sizes.hoursLong : sizes.hours} leading-none font-black tracking-[-0.04em] text-[#F8FAFC] tabular-nums`}>
-          {view.hours}
-        </span>{" "}
-        <span className={`${sizes.unit} font-black whitespace-nowrap text-[#F9A8D4]`}>小時</span>
+    <div ref={ref} data-testid="totals" data-motion={phase} className={`relative flex flex-col text-surface-fg ${sizes.gap}`}>
+      <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} /></p>
+      <h2 aria-label={view.headline} className="relative flex items-end">
+        <span className={`recap-num ${view.hours.length > 3 ? sizes.hoursLong : sizes.hours} leading-[0.92] tracking-[-0.04em] tabular-nums`}>
+          {phase === "still" ? (
+            <CountUp value={view.hoursValue} format={formatCount} phase={phase} />
+          ) : (
+            <span className="grid justify-items-end">
+              <CountUp value={view.hoursValue} format={formatCount} phase={phase} className="col-start-1 row-start-1" />
+              <span data-testid="totals-sizer" aria-hidden="true" className="invisible col-start-1 row-start-1">{view.hours}</span>
+            </span>
+          )}
+        </span>
+        <span
+          className={`${sizes.unit} -mb-2.5 -ml-5 -rotate-7 rounded-full bg-recap-accent px-[18px] py-1.5 leading-[1.2] whitespace-nowrap text-recap-ink`}
+        >
+          小時
+        </span>
       </h2>
       {view.conversion !== null && (
-        <p className={`${sizes.conversion} font-bold text-balance text-[#F8FAFC]`}><NoBreakUnits text={view.conversion} /></p>
+        <p className={`${sizes.conversion} leading-[1.45]`}>
+          <span className="block text-balance">{view.conversion[0]}</span>
+          <span className="block text-balance"><NoBreakUnits text={view.conversion[1]} /></span>
+        </p>
       )}
-      {grid && mode !== "post" && (
-        <figure className={`m-0 flex flex-col gap-2 rounded-[24px] ${PANEL} p-3.5`}>
-          <div role="img" aria-label={grid.ariaLabel} className="grid grid-cols-7 gap-1">
-            {Array.from({ length: grid.cells }, (_, index) =>
-              index === grid.cells - 1 && grid.lastFill < 1 ? (
-                <span key={index} className={`relative block overflow-hidden ${sizes.radius} ${EMPTY}`} style={{ height: cellHeight }}>
-                  <span className={`absolute inset-y-0 left-0 ${FILLED}`} style={{ width: `${Math.round(grid.lastFill * 1000) / 10}%` }} />
-                </span>
-              ) : (
-                <span key={index} className={`block ${sizes.radius} ${FILLED}`} style={{ height: cellHeight }} />
-              ),
-            )}
-          </div>
-          <figcaption className="text-[12px] text-balance text-[#CBD5E1]">{grid.caption}</figcaption>
-        </figure>
-      )}
-      <div className="grid grid-cols-2 gap-2.5">
-        {view.boxes.map((box) => (
-          <div key={box.label} className={`flex flex-col gap-1 rounded-[20px] ${PANEL} px-4 py-3.5`}>
-            <span className={`${sizes.boxValue} leading-[1.1] font-black text-[#F8FAFC] tabular-nums`}>{box.value}</span>
-            <span className={`${sizes.boxLabel} text-balance text-[#CBD5E1]`}>{box.label}</span>
+      <div data-testid="totals-boxes" className="flex gap-3">
+        {view.boxes.map((box, index) => (
+          <div key={box.label} className={`relative flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 rounded-[14px] bg-white ${sizes.box}`}>
+            <span className={`recap-num ${sizes.boxValue} leading-[1.1] tabular-nums text-recap-strong`}>{box.value}</span>
+            <span className={`${sizes.boxLabel} leading-[1.3] whitespace-nowrap text-recap-ink`}>{box.label}</span>
+            <span
+              data-testid="totals-punch"
+              aria-hidden="true"
+              className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full bg-surface-bg ${index === 0 ? "-right-[7px]" : "-left-[7px]"}`}
+            />
           </div>
         ))}
       </div>
+      <Sparkle size={34} color="accent" className="absolute top-[34px] right-[6px]" />
     </div>
   );
 }

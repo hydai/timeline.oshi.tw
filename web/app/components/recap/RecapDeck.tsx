@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDown, Share2, X } from "lucide-react";
-import ChannelAvatar from "@/app/components/ChannelAvatar";
 import { useShareLink } from "@/app/components/useShareLink";
 import { periodWords, recapPath, type RecapContext } from "@/lib/recap/views/context";
 import type { CardView } from "@/lib/recap/views/labels";
 import { CardBody } from "./cards/CardBody";
+import { PaletteAvatar } from "./cards/PaletteAvatar";
 import CardContent, { canScroll } from "./CardContent";
 import { Paper } from "./Paper";
 import SharePanel from "./SharePanel";
@@ -206,7 +206,7 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
         </div>
 
         <div className="pointer-events-none absolute inset-x-0 top-[18px] z-10 flex h-11 items-center gap-2 pr-1 pl-3.5">
-          <ChannelAvatar src={doc.channel.avatar} name={name} size={26} />
+          <PaletteAvatar src={doc.channel.avatar} name={name} lazy className="h-[26px] w-[26px] flex-none rounded-full" initialSize="text-[11px]" />
           <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[13px] text-surface-fg">
             <span title={name} className="truncate">{name}</span>
             <span className="flex-none whitespace-nowrap">{`· ${words.tag}`}</span>

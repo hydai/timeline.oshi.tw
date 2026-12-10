@@ -2,7 +2,6 @@
 
 import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
-import ChannelAvatar from "@/app/components/ChannelAvatar";
 import { HttpStatusError } from "@/lib/data-cache";
 import {
   fetchRecapDocument,
@@ -19,6 +18,7 @@ import type { Palette } from "@/lib/recap/palette";
 import type { RecapDocument } from "@/lib/recap/types";
 import { channelPeriods, periodWords, recapPath, type RecapContext } from "@/lib/recap/views/context";
 import { cardViews, type CardView } from "@/lib/recap/views/labels";
+import { PaletteAvatar } from "./cards/PaletteAvatar";
 import { RECAP_FONT_VARIABLES } from "./fonts";
 import NightBackground from "./NightBackground";
 import { Paper } from "./Paper";
@@ -93,7 +93,8 @@ const pageTitle = (doc: RecapDocument) => `${doc.channel.displayName}的 ${perio
 
 /**
  * The page before the recap is there (UI §5.1, with the colours of spec §6): the VTuber's light with its dots, the avatar as a circle
- * and two bars where the lines of text will be, in the VTuber's soft colour, and 「載入中」 for the readers who cannot see them. Nothing
+ * (PaletteAvatar, whose initial, with no picture, is in the palette's colours, as the cards' is) and two bars where the lines of text will
+ * be, in the VTuber's soft colour, and 「載入中」 for the readers who cannot see them. Nothing
  * spins or pulses, because the page has no motion of its own. The exported page has it in its HTML, with the palette already on the page,
  * so it is what is on the screen while the page's script loads.
  */
@@ -101,7 +102,7 @@ function Skeleton({ name, avatar }: { name: string; avatar: string | null }) {
   return (
     <Paper surface="light" className="fixed inset-0">
       <main className="relative mx-auto flex h-full w-full max-w-[440px] flex-col items-center justify-center gap-4 px-5">
-        <ChannelAvatar src={avatar} name={name} size={112} />
+        <PaletteAvatar src={avatar} name={name} lazy className="h-[112px] w-[112px] flex-none rounded-full" initialSize="text-[47px]" />
         <span aria-hidden="true" className="mt-2 block h-8 w-56 max-w-full rounded-full bg-recap-soft" />
         <span aria-hidden="true" className="block h-4 w-36 max-w-full rounded-full bg-recap-soft" />
         <p role="status" className="sr-only">載入中</p>

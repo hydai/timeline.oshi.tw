@@ -42,12 +42,15 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
   return container.firstElementChild as HTMLElement;
 }
 
-/** A view of a card that has none yet (Tasks 8 to 11 add them): all the frame reads of a view is its id. */
+/** A view of a card that has none yet (Tasks 9 to 11 add them): all the frame reads of a view is its id. */
 const viewWithId = (id: DeckCardId): CardView => ({ ...viewOf("rhythm"), id }) as unknown as CardView;
+
+/** The cards that Task 8 redrew: they lie on their own surface (spec §7.1) with nothing taken off the list of the ones that are not. */
+const REDRAWN = ["cover", "tease", "totals"] as const;
 
 /** The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand. The year's calendar has no `variant`, so it stays on the night. */
 const OWN_SURFACE: Record<string, string> = {
-  cover: "light", totals: "base", rhythm: "soft", calendar: "night", records: "soft", bookends: "light",
+  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "night", records: "soft", bookends: "light",
   series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
 };
 
@@ -75,9 +78,22 @@ describe("the size of a frame", () => {
 
 describe("the surface of a frame", () => {
   it.each(["story", "post"] as const)("is the night for each card that is not redrawn yet, in a %s", (size) => {
-    for (const view of cardViews(ctx)) {
+    const notRedrawn = cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id));
+    expect(notRedrawn).toHaveLength(10);
+    for (const view of notRedrawn) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
       expect(container.firstElementChild, view.id).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
+      cleanup();
+    }
+  });
+
+  // Task 8: the cover, the tease and the totals are drawn the new way, so their frames are their own paper, with the list as it is.
+  it.each(["story", "post"] as const)("is the own surface of the cover, the tease and the totals, which are redrawn, in a %s", (size) => {
+    for (const id of REDRAWN) {
+      const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
+      const root = container.firstElementChild!;
+      expect(root, id).toHaveClass(`recap-surface-${OWN_SURFACE[id]!}`, "overflow-hidden");
+      expect(root.classList.contains("recap-night"), id).toBe(false);
       cleanup();
     }
   });
@@ -99,9 +115,8 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // The four cards that the redesign adds have no view yet; their surfaces are the table's, and the sky is the late-night card's.
+  // The three cards that the redesign adds have no view yet; their surfaces are the table's, and the sky is the late-night card's.
   it.each([
-    ["tease", "soft"],
     ["longest", "soft"],
     ["night", "sky"],
     ["highlight", "base"],
@@ -305,7 +320,7 @@ describe("the foot", () => {
 });
 
 describe("what the card already says for itself (Ruling R30)", () => {
-  it("leaves out the identity row for the cover, whose body is the avatar, the name and the coverage", () => {
+  it("leaves out the identity row for the cover, whose body is the avatar, the name and the period", () => {
     const node = frame("story", "cover");
     expect(within(node).queryByTestId("share-identity")).toBeNull();
     expect(within(node).getByTestId("share-footer")).toBeInTheDocument();
@@ -329,7 +344,7 @@ describe("what the card already says for itself (Ruling R30)", () => {
     expect(within(summary).queryByTestId("share-footer")).toBeNull();
   });
 
-  it.each(["totals", "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges"] as const)(
+  it.each(["tease", "totals", "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges"] as const)(
     "has the identity row and the foot for the %s card",
     (card) => {
       const node = frame("post", card);
@@ -338,7 +353,7 @@ describe("what the card already says for itself (Ruling R30)", () => {
     },
   );
 
-  it.each(["tease", "longest", "night", "highlight"] as const)("has the identity row and the foot for the %s card, which the redesign adds", (card) => {
+  it.each(["longest", "night", "highlight"] as const)("has the identity row and the foot for the %s card, which the redesign adds", (card) => {
     const { container } = render(<ShareFrame ctx={ctx} size="story" view={viewWithId(card)}><p>本文</p></ShareFrame>);
     expect(within(container).getByTestId("share-identity")).toBeInTheDocument();
     expect(within(container).getByTestId("share-footer")).toBeInTheDocument();
@@ -671,15 +686,12 @@ describe("the browser's text size", () => {
     expect(sizedByTheTextSize(container)).toEqual(["text-base", "rounded-md", "rounded-[0.5rem]", "w-[10rem]"]);
   });
 
-  // The page's own type is the browser's: the name on the cover is 1 rem and the cells of the hours' grid have a named radius there.
+  // The page's own type is the browser's: the name on the cover is set in the text size's scale there (1.125 rem, the theme's `text-lg`), and
+  // in pixels in an image, which is what the test above holds the frames to.
   it("leaves the page's own convention alone", () => {
     const cover = cardViews(recapContext()).find((view) => view.id === "cover")!;
     const { container } = render(<CardBody view={cover} mode="page" ctx={recapContext()} />);
-    expect(sizedByTheTextSize(container)).toContain("text-base");
-    cleanup();
-    const totals = cardViews(recapContext()).find((view) => view.id === "totals")!;
-    const page = render(<CardBody view={totals} mode="page" ctx={recapContext()} />);
-    expect(sizedByTheTextSize(page.container)).toContain("rounded-md");
+    expect(sizedByTheTextSize(container)).toContain("text-lg");
   });
 });
 

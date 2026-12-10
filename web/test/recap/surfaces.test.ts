@@ -3,7 +3,7 @@ import { LEGACY_CARDS, SURFACE_OF, paletteVars, surfaceOf, type Surface } from "
 import { DEFAULT_PALETTE, PALETTE_ROLES, checkPalette, contrastRatio, paletteOf, type Palette } from "@/lib/recap/palette";
 import type { DeckCardId } from "@/lib/recap/views/context";
 import { cardViews, type CardView } from "@/lib/recap/views/labels";
-import { recapContext, yearDocument } from "../fixtures/recap";
+import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
 import { GLOBALS_CSS, allDeclarationsOf, customPropertiesOf } from "./css";
 
 // The frame of the recap deck (spec §6): which surface each card is painted on, and how the palette reaches the page as CSS variables.
@@ -41,22 +41,39 @@ describe("the surface of each card", () => {
   });
 
   it("keeps a card on the night until it is redrawn, and the year calendar always in this release", () => {
+    // Task 8 took the cover and the totals off the list: they are on their own surfaces, and the tease never was on it.
     expect([...LEGACY_CARDS].sort()).toEqual([
-      "archetype", "badges", "bookends", "calendar", "cover", "milestones", "platforms", "records", "rhythm", "series", "summary", "totals",
+      "archetype", "badges", "bookends", "calendar", "milestones", "platforms", "records", "rhythm", "series", "summary",
     ]);
     expect(surfaceOf(viewOf("calendar"))).toBe("night");
-    expect(surfaceOf(viewOf("cover"))).toBe("night");
-    // Every card that has a component today is on the list (P15), so none of the year's twelve is on a surface of its own yet.
-    expect(yearViews).toHaveLength(12);
-    expect(yearViews.map((view) => surfaceOf(view))).toEqual(yearViews.map(() => "night"));
+    expect(surfaceOf(viewOf("rhythm"))).toBe("night");
+    // The year's twelve cards and the tease: the three that are redrawn are on their own surfaces, and the ten that are not are on the night.
+    expect(yearViews).toHaveLength(13);
+    expect(yearViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
+      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "night"], ["calendar", "night"], ["records", "night"],
+      ["bookends", "night"], ["series", "night"], ["platforms", "night"], ["milestones", "night"], ["archetype", "night"], ["badges", "night"],
+      ["summary", "night"],
+    ]);
+  });
+
+  // The cover and the totals leave the night (spec §7.1: the cover is light, the totals the VTuber's own base), and the tease is soft.
+  it("leaves the cover, the tease and the totals off the night", () => {
+    expect(LEGACY_CARDS.has("cover")).toBe(false);
+    expect(LEGACY_CARDS.has("tease")).toBe(false);
+    expect(LEGACY_CARDS.has("totals")).toBe(false);
+    expect(surfaceOf(viewOf("cover"))).toBe("light");
+    expect(surfaceOf(viewOf("tease"))).toBe("soft");
+    expect(surfaceOf(viewOf("totals"))).toBe("base");
+    const month = cardViews(recapContext(monthDocument()));
+    expect(month.slice(0, 3).map((view) => surfaceOf(view))).toEqual(["light", "soft", "base"]);
   });
 
   it("gives a card its own surface once its id is off the list", () => {
     const listed = LEGACY_CARDS.has.bind(LEGACY_CARDS);
-    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "cover" && id !== "totals" && listed(id));
-    expect(surfaceOf(viewOf("cover"))).toBe("light");
-    expect(surfaceOf(viewOf("totals"))).toBe("base");
-    expect(surfaceOf(viewOf("rhythm"))).toBe("night");
+    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "rhythm" && id !== "bookends" && listed(id));
+    expect(surfaceOf(viewOf("rhythm"))).toBe("soft");
+    expect(surfaceOf(viewOf("bookends"))).toBe("light");
+    expect(surfaceOf(viewOf("series"))).toBe("night");
   });
 
   it("keeps the year's calendar, which has no `variant`, on the night when the list no longer holds `calendar`", () => {

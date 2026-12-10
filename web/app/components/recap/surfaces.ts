@@ -31,11 +31,12 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
 };
 
 /**
- * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign. A card lies on
- * the night, inside the light deck, until its task has redrawn it and taken its id off this list (Tasks 8 to 12).
+ * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign, but for the ones
+ * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list). A card lies on the
+ * night, inside the light deck, until its task has redrawn it and taken its id off this list (Tasks 9 to 12).
  */
 export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>([
-  "cover", "totals", "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
+  "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
 ]);
 
 /**

@@ -1,5 +1,5 @@
-// The view models of the cover, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6). Each holds every
-// string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
+// The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4).
+// Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
 // narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
 import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, wholeHours } from "../format";
 import {
@@ -8,7 +8,12 @@ import {
 } from "./context";
 
 export interface CoverView extends CardBase {
-  id: "cover"; avatar: string | null; name: string; group: string; coverage: string; note: string;
+  id: "cover"; avatar: string | null; name: string;
+  /** The number of the recap, printed under the photo like a collectible's: 「No.2026-11」. */
+  no: string;
+  /** The period over what it is, on two lines: 「2026 年 11 月」 and 「直播回顧」. */
+  period: readonly [string, string];
+  coverage: string; note: string;
   linksHeading: string | null; links: { label: string; href: string }[]; hint: string;
 }
 
@@ -41,7 +46,8 @@ export function coverView(ctx: RecapContext): CoverView {
     id: "cover", label: "封面", headline: words.title, shareLine: null,
     avatar: doc.channel.avatar,
     name: doc.channel.displayName,
-    group: doc.channel.group?.trim() || "個人勢",
+    no: words.no,
+    period: [words.name, "直播回顧"],
     coverage: coverageText(doc.coverage, doc.period),
     note: "數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播",
     linksHeading: links.length > 0 ? heading : null,
@@ -50,47 +56,56 @@ export function coverView(ctx: RecapContext): CoverView {
   };
 }
 
+export interface TeaseView extends CardBase {
+  id: "tease"; avatar: string | null;
+  /** For the sticker, whose picture is the channel's initial where the avatar cannot be had (a share image draws what the panel could fetch). */
+  name: string;
+  /**
+   * The question as two phrases that a line breaks between, and never inside the first one's comma: 「11 月，汐月ミナ」 and 「一共播了多久？」.
+   * The headline is the two that a space joins, which is what a reader is read.
+   */
+  phrases: readonly [string, string];
+  hint: string;
+}
+
+/**
+ * The tease (spec §7.3) asks how long the VTuber streamed before the totals say it. It knows the name and the period and nothing else, since
+ * its image is a teaser that a fan may post: no number of the recap is on it.
+ */
+export function teaseView(ctx: RecapContext): TeaseView {
+  const { doc } = ctx;
+  const phrases = [`${periodWords(doc.period).when}，${doc.channel.displayName}`, "一共播了多久？"] as const;
+  return {
+    id: "tease", label: "猜猜看", headline: phrases.join(" "), shareLine: phrases[1],
+    avatar: doc.channel.avatar,
+    name: doc.channel.displayName,
+    phrases,
+    hint: "先猜猜看，下一張揭曉",
+  };
+}
+
 export interface TotalsView extends CardBase {
-  id: "totals"; lead: string; hours: string; conversion: string | null;
-  grid: { cells: number; unit: "day" | "week"; lastFill: number; caption: string; ariaLabel: string } | null;
+  id: "totals"; lead: string;
+  /** The hours as the card writes them, 「1,620」, and as the number that the counter counts up to. */
+  hours: string; hoursValue: number;
+  /** What the hours come to, as the two lines that it is said in, the break at the comma: null under a day. */
+  conversion: readonly [string, string] | null;
   boxes: [Box, Box];
 }
 
 const DAY_HOURS = 24;
-const WEEK_HOURS = 7 * DAY_HOURS;
-/** Past this many day cells, which is 8 rows of 7, the grid counts weeks instead (UI §6.2). */
-const MAX_DAY_CELLS = 56;
 
-/**
- * The squares that make the hours easier to feel: one a day, or one a week past 56 days. The last square is filled by
- * the share of it the hours cover, and it is full, not empty, when they come out even. It is counted in whole hours,
- * the hours the card shows.
- */
-function hoursGrid(hours: number): NonNullable<TotalsView["grid"]> {
-  const unit = Math.ceil(hours / DAY_HOURS) > MAX_DAY_CELLS ? "week" : "day";
-  const cellHours = unit === "day" ? DAY_HOURS : WEEK_HOURS;
-  const cells = Math.ceil(hours / cellHours);
-  const caption = unit === "day" ? "一格是一整天" : "一格是一週";
-  return {
-    cells, unit,
-    lastFill: (hours - (cells - 1) * cellHours) / cellHours,
-    caption,
-    ariaLabel: `等於連續播了 ${daysAndHours(hours)}，${caption}`,
-  };
-}
-
-/** Under a day there is nothing to convert, so the sentence and the grid are left out (UI §6.2). */
+/** Under a day there is nothing to convert, so the sentence is left out (UI §6.2). */
 export function totalsView(ctx: RecapContext): TotalsView {
   const { doc } = ctx;
   const hours = wholeHours(doc.totals.minutes);
   const headline = `${formatCount(hours)} 小時`;
-  const converts = hours >= DAY_HOURS;
   return {
     id: "totals", label: "直播時數", headline, shareLine: `一共播了 ${headline}`,
-    lead: `${periodWords(doc.period).span}，${doc.channel.displayName}一共播了`,
+    lead: `${periodWords(doc.period).when}，${doc.channel.displayName}一共播了`,
     hours: formatCount(hours),
-    conversion: converts ? `等於不吃不睡，連續播了 ${daysAndHours(hours)}` : null,
-    grid: converts ? hoursGrid(hours) : null,
+    hoursValue: hours,
+    conversion: hours >= DAY_HOURS ? ["等於不吃不睡，", `連續播了 ${daysAndHours(hours)}`] : null,
     boxes: [
       { value: formatCount(doc.totals.sessions), label: "場直播" },
       { value: formatCount(doc.totals.activeDays), label: "天有開台" },

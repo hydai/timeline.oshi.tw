@@ -16,6 +16,11 @@ import { BANNED_WORDS, wordsOf } from "./copy-guard";
 const YEAR_URL = "https://timeline.oshi.tw/recap/2026/mina";
 const MONTH_URL = "https://timeline.oshi.tw/recap/2026/mina?month=11";
 
+/** The cards of the year's deck, in order: the document's twelve, and the tease right after the cover (spec §8.1). */
+const YEAR_DECK = [
+  "cover", "tease", "totals", "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
+];
+
 /** The badge as the Worker writes it, with these fields changed, named under these rules for a year. */
 const item = (badge: Partial<Badge>, rules: RecapRulesSnapshot = RULES) =>
   badgeItem({ id: "hours", tier: 1, value: null, from: null, to: null, ...badge }, rules, periodWords(yearDocument().period));
@@ -350,13 +355,13 @@ describe("the badges card", () => {
     doc.badges = [unknownBadge("nightOwl"), unknownBadge("constructor")];
     expect(() => badgesView(recapContext(doc))).toThrow("recap card badges has no data");
     expect(summaryView(recapContext(doc))).toMatchObject({ badges: [] });
-    expect(cardViews(recapContext(doc)).map((v) => v.id)).toEqual(yearDocument().cards.filter((id) => id !== "badges"));
+    expect(cardViews(recapContext(doc)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "badges"));
   });
 
   it("leaves the card out of the deck for an empty list of badges as well, but not for a block that is null", () => {
     const empty = yearDocument();
     empty.badges = [];
-    expect(cardViews(recapContext(empty)).map((v) => v.id)).toEqual(yearDocument().cards.filter((id) => id !== "badges"));
+    expect(cardViews(recapContext(empty)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "badges"));
     const none = yearDocument();
     none.badges = null;
     expect(() => cardViews(recapContext(none))).toThrow("recap card badges has no data");
@@ -486,25 +491,41 @@ describe("the summary card", () => {
 });
 
 describe("the list of cards", () => {
-  it("follows the document's list, one view for each card", () => {
+  // Each id of the document's list becomes the deck's views for it (spec §7.1): the cover brings the tease with it, and every other card
+  // is its one view.
+  it("follows the document's list, the views of each card in its place", () => {
     const views = cardViews(recapContext());
-    expect(views.map((v) => v.id)).toEqual(yearDocument().cards);
-    expect(views).toHaveLength(12);
-    expect(cardViews(recapContext(monthDocument())).map((v) => v.id)).toEqual(["cover", "totals", "calendar", "records", "bookends", "summary"]);
+    expect(views.map((v) => v.id)).toEqual(YEAR_DECK);
+    expect(views).toHaveLength(13);
+    expect(cardViews(recapContext(monthDocument())).map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "records", "bookends", "summary"]);
     const reordered = yearDocument(); reordered.cards = ["summary", "cover", "badges"];
-    expect(cardViews(recapContext(reordered)).map((v) => v.id)).toEqual(["summary", "cover", "badges"]);
+    expect(cardViews(recapContext(reordered)).map((v) => v.id)).toEqual(["summary", "cover", "tease", "badges"]);
     const none = yearDocument(); none.cards = [];
     expect(cardViews(recapContext(none))).toEqual([]);
   });
 
+  it("puts the tease right after the cover", () => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      expect(cardViews(ctx).map((v) => v.id).slice(0, 3)).toEqual(["cover", "tease", "totals"]);
+    }
+    const [cover, tease] = cardViews(recapContext(monthDocument()));
+    expect(cover!.id).toBe("cover");
+    expect(tease).toMatchObject({ id: "tease", label: "猜猜看", phrases: ["11 月，汐月ミナ", "一共播了多久？"] });
+  });
+
+  it("makes no tease for a deck with no cover, since the tease follows it", () => {
+    const noCover = yearDocument(); noCover.cards = ["totals", "summary"];
+    expect(cardViews(recapContext(noCover)).map((v) => v.id)).toEqual(["totals", "summary"]);
+  });
+
   it("skips the cards it does not draw: the ones of phase 2, and any id it does not know", () => {
     const phase2 = yearDocument(); phase2.cards = ["cover", "songs", "summary"];
-    expect(cardViews(recapContext(phase2)).map((v) => v.id)).toEqual(["cover", "summary"]);
+    expect(cardViews(recapContext(phase2)).map((v) => v.id)).toEqual(["cover", "tease", "summary"]);
     const growth = yearDocument(); growth.cards = ["cover", "growth", "totals"];
-    expect(cardViews(recapContext(growth)).map((v) => v.id)).toEqual(["cover", "totals"]);
+    expect(cardViews(recapContext(growth)).map((v) => v.id)).toEqual(["cover", "tease", "totals"]);
     // An id from a Worker newer than this page, and names an object has of its own: none of them is a card.
     const unknown = yearDocument(); unknown.cards = ["cover", "wrapped", "constructor", "toString", "__proto__", "summary"] as string[] as CardId[];
-    expect(cardViews(recapContext(unknown)).map((v) => v.id)).toEqual(["cover", "summary"]);
+    expect(cardViews(recapContext(unknown)).map((v) => v.id)).toEqual(["cover", "tease", "summary"]);
   });
 
   it.each([
@@ -548,10 +569,18 @@ describe("the share text", () => {
 
   it("names the month, and still ends with the hashtag of its year", () => {
     const ctx = recapContext(monthDocument());
-    const [cover, , , , bookends] = cardViews(ctx);
+    const [cover, , , , , bookends] = cardViews(ctx);
+    expect(bookends!.id).toBe("bookends");
     expect(shareText(ctx, bookends!, `${MONTH_URL}#bookends`))
       .toBe(`汐月ミナ的 2026 年 11 月直播回顧：從 11/1 一路播到 11/30 ${MONTH_URL}#bookends #2026直播回顧`);
     expect(shareText(ctx, cover!, MONTH_URL)).toBe(`汐月ミナ的 2026 年 11 月直播回顧 ${MONTH_URL} #2026直播回顧`);
+  });
+
+  // 「每張卡都要能分享」: shared, the tease is a teaser, and its text asks the question and tells no answer.
+  it("asks the question of the tease, which is a teaser to post", () => {
+    const ctx = recapContext(monthDocument());
+    const tease = cardViews(ctx).find((v) => v.id === "tease")!;
+    expect(shareText(ctx, tease, `${MONTH_URL}#tease`)).toBe(`汐月ミナ的 2026 年 11 月直播回顧：一共播了多久？ ${MONTH_URL}#tease #2026直播回顧`);
   });
 
   it("takes the hashtag from the year of the period", () => {
@@ -598,7 +627,8 @@ describe("the views as one union", () => {
   function ownField(view: CardView) {
     switch (view.id) {
       case "cover": return view.avatar;
-      case "totals": return view.grid;
+      case "tease": return view.phrases;
+      case "totals": return view.hoursValue;
       case "rhythm": return view.peakHour;
       case "calendar": return view.months.length;
       case "records": return view.rows.length;
@@ -618,14 +648,14 @@ describe("the views as one union", () => {
 
   it("is told apart by the id, so each case reads its own view's fields", () => {
     expect(cardViews(recapContext()).map(ownField)).toEqual([
-      "https://yt3.ggpht.com/mina-fictional=s800", expect.objectContaining({ cells: 22, unit: "day" }), 22, 12, 3, "中間還有 180 場", 3, 2, 2,
+      "https://yt3.ggpht.com/mina-fictional=s800", ["2026 年，汐月ミナ", "一共播了多久？"], 512, 22, 12, 3, "中間還有 180 場", 3, 2, 2,
       "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 2, "512",
     ]);
   });
 
   it("gives every view the id of its card, and the card's own label", () => {
     expect(cardViews(recapContext()).map((v) => [v.id, v.label])).toEqual([
-      ["cover", "封面"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["records", "紀錄"], ["bookends", "第一場和最後一場"],
+      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["records", "紀錄"], ["bookends", "第一場和最後一場"],
       ["series", "招牌節目"], ["platforms", "YouTube 和 Twitch"], ["milestones", "里程碑"], ["archetype", "型態"], ["badges", "成就"], ["summary", "總結"],
     ]);
   });

@@ -4,14 +4,11 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CalendarCard } from "@/app/components/recap/cards/CalendarCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
-import { CoverCard } from "@/app/components/recap/cards/CoverCard";
 import { PANEL, PANEL_PILL } from "@/app/components/recap/cards/panel";
 import { RecordsCard } from "@/app/components/recap/cards/RecordsCard";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
-import { TotalsCard } from "@/app/components/recap/cards/TotalsCard";
 import type { RecapContext } from "@/lib/recap/views/context";
-import { coverView, totalsView } from "@/lib/recap/views/basics";
 import { summaryView } from "@/lib/recap/views/labels";
 import { calendarView, recordsView, rhythmView } from "@/lib/recap/views/time";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
@@ -914,11 +911,10 @@ describe("the panel classes", () => {
     expect(PANEL_PILL).toBe("rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[rgba(255,255,255,0.08)]");
   });
 
+  // The cover and the totals are drawn on their own surfaces now (Task 8), with the palette's colours: they have no panel of the night's.
   it("are what every card that has a panel or a pill is made with", () => {
     const ctx = recapContext();
     const cards: [string, ReactElement][] = [
-      ["cover", <CoverCard key="cover" view={coverView(ctx)} mode="page" />],
-      ["totals", <TotalsCard key="totals" view={totalsView(ctx)} mode="page" />],
       ["summary", <SummaryCard key="summary" view={summaryView(ctx)} mode="page" />],
       ["rhythm", rhythmCard("page")],
       ["calendar", calendarCard("page")],
