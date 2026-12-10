@@ -11,6 +11,7 @@ import { PlatformsCard } from "./PlatformsCard";
 import { RecordsCard } from "./RecordsCard";
 import { RhythmCard } from "./RhythmCard";
 import { SeriesCard } from "./SeriesCard";
+import { StampsCard } from "./StampsCard";
 import { SummaryCard } from "./SummaryCard";
 import { TeaseCard } from "./TeaseCard";
 import { TotalsCard } from "./TotalsCard";
@@ -32,7 +33,8 @@ export const CardBody = memo(function CardBody({ view, mode }: { view: CardView;
     case "tease": return <TeaseCard view={view} mode={mode} />;
     case "totals": return <TotalsCard view={view} mode={mode} />;
     case "rhythm": return <RhythmCard view={view} mode={mode} />;
-    case "calendar": return <CalendarCard view={view} mode={mode} />;
+    // A month's calendar is its stamp card, and a year keeps the calendar it has: the stamp card is the one with a `variant`.
+    case "calendar": return "variant" in view ? <StampsCard view={view} mode={mode} /> : <CalendarCard view={view} mode={mode} />;
     case "records": return <RecordsCard view={view} mode={mode} />;
     case "bookends": return <BookendsCard view={view} mode={mode} />;
     case "series": return <SeriesCard view={view} mode={mode} />;

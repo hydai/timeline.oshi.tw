@@ -1,6 +1,7 @@
-// The view models of the rhythm, the calendar and the records cards (UI §6.3, §6.4 and §6.5). Each holds every string and
-// chart value its card shows, so the page, the share images and the share text cannot disagree. Each view narrows `id` to
-// its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
+// The view models of the rhythm, the calendar and the records cards (UI §6.3, §6.4 and §6.5), and the stamp card that a month's calendar
+// is in the deck (spec §7.5). Each holds every string and chart value its card shows, so the page, the share images and the share text
+// cannot disagree. Each view narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone
+// cannot do; the calendar card has two views, which tell each other apart by the `variant` that only the stamp card has.
 import { STREAK_HEADLINE_MIN_DAYS, TYPICAL_START_MIN_SHARE } from "../config";
 import {
   formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, spokenHour, spokenSignOff, spokenSlot, taipeiDate, weekdayName,
@@ -114,10 +115,10 @@ function sundayIndex(date: string): number {
 }
 
 /** A month's days in rows of seven that start on Sunday. The first row and the last are padded with null where the month does not reach. */
-function weeksOf(days: CalendarDay[]): (CalendarDay | null)[][] {
+function weeksOf<Day extends { date: string }>(days: Day[]): (Day | null)[][] {
   const first = days[0];
   if (!first) return [];
-  const cells: (CalendarDay | null)[] = [...new Array<null>(sundayIndex(first.date)).fill(null), ...days];
+  const cells: (Day | null)[] = [...new Array<null>(sundayIndex(first.date)).fill(null), ...days];
   while (cells.length % 7 !== 0) cells.push(null);
   return Array.from({ length: cells.length / 7 }, (_, week) => cells.slice(week * 7, (week + 1) * 7));
 }
@@ -203,6 +204,74 @@ export function calendarView(ctx: RecapContext): CalendarView {
         month: `${index + 1} 月`, sessions: `${formatCount(sessions)} 場`, hours: totalHours(minutes),
       }))
       : null,
+  };
+}
+
+/** One day of a stamp card: streamed (it gets a stamp), in the longest streak (the band runs under it), and the busiest day (the ring is round it). */
+export interface StampDay { date: string; day: number; stamped: boolean; streak: boolean; busiest: boolean }
+
+/**
+ * A month's calendar as the deck draws it (spec §7.5): a collector's card with a stamp on each day that was streamed. The calendar of a year
+ * has no variant and the stamp card has one, so the two views of the card tell each other apart by `"variant" in view`, while `id` stays the
+ * address of the card. A day is stamped, or not: the hours of each day are not on the card, and wait in `table` for a screen reader (§13).
+ */
+export interface StampsView extends CardBase {
+  id: "calendar"; variant: "stamps";
+  /** 「11 月，汐月ミナ有」, then the days as the number the card sets large, 「17」, and the unit beside it. */
+  lead: string; days: string; unit: "天開台";
+  /** 「11/14 到 11/21 連開 8 天」, for the pill, from three days in a row; null under that. */
+  streak: string | null;
+  /** The title bar of the card, 「汐月ミナ 集點卡」, and the month it is dated, 「2026.11」. `name` is the VTuber's alone: the bar is set by its width. */
+  title: string; stamp: string; name: string;
+  weeks: (StampDay | null)[][];
+  /** The last sentence, 「11/22 播最久，播了 8.0 小時」; null when the month has no records, which also leaves the ring out. */
+  busiest: string | null;
+  /** What the card is to a screen reader, which reads it as one picture; the hours of each day are in `table`. */
+  ariaLabel: string;
+  table: { date: string; hours: string }[];
+}
+
+/** 「11/22 播最久，播了 8.0 小時」, or 「11/21 播最久，2 場加起來 6.4 小時」 when the day held more than one stream (spec §7.5). */
+function busiestSentence({ date, minutes, sessions }: { date: string; minutes: number; sessions: number }): string {
+  const hours = `${formatHours1(minutes)} 小時`;
+  return sessions === 1 ? `${monthDay(date)} 播最久，播了 ${hours}` : `${monthDay(date)} 播最久，${formatCount(sessions)} 場加起來 ${hours}`;
+}
+
+/**
+ * The stamp card of a month. A day is stamped when it has minutes (`dayMinutes`), the longest streak is banded from two days as the
+ * calendar outlines it and named on a pill from three (`STREAK_HEADLINE_MIN_DAYS`, UI §6.4), and the busiest day, which `records` names,
+ * is ringed and said under the card. A month without a records block has neither the ring nor the sentence. The number of days is the
+ * totals', as the headline of the calendar's fallback has it.
+ */
+export function stampsView(ctx: RecapContext): StampsView {
+  const { doc } = ctx;
+  const { calendar, records } = doc;
+  if (!calendar) throw new Error("recap card calendar has no data");
+  const words = periodWords(doc.period);
+  const { streak } = calendar;
+  const bandStreak = streak.days >= MIN_RUN_DAYS;
+  const busiestDay = records?.busiestDay ?? null;
+  const dates = calendar.dayMinutes.map((_, offset) => shiftDayKey(doc.period.from, offset));
+  const days = calendar.dayMinutes.map((minutes, offset): StampDay => {
+    const date = dates[offset]!;
+    return {
+      date, day: Number(date.slice(8)), stamped: minutes > 0,
+      streak: bandStreak && date >= streak.from && date <= streak.to, busiest: busiestDay?.date === date,
+    };
+  });
+  const activeDays = formatCount(doc.totals.activeDays);
+  const headline = `${words.when}有 ${activeDays} 天開台`;
+  return {
+    id: "calendar", variant: "stamps", label: "集點卡", headline, shareLine: headline,
+    lead: `${words.when}，${doc.channel.displayName}有`, days: activeDays, unit: "天開台",
+    streak: streak.days >= STREAK_HEADLINE_MIN_DAYS ? `${monthDay(streak.from)} 到 ${monthDay(streak.to)} 連開 ${formatCount(streak.days)} 天` : null,
+    title: `${doc.channel.displayName} 集點卡`, stamp: words.dotted, name: doc.channel.displayName,
+    weeks: weeksOf(days),
+    busiest: busiestDay ? busiestSentence(busiestDay) : null,
+    ariaLabel: headline,
+    table: calendar.dayMinutes.map((minutes, offset) => ({
+      date: monthDayWeekday(dates[offset]!), hours: minutes > 0 ? `${formatHours1(minutes)} 小時` : "沒開台",
+    })),
   };
 }
 

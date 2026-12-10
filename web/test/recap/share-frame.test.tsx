@@ -98,6 +98,27 @@ describe("the surface of a frame", () => {
     }
   });
 
+  // Task 9: a month's calendar is the stamp card, which is redrawn, so its frame is the light paper with the list as it is. The calendar of
+  // a year has no `variant`, is not redrawn, and stays on the night.
+  it.each(["story", "post"] as const)("is the light of the stamp card of a month, and the night of the calendar of a year, in a %s", (size) => {
+    const stamps = viewOf("calendar", monthCtx);
+    expect(stamps).toMatchObject({ variant: "stamps" });
+    const { container } = render(
+      <ShareFrame ctx={monthCtx} size={size} view={stamps}>
+        <CardBody view={stamps} mode={size} ctx={monthCtx} />
+      </ShareFrame>,
+    );
+    const root = container.firstElementChild!;
+    expect(root).toHaveClass("recap-surface-light", "overflow-hidden");
+    expect(root.classList.contains("recap-night")).toBe(false);
+    // The frame draws the card whole: every stamp is in it, and none waits for the page's motion.
+    expect(root.querySelectorAll(".recap-stamp")).toHaveLength(17);
+    expect(root.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+    cleanup();
+    const year = render(<ShareFrame ctx={ctx} size={size} view={viewOf("calendar")}><p>本文</p></ShareFrame>);
+    expect(year.container.firstElementChild).toHaveClass("recap-surface-night", "recap-night");
+  });
+
   // Task 5's way: take the cards off the list of the ones that are not redrawn, and each lies on its own surface.
   it.each(["story", "post"] as const)("is the card's own surface once it is redrawn, in a %s", (size) => {
     vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);

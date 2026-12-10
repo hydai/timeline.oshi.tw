@@ -41,13 +41,15 @@ describe("the surface of each card", () => {
   });
 
   it("keeps a card on the night until it is redrawn, and the year calendar always in this release", () => {
-    // Task 8 took the cover and the totals off the list: they are on their own surfaces, and the tease never was on it.
+    // Task 8 took the cover and the totals off the list: they are on their own surfaces, and the tease never was on it. Task 9 took the
+    // calendar off it, for a month's calendar is the stamp card, which is redrawn: the calendar of a year has no `variant`, and is on the night.
     expect([...LEGACY_CARDS].sort()).toEqual([
-      "archetype", "badges", "bookends", "calendar", "milestones", "platforms", "records", "rhythm", "series", "summary",
+      "archetype", "badges", "bookends", "milestones", "platforms", "records", "rhythm", "series", "summary",
     ]);
     expect(surfaceOf(viewOf("calendar"))).toBe("night");
     expect(surfaceOf(viewOf("rhythm"))).toBe("night");
-    // The year's twelve cards and the tease: the three that are redrawn are on their own surfaces, and the ten that are not are on the night.
+    // The year's twelve cards and the tease: the three that are redrawn are on their own surfaces, and the ten that are not are on the night
+    // (the calendar of a year is not redrawn, though its id is off the list).
     expect(yearViews).toHaveLength(13);
     expect(yearViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
       ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "night"], ["calendar", "night"], ["records", "night"],
@@ -68,6 +70,20 @@ describe("the surface of each card", () => {
     expect(month.slice(0, 3).map((view) => surfaceOf(view))).toEqual(["light", "soft", "base"]);
   });
 
+  // Task 9 redraws the calendar of a month as the stamp card, on the light surface of spec §7.1, and leaves a year's on the night.
+  it("lays a month's stamp card on the light surface, and a year's calendar on the night", () => {
+    expect(LEGACY_CARDS.has("calendar")).toBe(false);
+    const month = cardViews(recapContext(monthDocument()));
+    const calendar = month.find((view) => view.id === "calendar")!;
+    expect(calendar).toMatchObject({ variant: "stamps" });
+    expect(surfaceOf(calendar)).toBe("light");
+    expect(surfaceOf(viewOf("calendar"))).toBe("night");
+    expect(month.map((view) => [view.id, surfaceOf(view)])).toEqual([
+      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["calendar", "light"], ["records", "night"], ["bookends", "night"],
+      ["summary", "night"],
+    ]);
+  });
+
   it("gives a card its own surface once its id is off the list", () => {
     const listed = LEGACY_CARDS.has.bind(LEGACY_CARDS);
     vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "rhythm" && id !== "bookends" && listed(id));
@@ -80,8 +96,10 @@ describe("the surface of each card", () => {
     vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
     const calendar = viewOf("calendar");
     expect(surfaceOf(calendar)).toBe("night");
-    // A month's stamp card carries a `variant` (Task 9 gives the view one), and is the light card of spec §7.1.
-    expect(surfaceOf({ ...calendar, variant: "stamps" } as unknown as CardView)).toBe("light");
+    // A month's stamp card carries a `variant`, and is the light card of spec §7.1.
+    const stamps = cardViews(recapContext(monthDocument())).find((view) => view.id === "calendar")!;
+    expect(stamps).toMatchObject({ variant: "stamps" });
+    expect(surfaceOf(stamps)).toBe("light");
     // The cards with no `variant` of their own are not held on the night by the rule for the calendar.
     expect(surfaceOf(viewOf("cover"))).toBe("light");
   });

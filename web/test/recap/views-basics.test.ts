@@ -56,6 +56,13 @@ describe("period words", () => {
     expect(periodWords(monthDocument().period)).toMatchObject({ when: "11 月", no: "No.2026-11" });
   });
 
+  // The stamp card is dated like a card with a number on it: the year, and for a month its number after a point (「2026.11」).
+  it("dates a recap with a point between the year and the month", () => {
+    expect(periodWords(yearDocument().period).dotted).toBe("2026");
+    expect(periodWords(monthDocument().period).dotted).toBe("2026.11");
+    expect(periodWords({ id: "2026-03", kind: "month", from: "2026-03-01", to: "2026-03-31" }).dotted).toBe("2026.03");
+  });
+
   // The note at the foot of a share image says where the numbers stop by the day alone (「算到 11/30」), since the title above it has the year.
   it("says where the numbers stop by the day alone", () => {
     expect(periodWords(yearDocument().period).cutoffDay).toBe("算到 12/31");
@@ -70,14 +77,14 @@ describe("period words", () => {
   it("writes the month and the cutoff date without leading zeros", () => {
     expect(periodWords({ id: "2026-03", kind: "month", from: "2026-03-01", to: "2026-03-31" })).toEqual({
       isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoff: "算到 2026/3/31", cutoffDay: "算到 3/31", monthWord: "3 月",
-      when: "3 月", no: "No.2026-03",
+      when: "3 月", no: "No.2026-03", dotted: "2026.03",
     });
   });
 
   it("names a later year by its own number", () => {
     expect(periodWords({ id: "2027", kind: "year", from: "2027-01-01", to: "2027-12-31" })).toEqual({
       isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoff: "算到 2027/12/31", cutoffDay: "算到 12/31", monthWord: null,
-      when: "2027 年", no: "No.2027",
+      when: "2027 年", no: "No.2027", dotted: "2027",
     });
   });
 });

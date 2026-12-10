@@ -32,16 +32,18 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
 
 /**
  * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign, but for the ones
- * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list). A card lies on the
- * night, inside the light deck, until its task has redrawn it and taken its id off this list (Tasks 9 to 12).
+ * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list) and the calendar, which
+ * a month draws as the stamp card (Task 9). A card lies on the night, inside the light deck, until its task has redrawn it and taken its id
+ * off this list (Tasks 10 to 12).
  */
 export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>([
-  "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
+  "rhythm", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
 ]);
 
 /**
- * The surface a card lies on: the night while its card is one of the legacy ones, and its own once it is not. The calendar of a year has no
- * `variant`, as the stamp card of a month will, and it is drawn the old way in every release of the redesign that has a month alone.
+ * The surface a card lies on: the night while its card is one of the legacy ones, and its own once it is not. The calendar is not on the list,
+ * for the stamp card of a month is redrawn; the calendar of a year has no `variant`, as the stamp card has, and it is drawn the old way in
+ * every release of the redesign that has a month alone, so it stays on the night.
  */
 export function surfaceOf(view: CardView): Surface {
   if (LEGACY_CARDS.has(view.id)) return "night";

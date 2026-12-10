@@ -35,6 +35,8 @@ export interface PeriodWords {
   when: string;
   /** The number of the recap, which the cover prints on its photo card like a collectible's: 「No.2026-11」, a year's 「No.2026」. */
   no: string;
+  /** The period written as a card is dated, the month after a point with two digits: 「2026.11」, a year's 「2026」. */
+  dotted: string;
 }
 
 /** The year and the month come from the period's id, `2026` or `2026-11`; the cutoff is its last day. */
@@ -44,11 +46,12 @@ export function periodWords(period: Period): PeriodWords {
   const cutoffDay = `算到 ${monthDay(period.to)}`;
   const no = `No.${period.id}`;
   if (period.kind === "year") {
-    return { isMonth: false, span: "這一年", title: `${year} 直播回顧`, tag: `${year} 回顧`, name: year, cutoff, cutoffDay, monthWord: null, when: `${year} 年`, no };
+    return { isMonth: false, span: "這一年", title: `${year} 直播回顧`, tag: `${year} 回顧`, name: year, cutoff, cutoffDay, monthWord: null, when: `${year} 年`, no, dotted: year };
   }
   const monthWord = `${Number(period.id.slice(5))} 月`;
   const name = `${year} 年 ${monthWord}`;
-  return { isMonth: true, span: "這個月", title: `${name}直播回顧`, tag: name, name, cutoff, cutoffDay, monthWord, when: monthWord, no };
+  const dotted = `${year}.${period.id.slice(5).padStart(2, "0")}`;
+  return { isMonth: true, span: "這個月", title: `${name}直播回顧`, tag: name, name, cutoff, cutoffDay, monthWord, when: monthWord, no, dotted };
 }
 
 /**

@@ -30,8 +30,8 @@ const CARD = 660;
 const YEAR_LABELS = [
   "封面", "猜猜看", "直播時數", "作息", "年曆", "紀錄", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
 ];
-/** The month's: the cover, the tease, the totals, the calendar, the records, the first and last streams, and the summary. */
-const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"];
+/** The month's: the cover, the tease, the totals, the stamp card (the calendar), the records, the first and last streams, and the summary. */
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "紀錄", "第一場和最後一場", "總結"];
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 12;
 const MONTH_LAST = 6;
@@ -196,8 +196,17 @@ describe("the deck's surfaces", () => {
     redrawEveryCard();
     renderDeck({ ctx: recapContext(monthDocument()) });
     expect(MONTH_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "night", "soft", "light", "light",
+      "light", "soft", "base", "light", "soft", "light", "light",
     ]);
+  });
+
+  // Task 9 redrew a month's calendar as the stamp card: it is on the light with no night under it, whatever the list of the night's says,
+  // and the cards of the month that are not redrawn yet are on the night.
+  it("lays a month's stamp card on the light, with the cards that are not redrawn yet still on the night", () => {
+    renderDeck({ ctx: recapContext(monthDocument()) });
+    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "night", "night", "night"]);
+    expect(screen.getByRole("region", { name: "集點卡" }).firstElementChild!.classList.contains("recap-night")).toBe(false);
+    expect(within(screen.getByRole("region", { name: "集點卡" })).getByTestId("stamp-card")).toBeInTheDocument();
   });
 });
 

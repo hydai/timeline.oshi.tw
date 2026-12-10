@@ -9,7 +9,7 @@ import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
 import { crossedOn, highlightText } from "./highlight";
-import { calendarView, recordsView, rhythmView, type CalendarView, type RecordsView, type RhythmView } from "./time";
+import { calendarView, recordsView, rhythmView, stampsView, type CalendarView, type RecordsView, type RhythmView, type StampsView } from "./time";
 
 /** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
 export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
@@ -253,8 +253,8 @@ export function summaryView(ctx: RecapContext): SummaryView {
 }
 
 export type CardView =
-  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | RecordsView | BookendsView | SeriesView | PlatformsView | MilestonesView
-  | ArchetypeView | BadgesView | SummaryView;
+  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | RecordsView | BookendsView | SeriesView | PlatformsView
+  | MilestonesView | ArchetypeView | BadgesView | SummaryView;
 
 /** A card of the document that the deck draws: all of them but the two of phase 2. */
 type BuiltCardId = Exclude<CardId, "songs" | "growth">;
@@ -264,12 +264,14 @@ const single = (build: (ctx: RecapContext) => CardView) => (ctx: RecapContext): 
 
 /**
  * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
- * tease right after it, and every other card is its own view; a later card of the redesign changes one entry (`records` becomes the longest
- * stream and perhaps the night, `summary` the highlight and the summary). The compiler refuses an id of the document that has no entry.
+ * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), and every other card is its own view; a later
+ * card of the redesign changes one entry (`records` becomes the longest stream and perhaps the night, `summary` the highlight and the
+ * summary). The compiler refuses an id of the document that has no entry.
  */
 const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
   cover: (ctx) => [coverView(ctx), teaseView(ctx)],
-  totals: single(totalsView), rhythm: single(rhythmView), calendar: single(calendarView), records: single(recordsView),
+  totals: single(totalsView), rhythm: single(rhythmView), records: single(recordsView),
+  calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : calendarView(ctx))),
   bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
   archetype: single(archetypeView), badges: single(badgesView), summary: single(summaryView),
 };
