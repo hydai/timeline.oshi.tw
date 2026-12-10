@@ -9,6 +9,7 @@ import RecapHubPage, { generateMetadata } from "@/app/recap/page";
 import { channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
@@ -600,10 +601,10 @@ describe("while it loads, and in the exported page", () => {
 });
 
 describe("the page", () => {
-  const nothingPublished = (): RecapBuildData => ({ index: { ...recapIndex(), periods: [] }, document: () => null });
+  const nothingPublished = (): RecapBuildData => ({ index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
 
   it("has the title and the generic link preview of the newest published year, for the page's address", () => {
-    build.data = { index: recapIndex(), document: () => null };
+    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
     expect(generateMetadata()).toMatchObject({
       title: "直播回顧｜timeline.oshi.tw",
       alternates: { canonical: "https://timeline.oshi.tw/recap" },

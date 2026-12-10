@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import RecapAboutPage, { generateMetadata } from "@/app/recap/about/page";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { EMPTY_RECAP_INDEX, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex, RecapRulesSnapshot } from "@/lib/recap/types";
 import { recapIndex } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
@@ -113,7 +114,7 @@ function lateRules(): RecapRulesSnapshot {
 }
 
 /** What the build read: the index, with nothing published unless a test says so, and no documents. */
-const built = (index: RecapIndex = EMPTY_RECAP_INDEX): RecapBuildData => ({ index, document: () => null });
+const built = (index: RecapIndex = EMPTY_RECAP_INDEX): RecapBuildData => ({ index, document: () => null, palette: () => DEFAULT_PALETTE });
 
 const region = (name: string) => screen.getByRole("region", { name });
 const items = (name: string) => within(region(name)).getAllByRole("listitem").map((item) => item.textContent);

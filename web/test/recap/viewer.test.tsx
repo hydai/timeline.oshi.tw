@@ -11,6 +11,7 @@ import RecapPage, { dynamicParams, generateMetadata, generateStaticParams } from
 import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { RECAP_BASE_URL, recapDocumentUrl, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import { recapMetadata } from "@/lib/recap/metadata";
 import type { BadgeId, RecapDocument, RecapIndex } from "@/lib/recap/types";
 import { MINA_ID, MINA_SLUG, monthDocument, recapIndex, yearDocument } from "../fixtures/recap";
@@ -570,7 +571,7 @@ describe("the page of a recap", () => {
   function buildDataListing(id: string, displayName: string): RecapBuildData {
     const index = recapIndex();
     for (const period of index.periods) period.channels = [{ id, displayName }];
-    return { index, document: () => null };
+    return { index, document: () => null, palette: () => DEFAULT_PALETTE };
   }
 
   beforeEach(() => { build.data = buildDataListing(HITOMI_ID, "実Hitomi"); });

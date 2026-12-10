@@ -14,6 +14,7 @@ import { OgGeneric, OgSummary } from "@/app/recap/og/OgImages";
 import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { genericRecapMetadata, recapMetadata } from "@/lib/recap/metadata";
+import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import {
   GENERIC_OG_FILE, OG_LAYOUT_VERSION, avatarDataUrl, buildContext, ogFileFor, ogFonts, ogImagePath, personalOgFiles, textOf,
 } from "@/lib/recap/og";
@@ -57,11 +58,12 @@ function buildOf(documents: RecapDocument[], listed: string[] = documents.map((d
   return {
     index,
     document: (periodId, channelId) => documents.find((doc) => doc.period.id === periodId && doc.channel.id === channelId) ?? null,
+    palette: () => DEFAULT_PALETTE,
   };
 }
 
 /** What the build read while nothing is published. */
-const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null });
+const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
 
 /** The first 24 bytes of a PNG that is `width` × `height`: its signature and the start of its IHDR chunk, which is all that tells the size. */
 function pngHeader(width: number, height: number): Buffer {

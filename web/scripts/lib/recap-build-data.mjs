@@ -4,9 +4,11 @@
 // runtime, so this snapshot only feeds build-time metadata.
 //
 // This file cannot import TypeScript, so it writes what it downloads and build-data.ts checks it when it reads
-// it. It looks into the index only as far as it must to know what to download.
-import { mkdir, rm, writeFile } from "node:fs/promises";
+// it. It looks into the index only as far as it must to know what to download. The palettes of the channels come
+// after the snapshot (runBuildData), from lib/recap-palettes.mjs.
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { PALETTES_FILE, readPalettesFile, runPalettes, writePalettesFile } from "./recap-palettes.mjs";
 
 /** The snapshot URL when none is set: the default of SNAPSHOT_URL in lib/snapshot.ts. */
 const DEFAULT_SNAPSHOT_URL = "https://data.oshi.tw/streams/v1/snapshot.json";
@@ -15,8 +17,8 @@ const DEFAULT_SNAPSHOT_URL = "https://data.oshi.tw/streams/v1/snapshot.json";
 const EMPTY_INDEX_JSON = JSON.stringify({ version: "1.0.0", generated_at: "", periods: [] });
 
 /**
- * The part of `fetch` that is used, so that a test can pass a fake.
- * @typedef {(url: string) => Promise<{ ok: boolean, status: number, text(): Promise<string> }>} Fetch
+ * The part of `fetch` that is used, so that a test can pass a fake: the data host's text, and the avatar host's bytes (which also take a `signal`).
+ * @typedef {(url: string, init?: { signal: AbortSignal }) => Promise<{ ok: boolean, status: number, text(): Promise<string>, arrayBuffer(): Promise<ArrayBuffer> }>} Fetch
  */
 
 /**
@@ -136,4 +138,47 @@ export async function snapshotRecapData({ base, dir, fetchImpl = fetch, log = co
 
   log(`recap build data: periods ${index.periods.length}, year documents ${documents}, skipped ${skipped.length}`);
   return { periods: index.periods.length, documents, skipped };
+}
+
+/**
+ * The whole step before `next build`: the snapshot of the published recaps (data §6.9), then every channel's palette (redesign §5.5). The
+ * palettes the last build wrote are read first, because the snapshot, or the empty one, empties `dir`; they are what a channel whose avatar
+ * cannot be read keeps. Whatever fails, here or in the palettes, rises, so that the script that calls this one stops the build; and when it
+ * fails after `dir` was emptied and before new palettes were written, those of the last build are written back, so that the next build still
+ * has them to keep (a channel without them would get the default pink).
+ *
+ * @param {{
+ *   dir: string,
+ *   env: Record<string, string | undefined>,
+ *   fetchImpl?: Fetch,
+ *   log?: (message: string) => void,
+ *   palettes?: Pick<Parameters<typeof runPalettes>[0], "channels" | "overrides" | "decode" | "wait">,
+ * }} options `env` holds NEXT_PUBLIC_SNAPSHOT_URL; `palettes` replaces what the palettes read and wait with, and is for a test.
+ */
+export async function runBuildData({ dir, env, fetchImpl = fetch, log = console.log, palettes = {} }) {
+  const previous = await readPalettesFile(dir);
+  try {
+    const base = resolveRecapBase(env);
+    if (base === null) {
+      await writeEmptyRecapSnapshot(dir);
+      log(
+        `recap build data: NEXT_PUBLIC_SNAPSHOT_URL is ${JSON.stringify(env.NEXT_PUBLIC_SNAPSHOT_URL)}, which is not an absolute URL, `
+        + "so there is no published recap to fetch; wrote an empty snapshot",
+      );
+    } else {
+      await snapshotRecapData({ base, dir, fetchImpl, log });
+    }
+    await runPalettes({ dir, previous, fetchImpl, log, ...palettes });
+  } catch (error) {
+    // The build stops with what failed: a failure to put the palettes back would only hide it.
+    await keepPreviousPalettes(dir, previous).catch(() => {});
+    throw error;
+  }
+}
+
+/** Writes the palettes of the last build back to `dir`, if it had some and palettes.json is not there any more. */
+async function keepPreviousPalettes(dir, previous) {
+  if (Object.keys(previous).length === 0) return;
+  const there = await access(join(dir, PALETTES_FILE)).then(() => true, () => false);
+  if (!there) await writePalettesFile(dir, previous);
 }

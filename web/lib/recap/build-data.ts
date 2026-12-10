@@ -1,12 +1,14 @@
 // What the build knows of the published recaps: the snapshot scripts/recap-build-data.mjs downloaded into
-// .recap-data/ before `next build` (data §6.9). Pages read it for their titles, the home banner and the
-// link-preview images. Server only: it uses node:fs, so only code that runs at build time may import it.
+// .recap-data/ before `next build` (data §6.9), and the palette it computed there for each channel (redesign §5.5).
+// Pages read it for their titles, the home banner, the link-preview images and their colours. Server only: it
+// uses node:fs, so only code that runs at build time may import it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { channelProfiles } from "../channel-aliases";
 import { taipeiDayKey } from "../time";
 import { RECAP_FIRST_YEAR } from "./config";
 import { EMPTY_RECAP_INDEX, parseRecapDocument, parseRecapIndex } from "./data";
+import { DEFAULT_PALETTE, isPalette, type Palette } from "./palette";
 import type { RecapDocument, RecapIndex } from "./types";
 
 export interface RecapBuildData {
@@ -16,6 +18,8 @@ export interface RecapBuildData {
    * generic preview. The download step logs a document it did not get, and this logs, once, one that it cannot read.
    */
   document(periodId: string, channelId: string): RecapDocument | null;
+  /** The palette of a channel's recap, or the default when the palettes file does not list the channel or there is no such file. */
+  palette(channelId: string): Palette;
 }
 
 /** The documents the build has said it cannot read, by file, so that asking for one again (every image and every page does) says so once. */
@@ -40,8 +44,33 @@ function readText(file: string): string | null {
   }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
- * Reads the snapshot in `dir`. With no snapshot, or no index in it, nothing is published as far as the build
+ * The palettes in `dir`'s palettes.json, by channel: none when there is no such file, which is the state when the palettes were never
+ * computed (`next dev`, say). A file that is there but is not a version 1 palettes file, or holds a palette that is not one, throws, as an
+ * index that is not an index does: a colour is not something to guess at.
+ */
+function readPalettes(dir: string): Map<string, Palette> {
+  const file = join(dir, "palettes.json");
+  const text = readText(file);
+  const palettes = new Map<string, Palette>();
+  if (text === null) return palettes;
+  try {
+    const raw: unknown = JSON.parse(text);
+    if (!isRecord(raw) || raw.version !== 1 || !isRecord(raw.palettes)) throw new Error("not a version 1 palettes file");
+    for (const [channelId, entry] of Object.entries(raw.palettes)) {
+      if (!isRecord(entry) || !isPalette(entry.palette)) throw new Error(`the palette of ${channelId} is not a palette`);
+      palettes.set(channelId, entry.palette);
+    }
+  } catch (cause) {
+    throw new Error(`recap build data: ${file} is not a recap palettes file`, { cause });
+  }
+  return palettes;
+}
+
+/**
+ * Reads the snapshot and the palettes in `dir`. With no snapshot, or no index in it, nothing is published as far as the build
  * knows, which is the state when the snapshot was never taken (`next dev`, say). An index that is there but is
  * not a recap index throws: it is not something a later step may guess at. So does one with a period that
  * cannot be read, or a channel in one: the browser's reader leaves such a period out, and the build would ship
@@ -67,8 +96,10 @@ export function readRecapBuildData(dir: string = join(process.cwd(), ".recap-dat
       );
     }
   }
+  const palettes = readPalettes(dir);
   return {
     index,
+    palette: (channelId) => palettes.get(channelId) ?? DEFAULT_PALETTE,
     document(periodId, channelId) {
       // The script names the file the same way, so that an id cannot leave `dir`.
       const file = join(dir, encodeURIComponent(periodId), "channels", `${encodeURIComponent(channelId)}.json`);

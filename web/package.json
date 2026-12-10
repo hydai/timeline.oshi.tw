@@ -12,6 +12,7 @@
     "build": "node scripts/recap-build-data.mjs && next build && node scripts/verify-static-aliases.mjs && node scripts/verify-recap-pages.mjs",
     "start": "next start",
     "recap:preview": "node scripts/recap-preview.mjs",
+    "recap:palettes": "node scripts/recap-palettes.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
@@ -34,6 +35,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "jsdom": "^29.1.1",
     "postcss": "^8.5.28",
+    "sharp": "0.35.4",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
