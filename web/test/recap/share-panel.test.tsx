@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SharePanel from "@/app/components/recap/SharePanel";
+import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import { SHARE_SIZES } from "@/lib/recap/config";
 import { inlinePicture, loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
 import type { CardId } from "@/lib/recap/types";
@@ -272,9 +273,11 @@ describe("the image", () => {
 
   it("is the card in the shape of a story, in the share frame", async () => {
     await renderPanel();
-    const frame = stage().querySelector<HTMLElement>(".recap-night")!;
+    const frame = stage().querySelector<HTMLElement>("[data-share-size='story'] > *")!;
     expect(frame).toHaveClass("h-[640px]", "w-[360px]");
-    expect(within(stage()).getByTestId("share-header")).toHaveTextContent("2026 直播回顧");
+    // Who it is is on top of the card, and the frame has no header over it any more.
+    expect(within(stage()).getByTestId("share-identity")).toHaveTextContent("2026 直播回顧");
+    expect(within(stage()).queryByTestId("share-header")).toBeNull();
     expect(within(stage()).getByRole("heading", { name: "最常在晚上 9 點開台", hidden: true })).toBeInTheDocument();
     expect(within(stage()).queryByTestId("chart-tip")).toBeNull();
   });
@@ -284,8 +287,41 @@ describe("the image", () => {
     await renderPanel();
     await user.click(screen.getByRole("radio", { name: "貼文" }));
     await drawn(2);
-    const frames = [...stage().querySelectorAll<HTMLElement>(".recap-night")];
-    expect(frames.some((frame) => frame.classList.contains("h-[450px]"))).toBe(true);
+    expect(stage().querySelector<HTMLElement>("[data-share-size='post'] > *")).toHaveClass("h-[450px]", "w-[360px]");
+  });
+
+  // Spec §11: a share image is the card itself, on the surface that the card lies on. Every card is still on the night in this release's
+  // first tasks, so the others are reached the way the deck's tests reach them: by taking the card off the list of the ones not redrawn.
+  it("is drawn on the night while the card is not redrawn, in each size", async () => {
+    const user = userEvent.setup();
+    await renderPanel();
+    await user.click(screen.getByRole("radio", { name: "貼文" }));
+    await drawn(2);
+    for (const frame of stage().querySelectorAll<HTMLElement>("[data-share-size] > *")) {
+      expect(frame).toHaveClass("recap-surface-night", "recap-night");
+    }
+  });
+
+  it("is drawn on the surface of the card that is shared, once the card is redrawn", async () => {
+    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
+    await renderPanel({ card: "totals" });
+    const [node] = vi.mocked(renderToPng).mock.calls[0]!;
+    expect(node).toHaveClass("recap-surface-base");
+    expect(node).not.toHaveClass("recap-night");
+    expect(within(stage()).getByTestId("share-identity")).toBeInTheDocument();
+  });
+
+  it("is the summary on its own surface in the landscape too, with no identity row or foot", async () => {
+    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
+    const user = userEvent.setup();
+    await renderPanel({ card: "summary" });
+    await user.click(screen.getByRole("radio", { name: "橫式" }));
+    await drawn(2);
+    const frames = [...stage().querySelectorAll<HTMLElement>("[data-share-size] > *")];
+    expect(frames).toHaveLength(2);
+    for (const frame of frames) expect(frame).toHaveClass("recap-surface-light");
+    expect(within(stage()).queryByTestId("share-identity")).toBeNull();
+    expect(within(stage()).queryByTestId("share-footer")).toBeNull();
   });
 
   it("is the landscape of the summary when that is chosen", async () => {
@@ -302,7 +338,7 @@ describe("the image", () => {
     await renderPanel();
     const [node, size] = vi.mocked(renderToPng).mock.calls[0]!;
     expect(size).toEqual({ width: 1080, height: 1920 });
-    expect(node).toHaveClass("recap-night", "h-[640px]");
+    expect(node).toHaveClass("recap-surface-night", "recap-night", "h-[640px]");
   });
 
   it("waits for the fonts of the stage's words, and then for each of its pictures, before it draws", async () => {

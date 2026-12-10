@@ -1,7 +1,7 @@
 // What every card view reads, and the pieces the views share: the document with its period and the published index,
 // the words a period goes by, the paths of the recap pages, and how one stream is shown and linked (UI §6 and §12).
 import { listsChannel } from "../data";
-import { formatHours1, fullDate, monthDayWeekday, taipeiClock, taipeiDate } from "../format";
+import { formatHours1, fullDate, monthDay, monthDayWeekday, taipeiClock, taipeiDate } from "../format";
 import type { CardId, Period, Platform, RecapDocument, RecapIndex, RecapPeriod, StreamRef } from "../types";
 
 /**
@@ -27,6 +27,8 @@ export interface PeriodWords {
   name: string;
   /** Where the numbers stop, for the 「非官方統計 · 算到 2026/12/31」 note. */
   cutoff: string;
+  /** The same by the day alone, for the note of a share image, whose title above it has the year: 「算到 11/30」, a year's 「算到 12/31」. */
+  cutoffDay: string;
   /** 「11 月」, or null for a year. */
   monthWord: string | null;
 }
@@ -35,12 +37,13 @@ export interface PeriodWords {
 export function periodWords(period: Period): PeriodWords {
   const year = period.id.slice(0, 4);
   const cutoff = `算到 ${fullDate(period.to)}`;
+  const cutoffDay = `算到 ${monthDay(period.to)}`;
   if (period.kind === "year") {
-    return { isMonth: false, span: "這一年", title: `${year} 直播回顧`, tag: `${year} 回顧`, name: year, cutoff, monthWord: null };
+    return { isMonth: false, span: "這一年", title: `${year} 直播回顧`, tag: `${year} 回顧`, name: year, cutoff, cutoffDay, monthWord: null };
   }
   const monthWord = `${Number(period.id.slice(5))} 月`;
   const name = `${year} 年 ${monthWord}`;
-  return { isMonth: true, span: "這個月", title: `${name}直播回顧`, tag: name, name, cutoff, monthWord };
+  return { isMonth: true, span: "這個月", title: `${name}直播回顧`, tag: name, name, cutoff, cutoffDay, monthWord };
 }
 
 /**

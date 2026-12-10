@@ -379,6 +379,16 @@ body {
   font-weight: 400;
 }
 
+/* A share image is the card itself (spec §11), so a frame draws the card as the page does. The stage that the frames stand on is inside the
+   night's scope, which the rule above leaves alone for the sake of the share panel's title, so the `<h2>` of a redrawn card that has a weight
+   utility, its `<strong>` and its `<th>` would compute bold there. `font-synthesis: none`, which the frame sets as well, keeps the browser from
+   making a bold of Huninn, but the fonts after it in the stack, which draw what Huninn lacks, have bolds of their own. The frame has the rule
+   for itself: the same elements and the same exceptions, but for the scope. A frame of a card that is still the old night has `.recap-night`
+   for its root, and keeps the night's own look. */
+.recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *) {
+  font-weight: 400;
+}
+
 /* A big number is Nunito 900, and the label of a small one is Nunito 800. */
 .recap-num {
   font-family: var(--recap-number-font);

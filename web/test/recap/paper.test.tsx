@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { Paper } from "@/app/components/recap/Paper";
@@ -26,6 +27,21 @@ describe("Paper", () => {
   it("keeps the classes that place it, after its own", () => {
     render(<Paper surface="soft" className="absolute inset-0" testId="paper" />);
     expect(screen.getByTestId("paper").className).toBe("recap-surface-soft absolute inset-0");
+  });
+
+  // A share frame is the paper of its card, and sets its fonts and its spacing on that element (ShareFrame): the style is the one place that
+  // a custom property or a font that belongs to the element itself can go, as the classes are for its layout.
+  it("takes the style that sets what is its own beside its surface", () => {
+    render(<Paper surface="soft" testId="paper" style={{ fontFamily: "Huninn", "--spacing": "4px" } as CSSProperties} />);
+    const paper = screen.getByTestId("paper");
+    expect(paper).toHaveClass("recap-surface-soft");
+    expect(paper.style.fontFamily).toBe("Huninn");
+    expect(paper.style.getPropertyValue("--spacing")).toBe("4px");
+  });
+
+  it("has no style unless it is given one", () => {
+    render(<Paper surface="light" testId="paper" />);
+    expect(screen.getByTestId("paper")).not.toHaveAttribute("style");
   });
 
   it("is one element and nothing else: it paints, and the card inside it does the rest", () => {

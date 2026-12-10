@@ -389,6 +389,28 @@ describe("the summary card", () => {
     expect(summaryView(recapContext(monthDocument()))).toMatchObject({ coverage: "YouTube 和 Twitch 全月", hours: "60", name: "汐月ミナ" });
   });
 
+  // Plan P6: the note at the foot of every share image, and of the collector's card, which has no foot of its own. The cutoff is the day
+  // alone, since the title of the image already has the year, and the coverage is the one the cover shows (`coverageText`).
+  it("notes the numbers' cutoff day and coverage in one line", () => {
+    expect(summaryView(recapContext(monthDocument())).note).toBe("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    expect(summaryView(recapContext()).note).toBe("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起");
+  });
+
+  it("writes the note's coverage as the coverage pill does, whatever it is", () => {
+    const late = monthDocument(); late.coverage.twitch = { from: "2026-11-09" };
+    expect(summaryView(recapContext(late)).note).toBe("非官方統計 · 算到 11/30 · YouTube 全月 · Twitch 11/9 起");
+    const solo = monthDocument(); solo.coverage = { youtube: { from: "2026-11-01" }, twitch: null, twitchAccountNotCovered: true };
+    expect(summaryView(recapContext(solo)).note).toBe("非官方統計 · 算到 11/30 · 僅 YouTube · Twitch 未收錄");
+    for (const context of [recapContext(), recapContext(monthDocument()), recapContext(late), recapContext(solo)]) {
+      expect(summaryView(context).note).toContain(summaryView(context).coverage);
+    }
+  });
+
+  it("keeps the footnote that the link preview and the collector's card read", () => {
+    expect(summaryView(recapContext()).footnote).toBe("非官方統計 · 算到 2026/12/31");
+    expect(summaryView(recapContext(monthDocument())).footnote).toBe("非官方統計 · 算到 2026/11/30");
+  });
+
   it("reads the longest stream from the summary's own block, and leaves the box out when there is none", () => {
     const short = yearDocument(); short.summary.longest = { ...short.summary.longest!, minutes: 150 };
     expect(summaryView(recapContext(short)).boxes.map((box) => box.value)).toEqual(["182", "168", "2.5"]);

@@ -210,6 +210,12 @@ export function badgesView(ctx: RecapContext): BadgesView {
 export interface SummaryView extends CardBase {
   id: "summary"; avatar: string | null; name: string; coverage: string; lead: string; hours: string; boxes: Box[];
   archetype: string | null; badges: string[]; highlights: string[]; url: string; footnote: string;
+  /**
+   * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
+   * cover, as the cover's pill says it: 「非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月」. The title of the image has the year, so the
+   * day is the day alone; `footnote` keeps the full date for the link preview.
+   */
+  note: string;
 }
 
 /** A month's highlight in a sentence: its debut or anniversary, or the threshold it crossed (decision 11). */
@@ -242,12 +248,13 @@ export function summaryView(ctx: RecapContext): SummaryView {
     if (longest) highlights.push(`最長的一場 ${formatHours1(longest.minutes)} 小時`);
     if (highlight) highlights.push(highlightText(highlight));
   }
+  const coverage = coverageText(doc.coverage, doc.period);
   return {
     id: "summary", label: "總結", headline: `${doc.channel.displayName}的 ${words.name}`,
     shareLine: `播了 ${hours} 小時、開了 ${formatCount(doc.totals.sessions)} 場`,
     avatar: doc.channel.avatar,
     name: doc.channel.displayName,
-    coverage: coverageText(doc.coverage, doc.period),
+    coverage,
     lead: `${words.span}一共播了`,
     hours, boxes,
     archetype: doc.archetype ? archetypeName(doc.archetype) : null,
@@ -255,6 +262,7 @@ export function summaryView(ctx: RecapContext): SummaryView {
     highlights,
     url: displayUrl(recapPath(slug, doc.period.id)),
     footnote: `非官方統計 · ${words.cutoff}`,
+    note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
   };
 }
 
