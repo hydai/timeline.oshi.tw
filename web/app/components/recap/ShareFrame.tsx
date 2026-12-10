@@ -3,7 +3,7 @@ import ChannelAvatar from "@/app/components/ChannelAvatar";
 import type { ShareSize } from "@/lib/recap/config";
 import { landscapeHeadline, landscapeHeadlineFits, landscapeHeadlineSize } from "@/lib/recap/landscape";
 import { landscapePills } from "@/lib/recap/share";
-import { SHARE_FONT_STACK } from "@/lib/recap/share-image";
+import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import type { CardId } from "@/lib/recap/types";
 import { periodWords, type RecapContext } from "@/lib/recap/views/context";
 import { summaryView, type SummaryView } from "@/lib/recap/views/labels";
@@ -23,11 +23,18 @@ const FRAME_SIZE: Record<ShareSize, string> = {
 };
 
 /**
- * The font, and the spacing in pixels. Tailwind's spacing is in rem, which is the browser's text size, and a frame is a picture of
- * fixed size: a reader whose browser sets the text larger would otherwise get an image whose gaps have grown and whose body no
- * longer fits. 4px is what a spacing unit comes to at the default.
+ * The fonts, and the spacing in pixels. The text is set in the Huninn subset that the share image loads, and the frame hands the text
+ * font and the number font to what reads them (`.recap-num`), as the page's `.recap-type` hands over the next/font families.
+ * Tailwind's spacing is in rem, which is the browser's text size, and a frame is a picture of fixed size: a reader whose browser sets
+ * the text larger would otherwise get an image whose gaps have grown and whose body no longer fits. 4px is what a spacing unit comes
+ * to at the default.
  */
-const CONTENT_STYLE = { fontFamily: SHARE_FONT_STACK, "--spacing": "4px" } as CSSProperties;
+const CONTENT_STYLE = {
+  fontFamily: SHARE_TEXT_FONT,
+  "--recap-text-font": SHARE_TEXT_FONT,
+  "--recap-number-font": SHARE_NUMBER_FONT,
+  "--spacing": "4px",
+} as CSSProperties;
 
 /**
  * The cards that already are what the frame would add (Ruling R30). The cover's body is the big avatar, the name and what the numbers

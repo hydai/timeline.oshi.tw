@@ -20,11 +20,6 @@ export function warmShareEngine(): Promise<void> {
 
 /** A frame is laid out at a third of its image size and exported at 3x, so a 360 px frame gives 1080 px. */
 const SCALE = 3;
-const FONT_FAMILY = "Recap Noto Sans TC";
-const FONT_WEIGHTS = [400, 700, 900] as const;
-
-export const SHARE_FONT_STACK =
-  'var(--font-dm-sans), "DM Sans", "Recap Noto Sans TC", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 
 /**
  * How long a draw waits for the page's fonts to settle. `loadShareFonts` has had its eight seconds by then (Ruling R6), and a font
@@ -183,66 +178,122 @@ function dataUrl(type: string, bytes: Uint8Array): string {
   return `data:${type};base64,${btoa(binary)}`;
 }
 
-/** The Google Fonts CSS for Noto Sans TC 400/700/900, cut down to the distinct characters of `text`. */
-export function cjkSubsetCssUrl(text: string): string {
+/**
+ * A font that a share image is set in. Its subset, which `loadShareFonts` fetches from Google Fonts for the characters of one frame,
+ * is installed into the page under a name of its own: the subset holds only these characters, and under the family's own name it
+ * would shadow an installed font of that family elsewhere in the stack.
+ */
+interface ShareFont {
+  /** The family at Google Fonts. */
+  family: string;
+  /** The name that the subset goes by in the page. */
+  name: string;
+  weights: readonly number[];
+  /** The characters of a frame's text that the family is asked for, and none, the empty string, when it is not to be asked for at all. */
+  charactersOf(text: string): string;
+}
+
+/**
+ * The text: Chinese, kana and Latin letters, all in the one weight that Huninn has. It is asked for every character of the frame but
+ * the control characters, U+0000 to U+001F and U+007F, that no font draws. The spaces stay in, U+0020, U+00A0 and U+3000, and so does
+ * U+2060: a subset without the space leaves it to another font than the page draws it in, and the image then comes out with wider
+ * lines, at other heights, than the page (measured in the font pilot of the 2026-12-10 recap redesign).
+ */
+const HUNINN: ShareFont = {
+  family: "Huninn",
+  name: "Recap Huninn",
+  weights: [400],
+  charactersOf: (text) => text.replace(/[\x00-\x1f\x7f]/gu, ""),
+};
+
+/**
+ * The numbers, 900 for a big one and 800 for the label of a small one. It is asked for the characters of the text from U+0020 to
+ * U+007E, the digits among them and the space for the reason that Huninn has it, and for the ones that a label uses from the rest of
+ * the Latin subset of the Nunito that the page has: U+00A0 to U+00FF and U+2000 to U+206F, which hold the no-break space, 「·」, 「×」,
+ * the dashes, 「…」 and U+2060. The page draws those in Nunito, so the image has to, or Huninn draws them, smaller and higher. It is
+ * asked for only when the text has a character from U+0021 to U+007E: a space or a dot alone is no number, and nothing of the frame
+ * would be set in a subset of them.
+ */
+const NUNITO: ShareFont = {
+  family: "Nunito",
+  name: "Recap Nunito",
+  weights: [800, 900],
+  charactersOf: (text) => {
+    const characters = text.replace(/[^\x20-\x7e\xa0-\xff\u{2000}-\u{206f}]/gu, "");
+    return /[\x21-\x7e]/u.test(characters) ? characters : "";
+  },
+};
+
+const SHARE_FONTS: readonly ShareFont[] = [HUNINN, NUNITO];
+
+/** The text of a share frame: the Huninn subset, then the fonts of the system, for what Huninn lacks and for when it does not load. */
+export const SHARE_TEXT_FONT = '"Recap Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+
+/** The numbers of a share frame: the Nunito subset, then the text fonts, for the characters that the subset lacks, such as the Chinese of a label. */
+export const SHARE_NUMBER_FONT = '"Recap Nunito", ' + SHARE_TEXT_FONT;
+
+/** The Google Fonts CSS for `family` in `weights`, cut down to the distinct characters of `text`. */
+export function fontSubsetCssUrl(family: string, weights: readonly number[], text: string): string {
   const url = new URL("https://fonts.googleapis.com/css2");
-  url.searchParams.set("family", `Noto Sans TC:wght@${FONT_WEIGHTS.join(";")}`);
+  url.searchParams.set("family", `${family}:wght@${weights.join(";")}`);
   url.searchParams.set("text", [...new Set(text)].join(""));
   url.searchParams.set("display", "block");
   return url.href;
 }
 
 /**
- * How long the whole font load may take, the stylesheet and the font files together, counted from its start. The share panel waits
- * for `loadShareFonts` before it draws the image, so a request that stalls, the stylesheet or a font file, would leave its button
+ * How long the whole font load may take, the stylesheets and the font files together, counted from its start. The share panel waits
+ * for `loadShareFonts` before it draws the image, so a request that stalls, a stylesheet or a font file, would leave its button
  * disabled for good (Ruling R6).
  */
 const FONT_TIMEOUT_MS = 8000;
 
 /**
- * Loads Noto Sans TC 400/700/900 for `text` as the family "Recap Noto Sans TC". The new name
- * keeps the subset, which holds only these characters, from shadowing an installed Noto
- * Sans TC elsewhere in the stack. Resolves true only when all three weights have loaded, and
- * false instead of throwing when they have not, or when the load takes longer than eight
- * seconds from the start; the frame then falls back to the system fonts. The stylesheet request
- * is aborted at the deadline. A font request that is still pending then is let go of, not waited
- * for: it finishes in the background, and nothing is put into the page after the deadline. The
- * subset that this load put into the page is taken out again at the deadline, with its faces that
- * are still loading. Left there, snapdom would go on to fetch the file that is not coming, to embed
- * it, and wait for it, and WebKit's font set would stay "loading". Drawn through the panel with
- * the three font files never answered, the image came after 13.0 s in Chromium and 9.9 s in
- * WebKit that way, and after 9.9 s and 8.4 s with the style taken out (the review of Task 15).
+ * Loads the fonts of a share image for `text`: Huninn 400 for its characters, the control characters apart, and Nunito 800 and 900 for
+ * the ones in its ranges (U+0020 to U+007E, U+00A0 to U+00FF, U+2000 to U+206F) when the text has one from U+0021 to U+007E, as the
+ * families "Recap Huninn" and "Recap Nunito". A family with no character to ask for is not asked for, since an empty `text` is no
+ * subset: Google Fonts answers it with every face of the family.
+ * Resolves true only when every weight asked for has loaded, and false instead of throwing when one has not, or when the load takes
+ * longer than eight seconds from the start; the frame then falls back to the fonts after the subsets in its stacks. The stylesheet
+ * requests are aborted at the deadline. A font request that is still pending then is let go of, not waited for: it finishes in the
+ * background, and nothing is put into the page after the deadline. The subsets that this load put into the page are taken out again
+ * at the deadline, with their faces that are still loading. Left there, snapdom would go on to fetch the file that is not coming, to
+ * embed it, and wait for it, and WebKit's font set would stay "loading". Drawn through the panel with the three font files of Noto
+ * Sans TC, which the frames were set in then, never answered, the image came after 13.0 s in Chromium and 9.9 s in WebKit that way,
+ * and after 9.9 s and 8.4 s with the style taken out (the review of Task 15).
  */
 export async function loadShareFonts(text: string): Promise<boolean> {
   let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** The style this load put into the page, once it has. A later load's is not its to take out. */
-  let installed: HTMLStyleElement | undefined;
+  /** The styles this load put into the page, as far as it has. A later load's are not its to take out. */
+  const installed: HTMLStyleElement[] = [];
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
   const deadline = new Promise<false>((resolve) => {
     timer = setTimeout(() => {
       expired = true;
-      installed?.remove();
+      for (const style of installed) style.remove();
       resolve(false);
     }, FONT_TIMEOUT_MS);
   });
 
-  async function load(): Promise<boolean> {
+  /** Puts the subset of one family into the page, one style for the family and the newest, and waits for each of its weights. */
+  async function load(font: ShareFont, characters: string): Promise<boolean> {
     try {
-      const response = await fetch(cjkSubsetCssUrl(text), { signal: AbortSignal.timeout(FONT_TIMEOUT_MS) });
+      const response = await fetch(fontSubsetCssUrl(font.family, font.weights, characters), { signal });
       if (!response.ok) return false;
-      const css = (await response.text()).replace(/(font-family:\s*)(["']?)Noto Sans TC\2/g, `$1$2${FONT_FAMILY}$2`);
+      const css = (await response.text()).replace(new RegExp(`(font-family:\\s*)(["']?)${font.family}\\2`, "g"), `$1$2${font.name}$2`);
       // The image is being drawn with the fonts it has by now, and the next one's subset may be in the page.
       if (expired) return false;
-      document.querySelector("style[data-recap-fonts]")?.remove();
+      document.querySelector(`style[data-recap-fonts="${font.name}"]`)?.remove();
       const style = document.createElement("style");
-      style.setAttribute("data-recap-fonts", "");
+      style.setAttribute("data-recap-fonts", font.name);
       style.textContent = css;
       document.head.appendChild(style);
-      installed = style;
+      installed.push(style);
       // jsdom has no FontFaceSet; there the style is all there is to wait for.
       const fonts = document.fonts;
       if (!fonts) return true;
-      const faces = await Promise.all(FONT_WEIGHTS.map((weight) => fonts.load(`${weight} 16px "${FONT_FAMILY}"`, text)));
+      const faces = await Promise.all(font.weights.map((weight) => fonts.load(`${weight} 16px "${font.name}"`, characters)));
       return faces.every((loaded) => loaded.length > 0);
     } catch {
       return false;
@@ -250,7 +301,9 @@ export async function loadShareFonts(text: string): Promise<boolean> {
   }
 
   try {
-    return await Promise.race([load(), deadline]);
+    const wanted = SHARE_FONTS.map((font) => ({ font, characters: font.charactersOf(text) })).filter(({ characters }) => characters !== "");
+    const loading = Promise.all(wanted.map(({ font, characters }) => load(font, characters))).then((loaded) => loaded.every(Boolean));
+    return await Promise.race([loading, deadline]);
   } finally {
     clearTimeout(timer);
   }

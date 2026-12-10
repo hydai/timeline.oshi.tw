@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { CardBody } from "@/app/components/recap/cards/CardBody";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
-import { SHARE_FONT_STACK } from "@/lib/recap/share-image";
+import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import { landscapePills } from "@/lib/recap/share";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
@@ -43,12 +43,23 @@ describe("the size of a frame", () => {
     expect(height * 3).toBe(SHARE_SIZES[size].height);
   });
 
-  it("is the night, with its nine stars, in the share font stack", () => {
+  it("is the night, with its nine stars", () => {
     const night = frame("story");
     expect(night).toHaveClass("recap-night", "overflow-hidden");
     expect(night.querySelectorAll("[data-star]")).toHaveLength(9);
-    const font = night.querySelector<HTMLElement>("[data-testid='share-content']")!;
-    expect(font.style.fontFamily).toBe(SHARE_FONT_STACK);
+  });
+
+  // The frame sets its text in the Huninn subset that the share image loads, and hands the text font and the number font to whatever
+  // inside it reads them (`.recap-num`), as the page's `.recap-type` does with the next/font families.
+  it.each([
+    ["story", "share-content"],
+    ["post", "share-content"],
+    ["landscape", "share-landscape"],
+  ] as const)("sets the %s frame's text in the share fonts, and gives its numbers theirs", (size, testId) => {
+    const content = within(frame(size)).getByTestId(testId);
+    expect(content.style.fontFamily).toBe(SHARE_TEXT_FONT);
+    expect(content.style.getPropertyValue("--recap-text-font")).toBe(SHARE_TEXT_FONT);
+    expect(content.style.getPropertyValue("--recap-number-font")).toBe(SHARE_NUMBER_FONT);
   });
 
   it("lays its spacing out in pixels, so that the browser's text size does not change the image", () => {

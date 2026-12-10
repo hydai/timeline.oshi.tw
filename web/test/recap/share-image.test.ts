@@ -1,10 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { snapdom } from "@zumer/snapdom";
-import { cjkSubsetCssUrl, inlinePicture, loadShareFonts, renderToPng, SHARE_FONT_STACK } from "@/lib/recap/share-image";
+import { fontSubsetCssUrl, inlinePicture, loadShareFonts, renderToPng, SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 
 vi.mock("@zumer/snapdom", () => ({ snapdom: vi.fn() }));
 
-const FONT_CSS = "@font-face { font-family: 'Noto Sans TC'; font-weight: 700; src: url(https://fonts.gstatic.com/x.woff2) format('woff2'); }";
+/** The stylesheet that Google Fonts answers a request for `family` with: one face, whose file is `file`. */
+const fontCss = (family: string, file: string) =>
+  `@font-face { font-family: '${family}'; font-weight: 400; src: url(https://fonts.gstatic.com/${file}.woff2) format('woff2'); }`;
+
+/**
+ * Google Fonts, in place of `fetch`: each request is answered with the stylesheet of the family it asks for, whose font file is `file`,
+ * after `delay` ms. The answer is there when it is asked for: a real Response reads its body through timers, which the tests that fake
+ * the timers have stopped.
+ */
+const googleFonts = (file = "x", delay = 0) => async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
+  const family = new URL(String(input)).searchParams.get("family")!.split(":")[0]!;
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+  return { ok: true, text: async () => fontCss(family, file) } as Response;
+};
+
+/** The distinct characters of `text` in a fixed order, so that two texts with the same set of characters are the same string. */
+const characterSet = (text: string) => [...new Set(text)].sort().join("");
+
+/** What a request to Google Fonts asks for: the family with its weights, and the set of characters. */
+function requestOf(input: unknown) {
+  const url = new URL(String(input));
+  return { family: url.searchParams.get("family"), characters: characterSet(url.searchParams.get("text") ?? "") };
+}
 
 // jsdom ships no FontFaceSet, so a test that needs one installs it and takes it away again.
 function stubFontFaceSet(load: (font: string, text?: string) => Promise<unknown[]>) {
@@ -19,17 +41,100 @@ afterEach(() => {
   document.head.querySelectorAll("style[data-recap-fonts]").forEach((style) => style.remove());
 });
 
-describe("cjkSubsetCssUrl", () => {
-  it("asks Google Fonts for each distinct character once, in three weights", () => {
-    const url = new URL(cjkSubsetCssUrl("直播直播 512"));
+describe("fontSubsetCssUrl", () => {
+  it("asks Google Fonts for one family in its weights, each distinct character once", () => {
+    const url = new URL(fontSubsetCssUrl("Nunito", [800, 900], "1122 小時"));
     expect(url.origin + url.pathname).toBe("https://fonts.googleapis.com/css2");
-    expect(url.searchParams.get("family")).toBe("Noto Sans TC:wght@400;700;900");
-    expect(url.searchParams.get("text")).toBe("直播 512");
+    expect(url.searchParams.get("family")).toBe("Nunito:wght@800;900");
+    expect([...url.searchParams.get("text")!].sort().join("")).toBe([..."12 小時"].sort().join(""));
     expect(url.searchParams.get("display")).toBe("block");
+  });
+
+  it("asks for a family that has one weight with that weight alone", () => {
+    const url = new URL(fontSubsetCssUrl("Huninn", [400], "汐月"));
+    expect(url.searchParams.get("family")).toBe("Huninn:wght@400");
   });
 });
 
+/** Loads `text` against a Google Fonts that answers every request, and gives the characters that each family was asked for, if it was. */
+async function askedFor(text: string) {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+  await loadShareFonts(text);
+  const requests = fetchMock.mock.calls.map(([input]) => requestOf(input));
+  return {
+    huninn: requests.find(({ family }) => family?.startsWith("Huninn"))?.characters,
+    nunito: requests.find(({ family }) => family?.startsWith("Nunito"))?.characters,
+  };
+}
+
 describe("loadShareFonts", () => {
+  it("asks for Huninn with every character and Nunito with the Latin ones, the space with each", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+    await loadShareFonts("汐月ミナ 11/30");
+    const requests = fetchMock.mock.calls.map(([input]) => requestOf(input));
+    expect(requests).toHaveLength(2);
+    expect(requests).toContainEqual({ family: "Huninn:wght@400", characters: characterSet("汐月ミナ 11/30") });
+    expect(requests).toContainEqual({ family: "Nunito:wght@800;900", characters: characterSet(" 1/30") });
+  });
+
+  it("asks for no Nunito when the text has no Latin character", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+    await expect(loadShareFonts("汐月ミナ、直播")).resolves.toBe(true);
+    expect(fetchMock.mock.calls.map(([input]) => requestOf(input).family)).toEqual(["Huninn:wght@400"]);
+    expect(document.querySelector('style[data-recap-fonts="Recap Nunito"]')).toBeNull();
+  });
+
+  // A space is no number: Nunito has nothing to draw until the text has a character from U+0021 to U+007E, and a request for a space,
+  // the no-break space or the middle dot alone is a request for a font that no number of the frame is set in.
+  it.each(["汐月 ミナ", " ", "汐月\xa0\xb7ミナ"])("asks for no Nunito when the text has no character from U+0021 to U+007E: %j", async (text) => {
+    const asked = await askedFor(text);
+    expect(asked.huninn).toBe(characterSet(text));
+    expect(asked.nunito).toBeUndefined();
+    expect(document.querySelector('style[data-recap-fonts="Recap Nunito"]')).toBeNull();
+  });
+
+  // The page draws the label of a number, 「No.2026-11 · 11/30」, in the Nunito of next/font, whose Latin subset has these as well: the
+  // no-break space, 「·」, 「×」, the dashes, 「…」 and U+2060. The image has to ask for them, or Huninn draws them, and the middle dot
+  // comes out smaller and higher than the page's.
+  it("takes for Nunito the characters of U+0020 to U+007E, of U+00A0 to U+00FF and of U+2000 to U+206F", async () => {
+    const text = "A \xa0\xb7\xd7\xe9\xff\u{2000}\u{2014}\u{2026}\u{2060}\u{206f}";
+    const asked = await askedFor(text);
+    expect(asked.nunito).toBe(characterSet(text));
+  });
+
+  it("takes for Nunito no character outside those: the controls, U+0100 to U+1FFF, U+2070 on, U+3000, the Chinese", async () => {
+    const asked = await askedFor("A\x1f\x7f\x80\x9f\u{100}\u{1fff}\u{2070}\u{3000}汐１");
+    expect(asked.nunito).toBe(characterSet("A"));
+  });
+
+  it("asks Huninn for the spaces and the word joiner as it does for the other characters: U+0020, U+00A0, U+3000 and U+2060", async () => {
+    const text = "汐月 ミナ\xa0１\u{3000}２\u{2060}";
+    const asked = await askedFor(text);
+    expect(asked.huninn).toBe(characterSet(text));
+  });
+
+  it("leaves a newline, a tab and every other control character out of what it asks for", async () => {
+    const asked = await askedFor("汐月\n\tミナ\r\x00\x1f\x7f 1\n2");
+    expect(asked.huninn).toBe(characterSet("汐月ミナ 12"));
+    expect(asked.nunito).toBe(characterSet(" 12"));
+  });
+
+  it("sends U+00A0 to Huninn, and to Nunito too when the text has a character from U+0021 to U+007E", async () => {
+    const asked = await askedFor("11\xa0月");
+    expect(asked.huninn).toBe(characterSet("1\xa0月"));
+    expect(asked.nunito).toBe(characterSet("1\xa0"));
+  });
+
+  // An empty `text` is no subset: Google Fonts answers it with every face of the family, 111 of them for Huninn.
+  it.each([
+    ["no text at all", ""],
+    ["only control characters", "\n\t\r\x00\x1f\x7f"],
+  ])("asks for nothing when no character is left to ask for, %s, and has nothing to wait for", async (_name, text) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+    await expect(loadShareFonts(text)).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("resolves false when the font CSS cannot be fetched", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
     await expect(loadShareFonts("直播")).resolves.toBe(false);
@@ -42,38 +147,58 @@ describe("loadShareFonts", () => {
     expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
   });
 
-  it("injects the subset under its own family name", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
-    await expect(loadShareFonts("直播")).resolves.toBe(true);
-    const style = document.querySelector("style[data-recap-fonts]")!;
-    expect(style.textContent).toContain("'Recap Noto Sans TC'");
-    expect(style.textContent).not.toContain("'Noto Sans TC'");
+  it("resolves false when only the Nunito stylesheet cannot be fetched", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (requestOf(input).family?.startsWith("Nunito")) throw new TypeError("offline");
+      return googleFonts()(input);
+    });
+    await expect(loadShareFonts("直播 512")).resolves.toBe(false);
   });
 
-  it("keeps one style element, the newest", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-    fetchMock.mockImplementationOnce(async () => new Response(FONT_CSS.replace("x.woff2", "first.woff2")));
-    fetchMock.mockImplementationOnce(async () => new Response(FONT_CSS.replace("x.woff2", "second.woff2")));
-    await loadShareFonts("直播");
-    await loadShareFonts("回顧");
-    const styles = document.querySelectorAll("style[data-recap-fonts]");
-    expect(styles).toHaveLength(1);
-    expect(styles[0]!.textContent).toContain("second.woff2");
+  it("injects each subset under its own family name, Recap Huninn and Recap Nunito", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+    await expect(loadShareFonts("直播 512")).resolves.toBe(true);
+    for (const [family, renamed] of [["Huninn", "Recap Huninn"], ["Nunito", "Recap Nunito"]] as const) {
+      const style = document.querySelector(`style[data-recap-fonts="${renamed}"]`)!;
+      expect(style.textContent).toContain(`'${renamed}'`);
+      expect(style.textContent).not.toContain(`'${family}'`);
+    }
   });
 
-  it("waits for the three weights of the subset to load", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
+  it("keeps one style element for each family, the newest", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts("first"));
+    await loadShareFonts("直播 512");
+    fetchMock.mockImplementation(googleFonts("second"));
+    await loadShareFonts("回顧 99");
+    expect(document.querySelectorAll("style[data-recap-fonts]")).toHaveLength(2);
+    for (const renamed of ["Recap Huninn", "Recap Nunito"]) {
+      const styles = document.querySelectorAll(`style[data-recap-fonts="${renamed}"]`);
+      expect(styles).toHaveLength(1);
+      expect(styles[0]!.textContent).toContain("second.woff2");
+    }
+  });
+
+  it("waits for Huninn 400 and Nunito 800 and 900 to load", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+    const load = vi.fn(async () => [{}]);
+    stubFontFaceSet(load);
+    await expect(loadShareFonts("直播 512")).resolves.toBe(true);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load).toHaveBeenCalledWith('400 16px "Recap Huninn"', "直播 512");
+    expect(load).toHaveBeenCalledWith('800 16px "Recap Nunito"', " 512");
+    expect(load).toHaveBeenCalledWith('900 16px "Recap Nunito"', " 512");
+  });
+
+  it("waits for Huninn 400 alone when the text has no Latin character", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
     const load = vi.fn(async () => [{}]);
     stubFontFaceSet(load);
     await expect(loadShareFonts("直播")).resolves.toBe(true);
-    expect(load).toHaveBeenCalledTimes(3);
-    expect(load).toHaveBeenCalledWith('400 16px "Recap Noto Sans TC"', "直播");
-    expect(load).toHaveBeenCalledWith('700 16px "Recap Noto Sans TC"', "直播");
-    expect(load).toHaveBeenCalledWith('900 16px "Recap Noto Sans TC"', "直播");
+    expect(load.mock.calls).toEqual([['400 16px "Recap Huninn"', "直播"]]);
   });
 
   it("resolves false when a font file cannot be loaded", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
+    vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
     stubFontFaceSet(async () => { throw new DOMException("font failed", "NetworkError"); });
     await expect(loadShareFonts("直播")).resolves.toBe(false);
   });
@@ -85,25 +210,31 @@ describe("loadShareFonts", () => {
   });
 
   // Ruling R6: the share panel waits for this before it draws, so it has to come back, and it has to be true only when the image
-  // will really be set in the subset: the three weights the cards use are 400, 700 and 900.
-  it("resolves false when only some of the three weights load", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(FONT_CSS));
-    stubFontFaceSet(async (font) => (font.startsWith("700") ? [] : [{}]));
-    await expect(loadShareFonts("直播")).resolves.toBe(false);
+  // will really be set in the subsets: Huninn 400 for the text, and Nunito 800 and 900 for the numbers and their labels.
+  it.each([
+    ["Huninn 400", '400 16px "Recap Huninn"'],
+    ["Nunito 800", '800 16px "Recap Nunito"'],
+    ["Nunito 900", '900 16px "Recap Nunito"'],
+  ])("resolves false when %s does not load, whichever of the others do", async (_name, failing) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
+    stubFontFaceSet(async (font) => (font === failing ? [] : [{}]));
+    await expect(loadShareFonts("直播 512")).resolves.toBe(false);
   });
 
-  it("gives the font CSS request an eight second timeout and resolves false when that runs out", async () => {
+  it("gives the font CSS requests an eight second timeout and resolves false when that runs out", async () => {
     const timeout = new AbortController();
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
-    // A request that never answers, and rejects the way fetch does when its signal aborts.
+    // Requests that never answer, and reject the way fetch does when its signal aborts.
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
       (_input, init) => new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
       }),
     );
-    const loading = loadShareFonts("直播");
+    const loading = loadShareFonts("直播 512");
     expect(timeoutSpy).toHaveBeenCalledWith(8000);
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("fonts.googleapis.com"), { signal: timeout.signal });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, expect.stringContaining("fonts.googleapis.com"), { signal: timeout.signal });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining("fonts.googleapis.com"), { signal: timeout.signal });
     timeout.abort(new DOMException("The operation timed out.", "TimeoutError"));
     await expect(loading).resolves.toBe(false);
     expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
@@ -121,19 +252,16 @@ describe("loadShareFonts", () => {
       return outcome;
     }
 
-    /** A response that is there when it is asked for: a real Response reads its body through timers that these tests have stopped. */
-    const stylesheet = () => ({ ok: true, text: async () => FONT_CSS }) as Response;
-
-    it("resolves false at eight seconds when the stylesheet came and a font load never settles", async () => {
+    it("resolves false at eight seconds when the stylesheets came and a font load never settles", async () => {
       vi.useFakeTimers();
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
       const load = vi.fn(() => new Promise<unknown[]>(() => {}));
       stubFontFaceSet(load);
-      const outcome = watch(loadShareFonts("直播"));
+      const outcome = watch(loadShareFonts("直播 512"));
       await vi.advanceTimersByTimeAsync(7999);
-      // It got as far as asking for the three weights, and has been waiting for them since.
+      // It got as far as asking for Huninn 400 and Nunito 800 and 900, and has been waiting for them since.
       expect(load).toHaveBeenCalledTimes(3);
-      expect(document.querySelector("style[data-recap-fonts]")).not.toBeNull();
+      expect(document.querySelectorAll("style[data-recap-fonts]")).toHaveLength(2);
       expect(outcome.value).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
       expect(outcome.value).toBe(false);
@@ -141,60 +269,55 @@ describe("loadShareFonts", () => {
 
     // Fix round 1, finding A, drawn through the real panel with font files that never came: a face of the subset that is still loading
     // when the deadline passes makes snapdom fetch the file that is not coming, to embed it, and wait for it (3 s in Chromium), and keeps
-    // WebKit's font set "loading" (1.5 s more). Taking the style out of the page at the deadline spares the draw both, and sets the
+    // WebKit's font set "loading" (1.5 s more). Taking the styles out of the page at the deadline spares the draw both, and sets the
     // image in the system fonts, as the false says it will be: 13.0 s to 9.9 s in Chromium, 9.9 s to 8.4 s in WebKit.
-    it("takes the subset out of the page at the deadline, so that no face that is still loading is left in it", async () => {
+    it("takes the subsets out of the page at the deadline, so that no face that is still loading is left in it", async () => {
       vi.useFakeTimers();
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
       stubFontFaceSet(() => new Promise<unknown[]>(() => {}));
-      const outcome = watch(loadShareFonts("直播"));
+      const outcome = watch(loadShareFonts("直播 512"));
       await vi.advanceTimersByTimeAsync(7999);
-      expect(document.querySelector("style[data-recap-fonts]")).not.toBeNull();
+      expect(document.querySelectorAll("style[data-recap-fonts]")).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(1);
       expect(outcome.value).toBe(false);
       expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
     });
 
-    it("takes out only its own style: a later load's stays", async () => {
+    it("takes out only its own styles: a later load's stay", async () => {
       vi.useFakeTimers();
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
       const stalled = new Promise<unknown[]>(() => {});
       stubFontFaceSet(() => stalled);
-      const first = watch(loadShareFonts("直播"));
+      const first = watch(loadShareFonts("直播 512"));
       await vi.advanceTimersByTimeAsync(5000);
-      // A second load, begun at five seconds, puts its own style in, in place of the first's.
-      const second = watch(loadShareFonts("回顧"));
+      // A second load, begun at five seconds, puts its own styles in, in place of the first's.
+      const second = watch(loadShareFonts("回顧 99"));
       await vi.advanceTimersByTimeAsync(3000);
       expect(first.value).toBe(false);
       expect(second.value).toBeUndefined();
-      const style = document.querySelector("style[data-recap-fonts]");
-      expect(style).not.toBeNull();
+      expect(document.querySelectorAll("style[data-recap-fonts]")).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(5000);
       expect(second.value).toBe(false);
       expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
     });
 
-    it("counts the eight seconds from the start, not from when the stylesheet came", async () => {
+    it("counts the eight seconds from the start, not from when the stylesheets came", async () => {
       vi.useFakeTimers();
-      vi.spyOn(globalThis, "fetch").mockImplementation(
-        () => new Promise<Response>((resolve) => setTimeout(() => resolve(stylesheet()), 5000)),
-      );
+      vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts("x", 5000));
       stubFontFaceSet(() => new Promise<unknown[]>(() => {}));
-      const outcome = watch(loadShareFonts("直播"));
+      const outcome = watch(loadShareFonts("直播 512"));
       await vi.advanceTimersByTimeAsync(7999);
       expect(outcome.value).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
       expect(outcome.value).toBe(false);
     });
 
-    it("does not put the subset into the page when the stylesheet comes after the deadline", async () => {
+    it("does not put the subsets into the page when the stylesheets come after the deadline", async () => {
       vi.useFakeTimers();
-      // A request that ignores its signal and answers at nine seconds.
-      vi.spyOn(globalThis, "fetch").mockImplementation(
-        () => new Promise<Response>((resolve) => setTimeout(() => resolve(stylesheet()), 9000)),
-      );
+      // Requests that ignore their signal and answer at nine seconds.
+      vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts("x", 9000));
       stubFontFaceSet(async () => [{}]);
-      const outcome = watch(loadShareFonts("直播"));
+      const outcome = watch(loadShareFonts("直播 512"));
       await vi.advanceTimersByTimeAsync(8000);
       expect(outcome.value).toBe(false);
       await vi.advanceTimersByTimeAsync(2000);
@@ -203,9 +326,9 @@ describe("loadShareFonts", () => {
 
     it("leaves no timer behind when the fonts come in time", async () => {
       vi.useFakeTimers();
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(stylesheet());
+      vi.spyOn(globalThis, "fetch").mockImplementation(googleFonts());
       stubFontFaceSet(async () => [{}]);
-      const outcome = watch(loadShareFonts("直播"));
+      const outcome = watch(loadShareFonts("直播 512"));
       await vi.advanceTimersByTimeAsync(0);
       expect(outcome.value).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
@@ -282,11 +405,13 @@ describe("inlinePicture", () => {
   });
 });
 
-describe("SHARE_FONT_STACK", () => {
-  it("lists DM Sans, then the subset, then the system fonts", () => {
-    expect(SHARE_FONT_STACK).toBe(
-      'var(--font-dm-sans), "DM Sans", "Recap Noto Sans TC", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif',
-    );
+describe("SHARE_TEXT_FONT and SHARE_NUMBER_FONT", () => {
+  it("set the text in the Huninn subset, then the system fonts", () => {
+    expect(SHARE_TEXT_FONT).toBe('"Recap Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif');
+  });
+
+  it("set the numbers in the Nunito subset, then the text fonts for what it lacks", () => {
+    expect(SHARE_NUMBER_FONT).toBe(`"Recap Nunito", ${SHARE_TEXT_FONT}`);
   });
 });
 

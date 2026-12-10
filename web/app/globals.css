@@ -306,3 +306,34 @@ body {
   -webkit-text-fill-color: transparent;
   color: transparent;
 }
+
+/* The type of the recap (spec §12): Huninn for Chinese, kana and Latin letters, Nunito for numbers. An element above whatever is set in
+   `.recap-type` carries RECAP_FONT_VARIABLES (fonts.ts), which define --font-huninn and --font-nunito. A share frame sets the two
+   custom properties itself, to the subsets that its image loads (SHARE_TEXT_FONT and SHARE_NUMBER_FONT in share-image.ts), so the page
+   and the image read the same names. Huninn has the weight 400 and no bold: the weight is 400 everywhere, `font-synthesis: none` keeps
+   the browser from making a bold or an italic, and the elements that default to bold are set to 400 by name. The old night keeps its
+   own type until its cards are redrawn. These rules come after `.recap-night`, so that on one element they win. */
+.recap-type {
+  --recap-text-font: var(--font-huninn), "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --recap-number-font: var(--font-nunito), var(--font-huninn), "PingFang TC", sans-serif;
+  font-family: var(--recap-text-font);
+  font-weight: 400;
+  font-synthesis: none;
+}
+
+/* Not a number or the label of one: they set their own weight below, and this rule, with its more specific selector, would win over them
+   on a `<strong class="recap-num">` or an `<h2 class="recap-num-label">`. */
+.recap-type :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *) {
+  font-weight: 400;
+}
+
+/* A big number is Nunito 900, and the label of a small one is Nunito 800. */
+.recap-num {
+  font-family: var(--recap-number-font);
+  font-weight: 900;
+}
+
+.recap-num-label {
+  font-family: var(--recap-number-font);
+  font-weight: 800;
+}
