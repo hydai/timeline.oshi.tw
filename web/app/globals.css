@@ -337,3 +337,59 @@ body {
   font-family: var(--recap-number-font);
   font-weight: 800;
 }
+
+/* The stamp and the pop of the redrawn cards (spec §10); the third motion, the number that counts up, is CountUp. A card puts the phase
+   that useMotionPhase gives it (motion.ts) in `data-motion` on its root. `pending` draws a stamp or a pop as nothing, since its card is
+   not in view yet; `play` runs its animation, whose start is an inline `animation-delay` (stampDelays), and the fill `both` holds it
+   at its first keyframe until then and at its last after it. `still` has no rule: a share image, the first draw and the reader who
+   asked for less motion all see the final state. The durations are STAMP_MS and POP_MS. The keyframes take the element's `transform`
+   and `opacity` while it plays and keep the last ones after it, so a tilt or a fade that it needs once it has landed goes on the
+   element around it, or on one inside it. */
+@keyframes recap-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.6) rotate(-10deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes recap-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  70% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+[data-motion="pending"] :is(.recap-stamp, .recap-pop) {
+  opacity: 0;
+}
+
+[data-motion="play"] .recap-stamp {
+  animation: recap-stamp 180ms ease-out both;
+}
+
+[data-motion="play"] .recap-pop {
+  animation: recap-pop 400ms ease-out both;
+}
+
+/* Less motion draws the final state, whatever phase the card says: in the cascade this rule is as specific as the three above and
+   comes after them, which is why it is not in the reduced-motion block higher up in this file. */
+@media (prefers-reduced-motion: reduce) {
+  [data-motion] :is(.recap-stamp, .recap-pop) {
+    animation: none;
+    opacity: 1;
+  }
+}
