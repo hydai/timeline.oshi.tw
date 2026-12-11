@@ -53,7 +53,7 @@ async function emptyDirectory(dir) {
  * when the snapshot URL gives it nowhere to download from.
  * @param {string} dir
  */
-export async function writeEmptyRecapSnapshot(dir) {
+async function writeEmptyRecapSnapshot(dir) {
   await emptyDirectory(dir);
   await writeFile(join(dir, "index.json"), EMPTY_INDEX_JSON);
 }

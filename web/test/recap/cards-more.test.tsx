@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { ArchetypeCard } from "@/app/components/recap/cards/ArchetypeCard";
 import { BadgesCard } from "@/app/components/recap/cards/BadgesCard";
 import { BarList } from "@/app/components/recap/cards/BarList";
