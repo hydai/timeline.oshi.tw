@@ -10,11 +10,12 @@
  *   cannot fit its line, and changes no layout that fits without it (measured in Chromium 156 and WebKit 27.2, at 120 to 400 px).
  *   Its forced breaks are not balanced, so they can leave a lone character: 「這一年最拚的時」 and 「候」 at 200 px.
  *
- * So the fixed copy of a headline has to keep its longest run with no space well inside the narrowest body. The longest is eight
- * characters, 「這一年最拚的時候」 of the records card, which is 224 px at 28 px against a body of 280 px or more. A headline that
- * carries the VTuber's own words, a show or a category, sets those words apart instead, in a span that sets `word-break: normal`
- * (`[word-break:normal]`, not `break-normal`, which resets `overflow-wrap` too): see SeriesCard.
+ * So the fixed copy of a headline has to keep its longest run with no space well inside the narrowest body. The longest was eight
+ * characters, 「這一年最拚的時候」, the headline of the records card before Task 10 split it: 224 px at 28 px against a body of 280 px or
+ * more. A headline that carries the VTuber's own words, a show or a category, sets those words apart instead, in a span that sets
+ * `word-break: normal` (`[word-break:normal]`, not `break-normal`, which resets `overflow-wrap` too): see SeriesCard.
  *
- * The names of the badges and the words of each milestone take it too, being fixed copy of the same kind, at 13 to 15 px.
+ * The names of the badges and the words of each milestone take it too, being fixed copy of the same kind, at 13 to 15 px. So does the
+ * lead of a card whose headline is a number (the longest stream's and the late night's), which is the line that holds its words.
  */
 export const HEADLINE = "text-balance break-keep wrap-anywhere";

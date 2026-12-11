@@ -1,7 +1,7 @@
 // What every card view reads, and the pieces the views share: the document with its period and the published index,
 // the words a period goes by, the paths of the recap pages, and how one stream is shown and linked (UI §6 and §12).
 import { listsChannel } from "../data";
-import { formatHours1, fullDate, monthDayWeekday, taipeiClock, taipeiDate } from "../format";
+import { formatHours1, fullDate, monthDay, monthDayWeekday, taipeiClock, taipeiDate } from "../format";
 import type { CardId, Period, Platform, RecapDocument, RecapIndex, RecapPeriod, StreamRef } from "../types";
 
 /**
@@ -27,28 +27,47 @@ export interface PeriodWords {
   name: string;
   /** Where the numbers stop, for the 「非官方統計 · 算到 2026/12/31」 note. */
   cutoff: string;
+  /** The same by the day alone, for the note of a share image, whose title above it has the year: 「算到 11/30」, a year's 「算到 12/31」. */
+  cutoffDay: string;
   /** 「11 月」, or null for a year. */
   monthWord: string | null;
+  /** The period at the head of a sentence, which the redrawn cards lead into their numbers with: 「11 月」, a year's 「2026 年」. */
+  when: string;
+  /** The number of the recap, which the cover prints on its photo card like a collectible's: 「No.2026-11」, a year's 「No.2026」. */
+  no: string;
+  /** The period written as a card is dated, the month after a point with two digits: 「2026.11」, a year's 「2026」. */
+  dotted: string;
 }
 
 /** The year and the month come from the period's id, `2026` or `2026-11`; the cutoff is its last day. */
 export function periodWords(period: Period): PeriodWords {
   const year = period.id.slice(0, 4);
   const cutoff = `算到 ${fullDate(period.to)}`;
+  const cutoffDay = `算到 ${monthDay(period.to)}`;
+  const no = `No.${period.id}`;
   if (period.kind === "year") {
-    return { isMonth: false, span: "這一年", title: `${year} 直播回顧`, tag: `${year} 回顧`, name: year, cutoff, monthWord: null };
+    return { isMonth: false, span: "這一年", title: `${year} 直播回顧`, tag: `${year} 回顧`, name: year, cutoff, cutoffDay, monthWord: null, when: `${year} 年`, no, dotted: year };
   }
   const monthWord = `${Number(period.id.slice(5))} 月`;
   const name = `${year} 年 ${monthWord}`;
-  return { isMonth: true, span: "這個月", title: `${name}直播回顧`, tag: name, name, cutoff, monthWord };
+  const dotted = `${year}.${period.id.slice(5).padStart(2, "0")}`;
+  return { isMonth: true, span: "這個月", title: `${name}直播回顧`, tag: name, name, cutoff, cutoffDay, monthWord, when: monthWord, no, dotted };
 }
+
+/**
+ * The cards of the deck, by the id that is their address (`#tease`) and their share image's name. These are the document's cards, but
+ * for the two of phase 2 that have no card in the deck (`songs`, `growth`), the records card, which the deck draws as two cards of its own
+ * (`longest` and `night`), and the four that the redesign adds to a month: `tease`, `longest`, `night` and `highlight` (spec §7.1). An address
+ * that names `records`, which a card was shared under before the redesign, is the longest stream's (RecapDeck).
+ */
+export type DeckCardId = Exclude<CardId, "songs" | "growth" | "records"> | "tease" | "longest" | "night" | "highlight";
 
 /**
  * The page of a recap and, when it is given, the card to open it on (UI §5.1). A month is `?month=` on its year's page,
  * written without a leading zero. The cover is where a page opens, so it takes no hash. The slug is encoded the way the
  * channel page's path encodes it.
  */
-export function recapPath(slug: string, periodId: string, card?: CardId): string {
+export function recapPath(slug: string, periodId: string, card?: DeckCardId): string {
   const month = periodId.slice(5);
   const query = month === "" ? "" : `?month=${Number(month)}`;
   const hash = card === undefined || card === "cover" ? "" : `#${card}`;
@@ -91,9 +110,9 @@ export function streamItem(ref: StreamRef, twitchUrl: string | null): StreamItem
 /**
  * What every card view has. `label` is the card's small heading and the name of its `<section>`; `headline` is its big line.
  * `shareLine` is what the share text puts after the colon (UI §7.2): the headline, except on the cover, which has none, and
- * on the total hours and the records, whose headlines read badly there (decision 11).
+ * on the total hours and the longest stream, whose headlines read badly there (decision 11).
  */
-export interface CardBase { id: CardId; label: string; headline: string; shareLine: string | null }
+export interface CardBase { id: DeckCardId; label: string; headline: string; shareLine: string | null }
 
 /** A figure with what it counts, for the small boxes: 「182」 「場直播」. */
 export interface Box { value: string; label: string }

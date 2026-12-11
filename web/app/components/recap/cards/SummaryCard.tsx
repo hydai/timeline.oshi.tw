@@ -1,150 +1,226 @@
 import type { SummaryView } from "@/lib/recap/views/labels";
 import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
-import { RingedAvatar } from "../RingedAvatar";
+import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
-import { PANEL } from "./panel";
+import { HEADLINE } from "./headline";
+import { nameTier, nameUnits } from "./nameWidth";
+import { PaletteAvatar } from "./PaletteAvatar";
 
-interface Sizes {
-  gap: string;
-  headGap: string;
-  avatar: number;
-  headline: string;
-  small: string;
-  hours: string;
-  hoursLong: string;
-  unit: string;
-  boxValue: string;
-  boxLabel: string;
-  badge: string;
-  footnote: string;
+interface Look {
+  /**
+   * The least height of the card and the links under it, as a `min-height`: the height that the card is drawn at, or, on a page whose screen leaves
+   * it less, the screen's height less what the deck keeps. It is a least and never a most (see LOOK): a card whose parts need more is as tall as
+   * they need.
+   */
+  room: string;
+  /** The photo's least height, which is its flex basis: it is as tall as that and grows into what the room leaves it. */
+  photo: { titled: string; untitled: string };
+  /** The size of the channel's initial, which is the photo when the avatar is not there. */
+  initial: string;
+  /** The padding and the gap of the body, under the photo. */
+  body: string;
+  no: string;
+  name: string;
+  label: string;
+  /** The title, and the title when its name is too wide for the card at that size (LONG_TITLE_UNITS). */
+  title: { normal: string; long: string };
+  /** The star in the pill of the title, in px. */
+  star: number;
+  reason: string;
+  number: string;
+  stat: string;
+  foot: string;
 }
 
 /**
- * The sizes of each mode, from the canvas of the design: the page is RecapSummary (the name 22 px, the hours 72 px), the story is
- * ShareStory (the hours 76 px) and the post is SharePost, except for its head.
+ * The sizes of each mode. The page and the story are the spec's (§12): the title is the card's big word, in the range of a headline (30 px;
+ * the mockup draws it at 26), the three numbers are headline numbers (30; the mockup's 28 is in none of the spec's ranges), the name the lead's 18
+ * (the mockup's 22, with the label next to it, is not one of them either), the reason 14, the labels 12 and 13, and the foot the page's least, 11. A
+ * post has 450 px and not 640, so its face is the same face smaller, and keeps to the least that an image may have, 10 px, which is 30 px of the
+ * picture (R22). A frame is a picture of fixed size and holds no unit of the screen (R44).
  *
- * The head of a post is the tight one. It holds the avatar, the name column and the hours block, which UI §7.4 moves to the top
- * right, in the 312 px that a 360 px post leaves inside its margins. At the 48 px avatar, 20 px name and 52 px hours of SharePost
- * the name had room for about six characters, and a longer name lost 「的 2026」 to its clamp. So the post's head takes the avatar and
- * the name of the post card of the design, ShareCardPost (36 px, 16 px), and an hours block of 105 px for 「512」: three digits at
- * 46 px beside 「小時」, or 109 px for 「1,620」, four digits at 30 px. The font has no tabular figures, so the block is as wide as
- * the digits of the total: 85 px for 「111」, 122 px for 「360」, 127 px for 「900」. The name column is what the 256 px leave: 171 px for
- * 「111」, 151 px for 「512」, 129 px for 「900」. It always holds a name of four characters and 「的 2026」 (124 px) on one line, and one
- * of five characters (140 px) when the digits of the total are narrow; otherwise, and for a longer name, the period takes a row
- * under the name.
+ * The photo is the part of the face that gives and takes. Its basis is its least height, and it grows into the room that the card is given. Nothing
+ * around it shrinks (the card, the frame and the face are `shrink-0`, and none has a most height), so a card is as tall as its content, the photo
+ * at its least included, or taller where it has room: `room` is a least height of the root. Where the content is shorter than the room, the photo
+ * takes the rest, so a short screen, a name of two lines with its label under it and a note of two leave the card whole, with a smaller photo and no
+ * scroll. Where the content is longer, the card is as tall as it is and the area of the deck scrolls (CardContent), with the face, the foot and
+ * the note whole inside their frame and plate. A card that held itself to its room with a most height, and a face that hides its overflow, cut its
+ * foot off on a short screen, where the area never overflowed and so never scrolled (the review of Task 12). A card with no title has the room of
+ * the title block as well, which goes to the photo (spec §7.10: no placeholder), and a larger least height.
+ *
+ * The height that the card is drawn at is that of a month whose parts are all one line: the frame (16 px), the photo (222 px on the page, 252 in a
+ * story, 160 in a post) and a body of 243 px (208 in a post, which has smaller type): the name with its label beside it, the pill, the reason, the
+ * three numbers, and the address and the note on a line each. That is 481 px on the page, 517 with the links under it (16 px of margin and a line
+ * of 19.5), 511 in a story and 384 in a post. A body of more lines is paid for by the photo, so the card is one height for every month. The
+ * page has the screen's height less 168 px where that is less: the 134 that the deck keeps above and under its card (CardContent: 62 and 72), the 8
+ * of the scroller's padding, and the 12 that the links' tap targets reach under their row, which count as the card's scroll too, so a screen of
+ * 360 x 640, 375 x 667 or 390 x 660 shows the card and its links whole, with 14 px to spare (measured in Chromium). A frame is a picture of fixed
+ * size, and holds no unit of the screen: its body has 614 px in a story and 424 in a post, which the card at its longest body and its least photo
+ * (500 and 382 px) does not fill.
  */
-const SIZES: Record<CardMode, Sizes> = {
+const LOOK: Record<CardMode, Look> = {
   page: {
-    gap: "gap-3", headGap: "gap-3", avatar: 52, headline: "text-[22px]", small: "text-[12px]", hours: "text-[72px]", hoursLong: "text-[60px]", unit: "text-[20px]",
-    boxValue: "text-[22px]", boxLabel: "text-[11px]", badge: "text-[12px]", footnote: "text-[11px]",
+    room: "min-h-[min(calc(100dvh-168px),517px)]",
+    photo: { titled: "basis-[112px]", untitled: "basis-[150px]" },
+    initial: "text-[72px]",
+    body: "gap-2.5 px-4 pt-3 pb-3.5",
+    no: "text-[11px]",
+    name: "text-[18px]",
+    label: "text-[13px]",
+    title: { normal: "text-[30px]", long: "text-[26px]" },
+    star: 24,
+    reason: "text-[14px]",
+    number: "text-[30px]",
+    stat: "text-[12px]",
+    foot: "text-[11px]",
   },
   story: {
-    gap: "gap-3", headGap: "gap-3", avatar: 52, headline: "text-[22px]", small: "text-[11px]", hours: "text-[76px]", hoursLong: "text-[60px]", unit: "text-[20px]",
-    boxValue: "text-[20px]", boxLabel: "text-[10.5px]", badge: "text-[11px]", footnote: "text-[10px]",
+    room: "min-h-[511px]",
+    photo: { titled: "basis-[150px]", untitled: "basis-[200px]" },
+    initial: "text-[72px]",
+    body: "gap-2.5 px-4 pt-3 pb-3.5",
+    no: "text-[11px]",
+    name: "text-[18px]",
+    label: "text-[13px]",
+    title: { normal: "text-[30px]", long: "text-[26px]" },
+    star: 24,
+    reason: "text-[14px]",
+    number: "text-[30px]",
+    stat: "text-[12px]",
+    foot: "text-[11px]",
   },
   post: {
-    gap: "gap-2.5", headGap: "gap-2.5", avatar: 36, headline: "text-[16px]", small: "text-[10px]", hours: "text-[46px]", hoursLong: "text-[30px]", unit: "text-[16px]",
-    boxValue: "text-[19px]", boxLabel: "text-[10px]", badge: "text-[10.5px]", footnote: "text-[9.5px]",
+    room: "min-h-[384px]",
+    photo: { titled: "basis-[96px]", untitled: "basis-[140px]" },
+    initial: "text-[56px]",
+    body: "gap-2 px-3.5 pt-2.5 pb-3",
+    no: "text-[10px]",
+    name: "text-[15px]",
+    label: "text-[11px]",
+    title: { normal: "text-[24px]", long: "text-[22px]" },
+    star: 20,
+    reason: "text-[12px]",
+    number: "text-[24px]",
+    stat: "text-[10px]",
+    foot: "text-[10px]",
   },
 };
 
 /**
- * The headline in its two parts, where the view joins them: the channel's name and the period after it, 「汐月ミナ」 and
- * 「的 2026」. A name is clamped to two lines; the period never is, so it is a part of its own. The period is also held on one
- * line, so that the headline breaks only between the two: a month's 「的 2026 年 11 月」 is 115 px at 16 px, which the name column
- * (about 128 px at the narrowest, for a total such as 400) holds, and it never splits.
+ * How wide a title's name may be, in full-width characters (nameUnits), to stay on a line of the pill at the size of a headline. The pill has
+ * the card's 252 px less its star, its gap and its padding, which leaves 192 px for the name at 30 px: 6.4 characters. 「1,000 場紀念」 (6.3)
+ * fits, and 「2,000 小時紀念」 (7.3), the longest that the rules write, does not, so it is set a size smaller, in the mockup's own 26 px, and not
+ * in two lines, which would leave 「紀念」 alone under it.
  */
-function headlineParts(view: SummaryView): { name: string; period: string } {
-  return view.headline.startsWith(view.name)
-    ? { name: view.name, period: view.headline.slice(view.name.length) }
-    : { name: view.headline, period: "" };
-}
-
-const BOX = `rounded-[16px] ${PANEL}`;
-const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]";
+const LONG_TITLE_UNITS = 6.4;
 
 /**
- * The summary (UI §6.14), which is the share image of the period: who it is, the hours, the boxes, the archetype, the badges, the
- * address and the note on the numbers. A month has its highlights in place of the archetype and the badges, as sentences.
+ * The holographic frame of the photo card, from the palette's roles and the sticker yellow, 140 degrees from corner to corner, as the cover's is.
+ * A gradient and no shadow: WebKit draws a whole image at low resolution when anything in it has a box-shadow (Ruling R40).
+ */
+const FRAME =
+  "bg-[linear-gradient(140deg,var(--recap-line)_0%,var(--recap-accent)_28%,var(--recap-light)_52%,#FDE68A_74%,var(--recap-line)_100%)]";
+
+const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-recap-strong hover:text-recap-ink";
+
+/**
+ * The collector's card (spec §7.10), which closes a month's deck and a year's, and is the share image of the period: a photo card in the cover's
+ * frame, light, with a plate of the VTuber's own colour behind it. The photo is the avatar, with the number of the card on it. Under it the name
+ * and what the title is the title of, the title in an ink pill with a star and what earned it, the three numbers over a dashed line, and the
+ * address and the note on the numbers. A month that earns no title has none of the title block, and its photo is taller: no label, no pill, no
+ * reason, and no line that says there is none. The page has the two links to how the numbers are counted under the card, not on it, as the card
+ * is an image and a link would not be; the story and the post (UI §7.4) are the same face with nothing to press.
  *
- * The page adds the two links over the share button, 「統計方式」 and 「數字不對？」, which are not on an image. The story and the
- * post hold the same words as plain text, and the post moves the hours to the top right (UI §7.4).
+ * The name is never cut up to the longest that is published (Ruling R19): it is two lines at most, between its words and balanced (HEADLINE,
+ * R25), the whole of it in `title`. Only a name beyond that, which no channel has today, is cut to two lines, with the 「…」 that a clamp draws,
+ * on an element that holds nothing but text (glueUnits: snapdom draws it on no other, R39). The star by the card and the one in the pill are
+ * for the eye (R20: the pill's is the sticker yellow on its ink, the other the palette's accent), and let a click through. Nothing moves.
  */
 export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode }) {
-  const sizes = SIZES[mode];
-  const post = mode === "post";
-  const { name, period } = headlineParts(view);
-  const hours = (
-    <div data-testid="summary-hours" className={`flex flex-col gap-1 ${post ? "ml-auto flex-none items-end" : ""}`}>
-      <p className={`${sizes.small} text-balance text-[#A5B4CB]`}><NoBreakUnits text={view.lead} /></p>
-      <p className="flex items-baseline gap-1.5">
-        <span className={`${view.hours.length > 3 ? sizes.hoursLong : sizes.hours} leading-none font-black tracking-[-0.04em] text-[#F8FAFC] tabular-nums`}>
-          {view.hours}
-        </span>{" "}
-        <span className={`${sizes.unit} font-black whitespace-nowrap text-[#F9A8D4]`}>小時</span>
-      </p>
-    </div>
-  );
+  const look = LOOK[mode];
+  const title = view.title;
+  const tier = nameTier(view.name);
   return (
-    <div className={`flex flex-col ${sizes.gap}`}>
-      <div data-testid="summary-head" className={`flex items-center ${sizes.headGap}`}>
-        <RingedAvatar src={view.avatar} name={view.name} size={sizes.avatar} ring={3} lazy={mode === "page"} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {/* The two parts are two blocks to a browser, which reads a space between them: the label gives a screen reader the headline whole. */}
-          <h2
-            title={view.headline}
-            aria-label={view.headline}
-            className={`flex flex-wrap items-start ${sizes.headline} leading-[1.2] font-black text-balance text-[#F8FAFC]`}
-          >
-            {/* The clamp holds nothing but text, so that the share image draws its 「…」 (glueUnits). */}
-            <span className="line-clamp-2 max-w-full min-w-0">{glueUnits(name)}</span>
-            {period !== "" && <span className="whitespace-nowrap"><NoBreakUnits text={period} /></span>}
-          </h2>
-          <p className={`${sizes.small} text-balance text-[#A5B4CB]`}><NoBreakUnits text={view.coverage} /></p>
-        </div>
-        {post && hours}
-      </div>
-      {!post && hours}
-      <div className={`grid gap-2 ${view.boxes.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
-        {view.boxes.map((box) => (
-          <div key={box.label} className={`flex min-w-0 flex-col gap-0.5 ${BOX} px-2.5 py-2.5`}>
-            <span className={`${sizes.boxValue} leading-tight font-black text-[#F8FAFC] tabular-nums`}>{box.value}</span>
-            <span className={`${sizes.boxLabel} text-balance text-[#CBD5E1]`}>{box.label}</span>
-          </div>
-        ))}
-      </div>
-      {view.highlights.map((text) => (
-        <p key={text} className={`${BOX} px-3 py-2.5 text-[14px] font-bold text-balance text-[#E2E8F0]`}><NoBreakUnits text={text} /></p>
-      ))}
-      {view.archetype !== null && (
-        <div className={`flex items-center justify-between gap-2 ${BOX} px-3 py-2.5`}>
-          <span className={`${sizes.boxLabel} text-balance text-[#CBD5E1]`}>型態</span>
-          <span className="text-[17px] font-black text-balance text-[#F9A8D4]">{view.archetype}</span>
-        </div>
-      )}
-      {view.badges.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          {!post && <p className={`${sizes.boxLabel} text-balance text-[#A5B4CB]`}>成就</p>}
-          <div className="flex flex-wrap gap-1.5">
-            {view.badges.map((name) => (
-              <span
-                key={name}
-                className={`rounded-[10px] border border-[rgba(255,255,255,0.16)] bg-[rgba(255,255,255,0.08)] px-[9px] py-1 ${sizes.badge} font-bold whitespace-nowrap text-[#E2E8F0]`}
+    <div data-testid="summary" className={`relative mx-auto flex w-full max-w-[300px] flex-col ${look.room}`}>
+      {/* The card, its frame and its face do not shrink and the photo grows into the room (LOOK): no box here is shorter than what is in it. */}
+      <div data-testid="summary-card" className="relative flex shrink-0 grow flex-col">
+        <span data-testid="summary-plate" aria-hidden="true" className="pointer-events-none absolute inset-[8px_-8px_-8px_8px] rounded-[22px] bg-recap-base" />
+        <div data-testid="summary-frame" className={`relative flex shrink-0 grow flex-col rounded-[22px] p-2 ${FRAME}`}>
+          <div data-testid="summary-face" className="flex shrink-0 grow flex-col overflow-hidden rounded-[15px] bg-white">
+            <div data-testid="summary-photo" className={`relative shrink-0 grow ${look.photo[title === null ? "untitled" : "titled"]}`}>
+              <PaletteAvatar
+                src={view.avatar}
+                name={view.name}
+                lazy={mode === "page"}
+                className="absolute inset-0 [&_img]:object-[50%_40%]"
+                initialSize={look.initial}
+              />
+              <p
+                data-testid="summary-no"
+                className={`recap-num-label absolute top-2.5 left-2.5 rounded-full bg-white px-2.5 py-1 ${look.no} leading-[1.3] tracking-[0.08em] whitespace-nowrap text-recap-strong`}
               >
-                {name}
-              </span>
-            ))}
+                {view.no}
+              </p>
+            </div>
+            <div data-testid="summary-body" className={`flex flex-none flex-col ${look.body} text-recap-ink`}>
+              {/* The label gives a screen reader the headline whole, and the name and the label are two blocks to a browser. */}
+              <h2 data-testid="summary-heading" aria-label={view.headline} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span
+                  data-testid="summary-name"
+                  title={view.name}
+                  className={`min-w-0 ${look.name} leading-[1.25] ${HEADLINE}${tier === "beyond" ? " line-clamp-2" : ""}`}
+                >
+                  {glueUnits(view.name)}
+                </span>
+                {title !== null && (
+                  <span data-testid="summary-label" className={`flex-none ${look.label} leading-[1.3] whitespace-nowrap text-recap-strong`}>
+                    <NoBreakUnits text={view.titleLabel} />
+                  </span>
+                )}
+              </h2>
+              {title !== null && (
+                <div data-testid="summary-title" className="flex flex-col gap-1.5">
+                  <p
+                    data-testid="summary-pill"
+                    className={`inline-flex w-fit max-w-full items-center gap-2 self-start rounded-full bg-recap-ink py-1.5 pr-4 pl-3 ${look.title[nameUnits(title.name) > LONG_TITLE_UNITS ? "long" : "normal"]} leading-[1.2] text-[#FDE68A]`}
+                  >
+                    <Sparkle size={look.star} color="yellow" className="pointer-events-none flex-none" />
+                    <span className="min-w-0 text-balance">
+                      <NoBreakUnits text={title.name} />
+                    </span>
+                  </p>
+                  <p data-testid="summary-reason" className={`${look.reason} leading-[1.45] text-balance text-recap-ink`}>
+                    <NoBreakUnits text={title.reason} />
+                  </p>
+                </div>
+              )}
+              {/* The labels do not wrap and the columns are as wide as they need, so the longest label, 「小時的最長一場」, never breaks. */}
+              <div
+                data-testid="summary-stats"
+                className="flex items-end justify-between gap-2 border-t-[1.5px] border-dashed border-recap-line pt-2.5"
+              >
+                {view.stats.map((stat) => (
+                  <div key={stat.label} data-testid="summary-stat" className="flex flex-col gap-0.5">
+                    <span className={`recap-num ${look.number} leading-none text-recap-strong`}>{stat.value}</span>
+                    <span className={`${look.stat} leading-[1.3] whitespace-nowrap`}>{stat.label}</span>
+                  </div>
+                ))}
+              </div>
+              <div data-testid="summary-foot" className={`flex flex-col gap-0.5 ${look.foot} leading-[1.35] text-recap-strong`}>
+                <p data-testid="summary-url" className="break-words">{view.url}</p>
+                <p data-testid="summary-note" className="text-balance">
+                  <NoBreakUnits text={view.note} />
+                </p>
+              </div>
+            </div>
           </div>
         </div>
-      )}
-      <div className="flex flex-col gap-0.5">
-        <p className={`${sizes.small} font-bold break-words text-[#E2E8F0]`}>{view.url}</p>
-        <p className={`${sizes.footnote} text-balance text-[#A5B4CB]`}>{view.footnote}</p>
+        <Sparkle size={26} color="accent" className="pointer-events-none absolute top-1 -left-[15px]" />
       </div>
       {mode === "page" && (
-        <p className="flex items-center justify-center gap-3 text-[13px] font-bold">
+        <p className="mt-4 flex flex-none items-center justify-center gap-3 text-[13px]">
           <a href="/recap/about" className={LINK}>統計方式</a>
-          <span aria-hidden="true" className="text-[#A5B4CB]">·</span>
+          <span aria-hidden="true" className="text-recap-strong">·</span>
           <a href="/recap/about#report" className={LINK}>數字不對？</a>
         </p>
       )}

@@ -11,6 +11,7 @@ import RecapPage, { dynamicParams, generateMetadata, generateStaticParams } from
 import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { RECAP_BASE_URL, recapDocumentUrl, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE, paletteOf, type Palette } from "@/lib/recap/palette";
 import { recapMetadata } from "@/lib/recap/metadata";
 import type { BadgeId, RecapDocument, RecapIndex } from "@/lib/recap/types";
 import { MINA_ID, MINA_SLUG, monthDocument, recapIndex, yearDocument } from "../fixtures/recap";
@@ -26,15 +27,22 @@ vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   return { ...actual, readRecapBuildData: () => build.data ?? actual.readRecapBuildData() };
 });
 
+// The fonts of the page come from next/font, whose loaders only the build can run: here they are stand-ins that keep the class names, which
+// the root of the viewer is expected to carry.
+vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-variable nunito-variable" }));
+
+/** A palette that is not the default, so that a test can tell the VTuber's own from the one a page falls back to: a bright yellow, on the bright route. */
+const YELLOW: Palette = paletteOf({ L: 0.86, C: 0.16, h: 95 }, null);
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 const documentUrl = (periodId: string) => recapDocumentUrl(RECAP_BASE_URL, periodId, MINA_ID);
 
 const YEAR_LABELS = [
-  "封面", "直播時數", "作息", "年曆", "紀錄", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
+  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
-const MONTH_LABELS = ["封面", "直播時數", "月曆", "紀錄", "第一場和最後一場", "總結"];
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 const ALL_FOUR = ["2026 直播回顧", "2026 年 12 月直播回顧", "2026 年 11 月直播回顧", "2026 年 10 月直播回顧"];
 const NOT_FOUND = "找不到這份回顧";
 const UNREADABLE = "回顧暫時讀不到，請稍後再試";
@@ -80,7 +88,7 @@ function indexWithoutMina(...periodIds: string[]): RecapIndex {
 }
 
 function renderViewer(props: Partial<ComponentProps<typeof RecapViewer>> = {}) {
-  return render(<RecapViewer channelId={MINA_ID} slug={MINA_SLUG} year={2026} name="汐月ミナ" avatar={null} {...props} />);
+  return render(<RecapViewer channelId={MINA_ID} slug={MINA_SLUG} year={2026} name="汐月ミナ" avatar={null} palette={DEFAULT_PALETTE} {...props} />);
 }
 
 /** A visit that has seen the recap through, so that the index and the year's document are in the browser's cache. */
@@ -89,6 +97,17 @@ async function visit() {
   const view = renderViewer();
   await screen.findByRole("region", { name: "封面" });
   view.unmount();
+}
+
+/**
+ * The answers of a published recap, with the index held back until `release` is called. A test that looks at the page while it loads releases
+ * it when it is done, passed or failed: the data cache shares a request that is on its way, so one that never answered would leave every later
+ * test in the file waiting for it.
+ */
+function holdIndex() {
+  let release!: () => void;
+  const held = new Promise<Response>((resolve) => { release = () => resolve(new Response(JSON.stringify(recapIndex()))); });
+  return { answers: published({ [INDEX_URL]: () => held }), release };
 }
 
 const openAt = (url: string) => window.history.replaceState(null, "", url);
@@ -135,7 +154,7 @@ describe("the recap viewer", () => {
     renderViewer();
     await screen.findByRole("region", { name: "作息" });
     expect(labelsOf()).toEqual(YEAR_LABELS);
-    expect(screen.getByText("1 / 12")).toBeInTheDocument();
+    expect(screen.getByText("1 / 14")).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw"));
   });
 
@@ -147,41 +166,90 @@ describe("the recap viewer", () => {
   });
 
   it("shows a skeleton while it loads: the avatar's circle and two bars, no spinner and no card", async () => {
-    let release!: (response: Response) => void;
-    stubFetch(published({ [INDEX_URL]: () => new Promise<Response>((resolve) => { release = resolve; }) }));
+    const held = holdIndex();
+    stubFetch(held.answers);
     const { container } = renderViewer();
-    expect(screen.getByRole("status")).toHaveTextContent("載入中");
-    expect(screen.getByText("載入中")).toHaveClass("sr-only");
-    expect(container.querySelector("[style*='width: 112px']")).not.toBeNull();
-    // The avatar's circle, and the two bars where the lines of text will be.
-    expect(container.querySelectorAll("[aria-hidden='true'].rounded-full")).toHaveLength(3);
-    expect(container.querySelector("[class*='animate-']")).toBeNull();
-    expect(container.querySelector(".recap-night")).not.toBeNull();
-    expect(screen.queryByRole("region")).toBeNull();
-    expect(screen.queryByRole("heading")).toBeNull();
-    release(new Response(JSON.stringify(recapIndex())));
+    try {
+      expect(screen.getByRole("status")).toHaveTextContent("載入中");
+      expect(screen.getByText("載入中")).toHaveClass("sr-only");
+      // A circle of 112 px in the palette (PaletteAvatar): without a picture, the initial is the palette's, and not the brand gradient's.
+      const avatar = screen.getByTestId("palette-avatar");
+      expect(avatar).toHaveClass("h-[112px]", "w-[112px]", "rounded-full", "bg-recap-soft");
+      expect(avatar).toHaveTextContent("汐");
+      expect(avatar.firstElementChild).toHaveClass("text-recap-strong");
+      // The avatar's circle, and the two bars where the lines of text will be.
+      expect(container.querySelectorAll("[aria-hidden='true'].rounded-full")).toHaveLength(3);
+      expect(container.querySelector("[class*='animate-']")).toBeNull();
+      // Spec §6: the skeleton is the light surface of the VTuber, with its dots, and no longer the night.
+      expect(container.querySelector(".recap-surface-light")).not.toBeNull();
+      expect(container.querySelector(".recap-night")).toBeNull();
+      expect(screen.queryByRole("region")).toBeNull();
+      expect(screen.queryByRole("heading")).toBeNull();
+    } finally {
+      held.release();
+    }
     await screen.findByRole("region", { name: "封面" });
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("is that skeleton already in the page's own HTML, before any script runs", () => {
+  it("is that skeleton already in the page's own HTML, before any script runs, in the VTuber's colours", () => {
     const html = renderToString(
-      <RecapViewer channelId={MINA_ID} slug={MINA_SLUG} year={2026} name="汐月ミナ" avatar="https://yt3.ggpht.com/mina-fictional=s800" />,
+      <RecapViewer channelId={MINA_ID} slug={MINA_SLUG} year={2026} name="汐月ミナ" avatar="https://yt3.ggpht.com/mina-fictional=s800" palette={YELLOW} />,
     );
     expect(html).toContain("載入中");
-    expect(html).toContain("recap-night");
+    expect(html).toContain("recap-surface-light");
+    expect(html).not.toContain("recap-night");
     expect(html).toContain("https://yt3.ggpht.com/mina-fictional=s800");
+    expect(html).toContain(`--recap-light:${YELLOW.light}`);
+    expect(html).toContain(`--recap-base:${YELLOW.base}`);
     expect(html).not.toContain("<section");
     expect(html).not.toContain(NOT_FOUND);
+  });
+
+  it("sets the palette on the page, so that the skeleton is already in the VTuber's colours", async () => {
+    const held = holdIndex();
+    stubFetch(held.answers);
+    const { container } = renderViewer({ palette: YELLOW });
+    try {
+      const root = container.firstElementChild as HTMLElement;
+      expect(root).toHaveClass("recap-type", "huninn-variable", "nunito-variable");
+      expect(root).toContainElement(screen.getByRole("status"));
+      expect(root.querySelector(".recap-surface-light")).not.toBeNull();
+      const expected: [string, string][] = [
+        ["--recap-base", YELLOW.base], ["--recap-on-base", YELLOW.onBase], ["--recap-light", YELLOW.light], ["--recap-soft", YELLOW.soft],
+        ["--recap-line", YELLOW.line], ["--recap-strong", YELLOW.strong], ["--recap-ink", YELLOW.ink], ["--recap-deep", YELLOW.deep],
+        ["--recap-accent", YELLOW.accent], ["--recap-bar", YELLOW.bar], ["--recap-sky", YELLOW.sky],
+        // What the surfaces and the bars read, derived from the palette (spec §6).
+        ["--recap-base-share-bg", YELLOW.ink], ["--recap-base-focus", YELLOW.ink],
+      ];
+      for (const [name, value] of expected) expect(root.style.getPropertyValue(name), name).toBe(value);
+    } finally {
+      held.release();
+    }
+    await screen.findByRole("region", { name: "封面" });
+  });
+
+  it("is in the palette of the VTuber, not the default one, from the skeleton to the deck", async () => {
+    stubFetch(published());
+    const { container } = renderViewer({ palette: YELLOW });
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.style.getPropertyValue("--recap-light")).toBe(YELLOW.light);
+    await screen.findByRole("region", { name: "封面" });
+    // The same element, with the same colours, and the deck inside it.
+    expect(container.firstElementChild).toBe(root);
+    expect(root.style.getPropertyValue("--recap-light")).toBe(YELLOW.light);
+    expect(root.style.getPropertyValue("--recap-light")).not.toBe(DEFAULT_PALETTE.light);
+    expect(root).toContainElement(screen.getByRole("main"));
+    expect(screen.getByRole("main").closest(".recap-surface-light")).not.toBeNull();
   });
 
   it("shows a month on ?month=, and says so in the page's title", async () => {
     openAt("/recap/2026/mina?month=11");
     const fetchMock = stubFetch(published());
     renderViewer();
-    await screen.findByRole("region", { name: "月曆" });
+    await screen.findByRole("region", { name: "集點卡" });
     expect(labelsOf()).toEqual(MONTH_LABELS);
-    expect(screen.getByText("1 / 6")).toBeInTheDocument();
+    expect(screen.getByText("1 / 9")).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     expect(requestsFor(fetchMock, documentUrl("2026-11"))).toBe(1);
     expect(requestsFor(fetchMock, documentUrl("2026"))).toBe(0);
@@ -196,22 +264,22 @@ describe("the recap viewer", () => {
     index.periods.push({ ...index.periods[3]!, id: "2026-09", from: "2026-09-01", to: "2026-09-30" });
     stubFetch(published({ [INDEX_URL]: json(index), [documentUrl("2026-09")]: json(september) }));
     renderViewer();
-    await screen.findByRole("region", { name: "月曆" });
+    await screen.findByRole("region", { name: "集點卡" });
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 9 月直播回顧｜timeline.oshi.tw"));
   });
 
   it("moves to the month, and back to the year, when the address changes under it", async () => {
     stubFetch(published());
     renderViewer();
-    await screen.findByText("1 / 12");
+    await screen.findByText("1 / 14");
     act(() => openAt("/recap/2026/mina?month=11"));
     expect(screen.queryByRole("region")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("載入中");
-    await screen.findByText("1 / 6");
+    await screen.findByText("1 / 9");
     expect(labelsOf()).toEqual(MONTH_LABELS);
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     act(() => openAt("/recap/2026/mina"));
-    await screen.findByText("1 / 12");
+    await screen.findByText("1 / 14");
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 直播回顧｜timeline.oshi.tw"));
   });
 
@@ -226,7 +294,8 @@ describe("the recap viewer", () => {
     await screen.findByRole("region", { name: "封面" });
     const replace = vi.spyOn(window.history, "replaceState");
     const scroller = screen.getByTestId("recap-scroller");
-    scroller.scrollTop = 1320;
+    // The rhythm is the fourth card of the year's deck, after the cover, the tease and the totals.
+    scroller.scrollTop = 3 * 660;
     fireEvent.scroll(scroller);
     expect(replace).toHaveBeenLastCalledWith(null, "", "/recap/2026/mina#rhythm");
   });
@@ -237,6 +306,31 @@ describe("the recap viewer", () => {
     renderViewer();
     await screen.findByRole("region", { name: "封面" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// Spec §6 puts the VTuber's colours on the deck and its skeleton, and leaves the pages that say a recap is not there, or could not be
+// read, as they are: the night, with its stars, which the root of the page now wraps as it wraps everything else.
+describe("the night of the pages that have no deck", () => {
+  it("is kept for a recap that is missing", async () => {
+    stubFetch({});
+    const { container } = renderViewer({ palette: YELLOW });
+    await notFoundHeading();
+    expect(container.querySelector(".recap-night")).not.toBeNull();
+    expect(container.querySelectorAll("[data-star]")).toHaveLength(9);
+    expect(container.querySelector("[class*='recap-surface-']")).toBeNull();
+    expect(container.firstElementChild).toHaveClass("recap-type");
+    expect(container.firstElementChild!.contains(container.querySelector(".recap-night"))).toBe(true);
+  });
+
+  it("is kept for a recap that failed to load", async () => {
+    stubFetch({ [INDEX_URL]: status(500) });
+    const { container } = renderViewer({ palette: YELLOW });
+    await screen.findByText(UNREADABLE);
+    expect(container.querySelector(".recap-night")).not.toBeNull();
+    expect(container.querySelectorAll("[data-star]")).toHaveLength(9);
+    expect(container.querySelector("[class*='recap-surface-']")).toBeNull();
+    expect(container.firstElementChild!.contains(container.querySelector(".recap-night"))).toBe(true);
   });
 });
 
@@ -422,8 +516,8 @@ describe("a recap that cannot be read", () => {
     stubFetch(published({ [documentUrl("2026")]: json(doc) }));
     renderViewer();
     await screen.findByRole("region", { name: "封面" });
-    expect(labelsOf()).toEqual(["封面", "直播時數", "總結"]);
-    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expect(labelsOf()).toEqual(["封面", "猜猜看", "直播時數", "收藏卡"]);
+    expect(screen.getByText("1 / 4")).toBeInTheDocument();
   });
 
   // The review of the whole branch: a badge this page has no words for, from a Worker newer than the page, used to make the recap unreadable.
@@ -452,7 +546,7 @@ describe("a recap that cannot be read", () => {
     expect(screen.queryByText(UNREADABLE)).toBeNull();
     expect(screen.queryByRole("region", { name: "成就" })).toBeNull();
     expect(labelsOf()).toEqual(YEAR_LABELS.filter((label) => label !== "成就"));
-    expect(screen.getByText("1 / 11")).toBeInTheDocument();
+    expect(screen.getByText("1 / 13")).toBeInTheDocument();
   });
 });
 
@@ -477,7 +571,7 @@ describe("a recap that was withdrawn after it was cached", () => {
     // Nor is it so much as asked for.
     expect(requestsFor(fetchMock, documentUrl("2026"))).toBe(0);
     expect(screen.queryByRole("region")).toBeNull();
-    expect(screen.queryByText("1 / 12")).toBeNull();
+    expect(screen.queryByText("1 / 14")).toBeNull();
   });
 
   it("shows 找不到這份回顧 when the index is gone altogether", async () => {
@@ -570,7 +664,7 @@ describe("the page of a recap", () => {
   function buildDataListing(id: string, displayName: string): RecapBuildData {
     const index = recapIndex();
     for (const period of index.periods) period.channels = [{ id, displayName }];
-    return { index, document: () => null };
+    return { index, document: () => null, palette: () => DEFAULT_PALETTE };
   }
 
   beforeEach(() => { build.data = buildDataListing(HITOMI_ID, "実Hitomi"); });
@@ -601,11 +695,24 @@ describe("the page of a recap", () => {
   it("shows an alias on the channel's main slug, under the name its recap goes by, with the avatar of its profile", async () => {
     const page = await RecapPage({ params: Promise.resolve({ year: "2026", slug: "実hitomi" }) });
     expect(page.type).toBe(RecapViewer);
-    expect(page.props).toEqual({ channelId: HITOMI_ID, slug: "hitomi", year: 2026, name: "実Hitomi", avatar: hitomi.avatar });
+    expect(page.props).toEqual({
+      channelId: HITOMI_ID, slug: "hitomi", year: 2026, name: "実Hitomi", avatar: hitomi.avatar, palette: DEFAULT_PALETTE,
+    });
     const encoded = await RecapPage({ params: Promise.resolve({ year: "2027", slug: encodeURIComponent("実hitomi") }) });
     expect(encoded.props).toMatchObject({ channelId: HITOMI_ID, slug: "hitomi", year: 2027 });
     const byId = await RecapPage({ params: Promise.resolve({ year: "2026", slug: HITOMI_ID }) });
     expect(byId.props).toMatchObject({ channelId: HITOMI_ID, slug: "hitomi" });
+  });
+
+  // The palette was computed before the build, from the avatar (Task 3), and the page hands it to the viewer, so that even the skeleton is in it.
+  it("gives the viewer the palette that the build holds for the channel, whichever address the page is for", async () => {
+    const asked: string[] = [];
+    build.data = { ...buildDataListing(HITOMI_ID, "実Hitomi"), palette: (channelId) => { asked.push(channelId); return YELLOW; } };
+    const page = await RecapPage({ params: Promise.resolve({ year: "2026", slug: "実hitomi" }) });
+    expect(page.props).toMatchObject({ channelId: HITOMI_ID, palette: YELLOW });
+    expect(asked).toEqual([HITOMI_ID]);
+    const byId = await RecapPage({ params: Promise.resolve({ year: "2027", slug: HITOMI_ID }) });
+    expect(byId.props).toMatchObject({ palette: YELLOW });
   });
 
   it("calls a channel by the name of the channel registry until a recap lists it", async () => {

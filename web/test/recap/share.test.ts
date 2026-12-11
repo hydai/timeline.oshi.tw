@@ -61,6 +61,16 @@ describe("shareFileName", () => {
   it("keeps a month's number in it", () => {
     expect(shareFileName("mina", "2026-11", "rhythm", "post")).toBe("mina-2026-11-rhythm-post.png");
   });
+
+  // The redesign adds four cards to a month's deck (spec §7.1), which are shared under their own ids.
+  it.each([
+    ["tease", "story", "mina-2026-11-tease-story.png"],
+    ["longest", "post", "mina-2026-11-longest-post.png"],
+    ["night", "story", "mina-2026-11-night-story.png"],
+    ["highlight", "post", "mina-2026-11-highlight-post.png"],
+  ] as const)("names the image of the new card %s, in the %s size", (card, size, name) => {
+    expect(shareFileName("mina", "2026-11", card, size)).toBe(name);
+  });
 });
 
 describe("cardUrl", () => {
@@ -71,6 +81,10 @@ describe("cardUrl", () => {
 
   it("is the page itself for the cover, which a page opens on", () => {
     expect(cardUrl("mina", "2026", "cover")).toBe("https://timeline.oshi.tw/recap/2026/mina");
+  });
+
+  it.each(["tease", "longest", "night", "highlight"] as const)("is the address of the new card %s of a month, which has its id after the #", (card) => {
+    expect(cardUrl("mina", "2026-11", card)).toBe(`https://timeline.oshi.tw/recap/2026/mina?month=11#${card}`);
   });
 
   it("writes the slug the way the page's address does", () => {

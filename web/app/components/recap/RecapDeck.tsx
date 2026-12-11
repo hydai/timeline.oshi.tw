@@ -1,21 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { ArrowDown, Share2, X } from "lucide-react";
-import ChannelAvatar from "@/app/components/ChannelAvatar";
+import { ChevronDown, Share2, X } from "lucide-react";
 import { useShareLink } from "@/app/components/useShareLink";
-import { periodWords, recapPath, type RecapContext } from "@/lib/recap/views/context";
+import { periodWords, recapPath, type DeckCardId, type RecapContext } from "@/lib/recap/views/context";
 import type { CardView } from "@/lib/recap/views/labels";
 import { CardBody } from "./cards/CardBody";
+import { PaletteAvatar } from "./cards/PaletteAvatar";
 import CardContent, { canScroll } from "./CardContent";
-import NightBackground from "./NightBackground";
+import { Paper } from "./Paper";
 import SharePanel from "./SharePanel";
+import { surfaceOf } from "./surfaces";
 
 /** Keys typed into these are theirs, and so are the keys of a dialog (the share panel) that opens over the deck. */
 const OWN_KEYS = "input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']";
 
 /** Space presses what holds the focus when it is one of these. */
 const PRESSABLE = "button, a[href], summary, [role='button']";
+
+/**
+ * The cards that an address from before the redesign names, with the card that stands where each was. The records card was shared as
+ * `#records`, and the redesign made it two (the longest stream and the late night): the link opens on the longest stream, the card that
+ * the old one began with, and the address becomes that card's own. A Map, so that an address like `#constructor` is not a key of it.
+ */
+const LEGACY_HASHES: ReadonlyMap<string, DeckCardId> = new Map<string, DeckCardId>([["records", "longest"]]);
 
 const clamp = (value: number, last: number) => Math.min(Math.max(value, 0), last);
 
@@ -67,18 +75,23 @@ function closeRecap() {
   else window.location.assign("/recap");
 }
 
-const ROUND_BUTTON =
-  "pointer-events-auto grid flex-none place-items-center rounded-full border border-[rgba(255,255,255,0.18)] bg-[rgba(255,255,255,0.10)] text-[#F8FAFC]";
-
-/** The buttons of the bottom bar that share the width of it (UI §5.2, §11.1): the main one pink, and the other the night's own. */
-const CAPSULE = "pointer-events-auto flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-[28px] px-4 text-[15px] font-semibold whitespace-nowrap";
-const PRIMARY = `${CAPSULE} bg-[#DB2777] text-white shadow-[0_10px_30px_rgba(219,39,119,0.45)]`;
-const SECONDARY = `${CAPSULE} border border-[rgba(255,255,255,0.18)] bg-[rgba(255,255,255,0.10)] text-[#F8FAFC]`;
+/**
+ * The buttons of the bottom bar (spec §6), in the colours of the surface that the card in view lies on, which the column takes as
+ * tokens (`recap-tokens-<surface>`, globals.css). The share button fills what is left of the bar and is the one that is filled in. The
+ * next button, and 「複製連結」 on the summary, are outlined: round for an arrow, as wide as its words for a word.
+ */
+const SHARE_BUTTON =
+  "pointer-events-auto flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-surface-share-bg px-4 text-[15px] whitespace-nowrap text-surface-share-fg";
+const OUTLINED_BUTTON = "pointer-events-auto flex-none rounded-full border-[1.5px] border-surface-next-border bg-surface-next-bg text-surface-next-fg";
+const NEXT_BUTTON = `${OUTLINED_BUTTON} grid h-12 w-12 place-items-center`;
+const COPY_BUTTON = `${OUTLINED_BUTTON} h-12 px-[18px] text-[15px] whitespace-nowrap`;
 
 /**
- * The cards of a recap, one screen tall each and snapped into place (UI §5.2 to §5.4), with the top bar, the dots and the
- * button for the next card over them. The scroll position is the one thing that says which card is in view: the counter, the
- * dots and the address all follow it, and every way of moving, the keys and the button too, only scrolls.
+ * The cards of a recap, one screen tall each and snapped into place (UI §5.2 to §5.4), lying on the VTuber's light with a dot every
+ * 18 px, each on the surface of its own, with a bar of progress and the VTuber's name over them and the buttons for sharing and for the
+ * next card under them (spec §6). The bars take their colours from the card in view. The scroll position is the one thing that says
+ * which card is in view: the bar of progress, the counter and the address all follow it, and every way of moving, the keys and the
+ * button too, only scrolls.
  */
 export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: CardView[] }) {
   const { doc } = ctx;
@@ -98,14 +111,19 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
   const link = useShareLink(views[current]?.id ?? "");
 
   // Opens on the card the address names, and on the cover when it names none of this recap's cards. The address names the card
-  // already, so there is nothing to write. Only the first screen is the address's: after that the scroll is.
+  // already, so there is nothing to write, unless it is one from before the redesign (LEGACY_HASHES): that opens on the card that stands
+  // where its card was, if this recap has it, and the address is rewritten to the card's own. Only the first screen is the address's:
+  // after that the scroll is.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
-    const start = views.findIndex((view) => view.id === window.location.hash.slice(1));
+    const named = window.location.hash.slice(1);
+    const renamed = LEGACY_HASHES.get(named);
+    const start = views.findIndex((view) => view.id === (renamed ?? named));
     if (!scroller || start <= 0) return;
     scroller.scrollTop = start * scroller.clientHeight;
     shown.current = start;
     setCurrent(start);
+    if (renamed) window.history.replaceState(null, "", recapPath(ctx.slug, doc.period.id, renamed));
   }, []);
 
   useEffect(() => {
@@ -173,26 +191,46 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
   }, []);
 
   const sharingView = sharing === null ? undefined : views[sharing];
-  const onSummary = views[current]?.id === "summary";
+  const inView = views[current];
+  const onSummary = inView?.id === "summary";
+  // What the bars are drawn in: the surface of the card in view. A card in the night has the night's tokens, which are the deep ones.
+  const surface = inView ? surfaceOf(inView) : "night";
 
   return (
-    <NightBackground className="fixed inset-0 flex items-center justify-center">
-      <main className="relative h-dvh w-full max-w-[440px] md:h-[min(100dvh,900px)]">
+    <Paper surface="light" className="fixed inset-0 flex items-center justify-center" testId="recap-deck">
+      <main
+        data-surface={surface}
+        className={`recap-tokens-${surface} relative h-dvh w-full max-w-[440px] md:h-[min(100dvh,900px)]`}
+      >
         <h1 className="sr-only">{`${name}的 ${words.title}`}</h1>
 
-        {/* The bars sit over the cards and let the swipes through, so a card can be swiped from anywhere on it. The top one comes
-            first in the page, so that the way out is the first thing a keyboard reaches. */}
-        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex h-11 items-center gap-2 pr-2 pl-5">
-          <ChannelAvatar src={doc.channel.avatar} name={name} size={28} />
-          <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[14px]">
-            <span title={name} className="truncate font-bold text-[#F8FAFC]">{name}</span>
-            <span className="flex-none whitespace-nowrap text-[#CBD5E1]">{`· ${words.tag}`}</span>
+        {/* The bars sit over the cards and let the swipes through, so a card can be swiped from anywhere on it. The top ones come
+            first in the page, so that the way out is the first thing a keyboard reaches. The progress bar is 10 px from the top and 14 px
+            from the sides, and the row of who it is, 44 px tall to hold the close button, from 18 px under it. */}
+        <div data-testid="recap-progress" aria-hidden="true" className="pointer-events-none absolute inset-x-3.5 top-2.5 z-10 flex gap-[3px]">
+          {views.map((view, index) => (
+            <span
+              key={view.id}
+              data-lit={index <= current}
+              className={`h-[3px] flex-1 rounded-full ${index <= current ? "bg-surface-progress-on" : "bg-surface-progress-off"}`}
+            />
+          ))}
+        </div>
+
+        <div className="pointer-events-none absolute inset-x-0 top-[18px] z-10 flex h-11 items-center gap-2 pr-1 pl-3.5">
+          <PaletteAvatar src={doc.channel.avatar} name={name} lazy className="h-[26px] w-[26px] flex-none rounded-full" initialSize="text-[11px]" />
+          <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[13px] text-surface-fg">
+            <span title={name} className="truncate">{name}</span>
+            <span className="flex-none whitespace-nowrap">{`· ${words.tag}`}</span>
           </p>
-          <span aria-live="polite" className="flex-none text-[13px] font-semibold text-[#E2E8F0] tabular-nums">
-            {`${current + 1} / ${views.length}`}
-          </span>
-          <button type="button" aria-label="關閉回顧" onClick={closeRecap} className={`${ROUND_BUTTON} h-11 w-11`}>
-            <X size={20} strokeWidth={2.4} aria-hidden />
+          <span aria-live="polite" className="sr-only">{`${current + 1} / ${views.length}`}</span>
+          <button
+            type="button"
+            aria-label="關閉回顧"
+            onClick={closeRecap}
+            className="pointer-events-auto grid h-11 w-11 flex-none place-items-center rounded-full text-surface-fg"
+          >
+            <X size={20} strokeWidth={2.2} aria-hidden />
           </button>
         </div>
 
@@ -208,52 +246,45 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
               aria-label={view.label}
               className="relative h-dvh snap-start snap-always md:h-[min(100dvh,900px)]"
             >
-              <CardContent>
-                <CardBody view={view} mode="page" ctx={ctx} />
-              </CardContent>
+              <Paper surface={surfaceOf(view)} className="absolute inset-0">
+                {/* A card on the sky stands on the city that the sky paints at its bottom, so it has the whole area (CardContent). */}
+                <CardContent fill={surfaceOf(view) === "sky"}>
+                  <CardBody view={view} mode="page" ctx={ctx} />
+                </CardContent>
+              </Paper>
             </section>
           ))}
         </div>
 
-        <div
-          data-testid="recap-dots"
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-[7px] flex -translate-y-1/2 flex-col items-center gap-1.5 md:right-auto md:left-[calc(100%+16px)]"
-        >
-          {views.map((view, index) => (
-            <span
-              key={view.id}
-              data-current={index === current}
-              className={`rounded-full ${index === current ? "h-[18px] w-[5px] bg-[#F472B6]" : "h-[5px] w-[5px] bg-[rgba(255,255,255,0.30)]"}`}
-            />
-          ))}
-        </div>
-
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex h-12 items-center gap-3 px-5">
-          <button type="button" onClick={openShare} className={PRIMARY}>
-            <Share2 size={18} strokeWidth={2.4} aria-hidden />
-            {onSummary ? "分享圖片" : "分享這張"}
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex h-12 items-center gap-2.5 px-4">
+          <button type="button" onClick={openShare} className={SHARE_BUTTON}>
+            <Share2 size={18} strokeWidth={2} aria-hidden />
+            {onSummary ? "分享收藏卡" : "分享這張"}
           </button>
           {onSummary && (
-            <button type="button" onClick={() => void link.copy(recapPath(ctx.slug, doc.period.id, "summary"))} className={SECONDARY}>
+            <button type="button" onClick={() => void link.copy(recapPath(ctx.slug, doc.period.id, "summary"))} className={COPY_BUTTON}>
               複製連結
             </button>
           )}
           {current < last && (
-            <button type="button" aria-label="下一張" onClick={goToNext} className={`${ROUND_BUTTON} h-12 w-12`}>
-              <ArrowDown size={22} strokeWidth={2.4} aria-hidden />
+            <button type="button" aria-label="下一張" onClick={goToNext} className={NEXT_BUTTON}>
+              <ChevronDown size={20} strokeWidth={2.2} aria-hidden />
             </button>
           )}
         </div>
       </main>
 
-      {/* The confirmation of 「複製連結」, which only the summary has. Its live region is on the page from the moment that card is in view,
-          before anything is said in it, which is when a screen reader takes it up. */}
-      {onSummary && link.feedback}
+      {/* The share panel and the confirmation of 「複製連結」, which only the summary has, stay dark on the VTuber's light page: they are the
+          site's own, and the scope gives them the night's tokens, type and ring without painting anything. The live region of the
+          confirmation is on the page from the moment that card is in view, before anything is said in it, which is when a screen reader
+          takes it up. */}
+      <div className="recap-night-scope">
+        {onSummary && link.feedback}
 
-      {sharingView && sharing !== null && (
-        <SharePanel ctx={ctx} view={sharingView} position={sharing + 1} total={views.length} onClose={closeShare} />
-      )}
-    </NightBackground>
+        {sharingView && sharing !== null && (
+          <SharePanel ctx={ctx} view={sharingView} position={sharing + 1} total={views.length} onClose={closeShare} />
+        )}
+      </div>
+    </Paper>
   );
 }

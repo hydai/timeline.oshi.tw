@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Badge, BadgeId, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
+import { titleOf } from "@/lib/recap/views/title";
 import * as labels from "@/lib/recap/views/labels";
 import {
   CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView,
-  type CardView,
+  type CardView, type SummaryView,
 } from "@/lib/recap/views/labels";
-import { RULES, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { RULES, monthDocument, recapContext, recapIndex, twitch, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
+import { untitledMonthDocument } from "./untitled-month";
 
 // Every expected string is written out by hand from UI §6.12 to §6.14, §7.2 and §12 and from plan decision 11, so a test never
 // repeats the code it checks. In the fixtures the archetype is 黃金時段 × 穩定, judged on 10/1 to 12/31, which is where Twitch
@@ -15,6 +17,14 @@ import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 const YEAR_URL = "https://timeline.oshi.tw/recap/2026/mina";
 const MONTH_URL = "https://timeline.oshi.tw/recap/2026/mina?month=11";
+
+/** The cards of the year's deck, in order: the document's twelve, the tease right after the cover (spec §8.1), and the records card as the longest stream and the late night (Task 10). */
+const YEAR_DECK = [
+  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
+];
+
+/** The cards of the fixture month's deck: the year's without the ones only a year has, and the highlight of the month right before the summary (Task 11). */
+const MONTH_DECK = ["cover", "tease", "totals", "calendar", "longest", "night", "bookends", "highlight", "summary"];
 
 /** The badge as the Worker writes it, with these fields changed, named under these rules for a year. */
 const item = (badge: Partial<Badge>, rules: RecapRulesSnapshot = RULES) =>
@@ -330,6 +340,12 @@ describe("the badges card", () => {
   /** A badge of a kind that this page has no words for: an id from a Worker newer than the page, or a name that an object has of its own. */
   const unknownBadge = (id: string): Badge => ({ id: id as BadgeId, tier: 1, value: 3, from: null, to: null });
 
+  // The summary used to list the badges' names too, and this was tested there; the card is the one place that names them now.
+  it("names the badges by the rules of the period that the index lists the recap under", () => {
+    const index = recapIndex(); index.periods[0]!.rules.badges.activeDays = [100, 120];
+    expect(badgesView(recapContext(yearDocument(), index)).items.slice(0, 2).map((b) => b.name)).toEqual(["500 小時", "開台 100 天"]);
+  });
+
   // The review of the whole branch: a badge without a name used to throw while the card was built, and the whole recap answered 「回顧暫時讀不到」.
   // It is left out as a card of a kind the page does not draw is (cardViews), and the badges it knows are drawn.
   it("leaves out a badge of a kind it does not know, and draws the others", () => {
@@ -339,7 +355,7 @@ describe("the badges card", () => {
     const view = badgesView(recapContext(doc));
     expect(view.items.map((b) => b.id)).toEqual(["hours", "activeDays", "streak", "karaoke", "anniversary", "lifetimeSessions"]);
     expect(view).toMatchObject({ headline: "拿到 6 個成就", shareLine: "拿到 6 個成就", columns: 2 });
-    expect(summaryView(recapContext(doc)).badges).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
+    expect(view.items.map((b) => b.name)).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
     expect(cardViews(recapContext(doc)).map((v) => v.id)).toContain("badges");
   });
 
@@ -349,35 +365,44 @@ describe("the badges card", () => {
     const doc = yearDocument();
     doc.badges = [unknownBadge("nightOwl"), unknownBadge("constructor")];
     expect(() => badgesView(recapContext(doc))).toThrow("recap card badges has no data");
-    expect(summaryView(recapContext(doc))).toMatchObject({ badges: [] });
-    expect(cardViews(recapContext(doc)).map((v) => v.id)).toEqual(yearDocument().cards.filter((id) => id !== "badges"));
+    expect(cardViews(recapContext(doc)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "badges"));
   });
 
   it("leaves the card out of the deck for an empty list of badges as well, but not for a block that is null", () => {
     const empty = yearDocument();
     empty.badges = [];
-    expect(cardViews(recapContext(empty)).map((v) => v.id)).toEqual(yearDocument().cards.filter((id) => id !== "badges"));
+    expect(cardViews(recapContext(empty)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "badges"));
     const none = yearDocument();
     none.badges = null;
     expect(() => cardViews(recapContext(none))).toThrow("recap card badges has no data");
   });
 });
 
-describe("the summary card", () => {
-  it("is the year in one card: the hours, three boxes, the archetype and the badges, and where to find it", () => {
+describe("the summary card, which is the collector's card", () => {
+  it("numbers the collector's card and gives it the month's title and reason", () => {
+    const sum = summaryView(recapContext(monthDocument()));
+    expect(sum).toMatchObject({
+      id: "summary", label: "收藏卡", headline: "汐月ミナ的 2026 年 11 月", shareLine: "播了 60 小時、開了 18 場",
+      name: "汐月ミナ", no: "No.2026-11", titleLabel: "11 月的稱號",
+      title: { name: "500 場紀念", reason: "11/24 是 timeline 上的第 500 場" },
+      url: "timeline.oshi.tw/recap/2026/mina?month=11", note: "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月",
+    });
+    expect(sum.stats).toEqual([{ value: "60", label: "小時" }, { value: "18", label: "場直播" }, { value: "8.0", label: "小時的最長一場" }]);
+  });
+
+  it("is the year's the same way: its own number and label, the three numbers, and no title yet", () => {
     const sum = summaryView(recapContext());
-    expect(sum).toMatchObject({ label: "總結", headline: "汐月ミナ的 2026", lead: "這一年一共播了", hours: "512",
-      archetype: "黃金時段 × 穩定", url: "timeline.oshi.tw/recap/2026/mina", footnote: "非官方統計 · 算到 2026/12/31",
-      shareLine: "播了 512 小時、開了 182 場", highlights: [] });
-    expect(sum.boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }, { value: "11.6", label: "小時的最長一場" }]);
-    expect(sum.badges).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
-    const hidden = yearDocument(); hidden.summary.longest = null;
-    expect(summaryView(recapContext(hidden)).boxes).toHaveLength(2);
-    const monthSum = summaryView(recapContext(monthDocument()));
-    expect(monthSum).toMatchObject({ headline: "汐月ミナ的 2026 年 11 月", lead: "這個月一共播了", archetype: null, badges: [],
-      url: "timeline.oshi.tw/recap/2026/mina?month=11", footnote: "非官方統計 · 算到 2026/11/30",
-      highlights: ["最長的一場 8.0 小時", "11/24 是 timeline 上的第 500 場"] });
-    expect(monthSum.boxes).toHaveLength(2);
+    expect(sum).toMatchObject({
+      id: "summary", label: "收藏卡", headline: "汐月ミナ的 2026", shareLine: "播了 512 小時、開了 182 場",
+      no: "No.2026", titleLabel: "2026 年的稱號", title: null,
+      url: "timeline.oshi.tw/recap/2026/mina", note: "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
+    });
+    expect(sum.stats).toEqual([{ value: "512", label: "小時" }, { value: "182", label: "場直播" }, { value: "11.6", label: "小時的最長一場" }]);
+  });
+
+  it("names the title's period the way the cards lead into their numbers: 「11 月」 in a month, 「2026 年」 in a year", () => {
+    expect(summaryView(recapContext(monthDocument())).titleLabel).toBe(`${periodWords(monthDocument().period).when}的稱號`);
+    expect(summaryView(recapContext(yearDocument())).titleLabel).toBe(`${periodWords(yearDocument().period).when}的稱號`);
   });
 
   it("is the view of the summary card, and says who, how far the numbers reach and what they cover", () => {
@@ -389,71 +414,121 @@ describe("the summary card", () => {
     expect(summaryView(recapContext(monthDocument()))).toMatchObject({ coverage: "YouTube 和 Twitch 全月", hours: "60", name: "汐月ミナ" });
   });
 
-  it("reads the longest stream from the summary's own block, and leaves the box out when there is none", () => {
+  // hydai (2026-12-11, O13): the landscape names its period, in the words that a card leads into its numbers with, and that the cover's period line
+  // has for a month: 「2026 年 11 月」, and a year's 「2026 年」. They are `name` and `when` of the period's words.
+  it("names its period: 「2026 年 11 月」 for a month, 「2026 年」 for a year", () => {
+    expect(summaryView(recapContext(monthDocument())).period).toBe("2026 年 11 月");
+    expect(summaryView(recapContext(untitledMonthDocument())).period).toBe("2026 年 11 月");
+    expect(summaryView(recapContext(yearDocument())).period).toBe("2026 年");
+    expect(summaryView(recapContext(monthDocument())).period).toBe(periodWords(monthDocument().period).name);
+    expect(summaryView(recapContext(yearDocument())).period).toBe(periodWords(yearDocument().period).when);
+  });
+
+  // Plan P6: the note at the foot of every share image, and of the collector's card, which has no foot of its own. The cutoff is the day
+  // alone, since the title of the image already has the year, and the coverage is the one the cover shows (`coverageText`).
+  it("notes the numbers' cutoff day and coverage in one line", () => {
+    expect(summaryView(recapContext(monthDocument())).note).toBe("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    expect(summaryView(recapContext()).note).toBe("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起");
+  });
+
+  it("writes the note's coverage as the coverage pill does, whatever it is", () => {
+    const late = monthDocument(); late.coverage.twitch = { from: "2026-11-09" };
+    expect(summaryView(recapContext(late)).note).toBe("非官方統計 · 算到 11/30 · YouTube 全月 · Twitch 11/9 起");
+    const solo = monthDocument(); solo.coverage = { youtube: { from: "2026-11-01" }, twitch: null, twitchAccountNotCovered: true };
+    expect(summaryView(recapContext(solo)).note).toBe("非官方統計 · 算到 11/30 · 僅 YouTube · Twitch 未收錄");
+    for (const context of [recapContext(), recapContext(monthDocument()), recapContext(late), recapContext(solo)]) {
+      expect(summaryView(context).note).toContain(summaryView(context).coverage);
+    }
+  });
+
+  // Review Focus 4: a channel added in the middle of the month, with no other title, has no title block at all.
+  it("has no title for a month that earns none, and still the label that names the month", () => {
+    const doc = untitledMonthDocument();
+    expect(titleOf(recapContext(doc))).toBeNull();
+    const sum = summaryView(recapContext(doc));
+    expect(sum.title).toBeNull();
+    expect(sum.titleLabel).toBe("11 月的稱號");
+    expect(sum).toMatchObject({ no: "No.2026-11", hours: "60" });
+    expect(sum.stats).toEqual([{ value: "60", label: "小時" }, { value: "18", label: "場直播" }, { value: "5.0", label: "小時的最長一場" }]);
+  });
+
+  it("reads the title from the same place as the about page, so the card cannot name one the rules do not give", () => {
+    for (const doc of [monthDocument(), untitledMonthDocument(), yearDocument()]) {
+      expect(summaryView(recapContext(doc)).title).toEqual(titleOf(recapContext(doc)));
+    }
+  });
+
+  it("shows three numbers, and two in a month with no longest stream", () => {
+    const none = monthDocument(); none.summary.longest = null;
+    expect(summaryView(recapContext(none)).stats).toEqual([{ value: "60", label: "小時" }, { value: "18", label: "場直播" }]);
+    const hidden = yearDocument(); hidden.summary.longest = null;
+    expect(summaryView(recapContext(hidden)).stats).toEqual([{ value: "512", label: "小時" }, { value: "182", label: "場直播" }]);
     const short = yearDocument(); short.summary.longest = { ...short.summary.longest!, minutes: 150 };
-    expect(summaryView(recapContext(short)).boxes.map((box) => box.value)).toEqual(["182", "168", "2.5"]);
-    const none = yearDocument(); none.summary.longest = null;
-    expect(summaryView(recapContext(none)).boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }]);
+    expect(summaryView(recapContext(short)).stats.map((stat) => stat.value)).toEqual(["512", "182", "2.5"]);
+  });
+
+  // R16: the longest stream is the summary's own block, which the Worker keeps for any month with a stream, with a records block or not. It is null
+  // only when the VTuber hid the records card.
+  it("keeps the third number for a month with fewer than five sessions, which has no records block but keeps its longest stream", () => {
+    const few = monthDocument(); few.records = null; few.cards = few.cards.filter((id) => id !== "records");
+    expect(few.summary.longest).not.toBeNull();
+    expect(summaryView(recapContext(few)).stats).toHaveLength(3);
+    expect(summaryView(recapContext(few)).stats[2]).toEqual({ value: "8.0", label: "小時的最長一場" });
+  });
+
+  it("has two numbers for a month whose VTuber hid the records card, which takes the summary's longest stream with it", () => {
+    const hidden = monthDocument(); hidden.records = null; hidden.summary.longest = null; hidden.cards = hidden.cards.filter((id) => id !== "records");
+    expect(summaryView(recapContext(hidden)).stats.map((stat) => stat.label)).toEqual(["小時", "場直播"]);
   });
 
   it("writes the counts with thousands separators and the hours whole", () => {
     const busy = yearDocument(); busy.totals.sessions = 1234; busy.totals.activeDays = 1000; busy.totals.minutes = 2000 * 60 + 59;
     const sum = summaryView(recapContext(busy));
     expect(sum.hours).toBe("2,000");
+    expect(sum.stats.slice(0, 2)).toEqual([{ value: "2,000", label: "小時" }, { value: "1,234", label: "場直播" }]);
     expect(sum.boxes.slice(0, 2)).toEqual([{ value: "1,234", label: "場直播" }, { value: "1,000", label: "天有開台" }]);
     expect(sum.shareLine).toBe("播了 2,000 小時、開了 1,234 場");
   });
 
-  it("leaves the archetype and the badges out when the document has none", () => {
-    const bare = yearDocument(); bare.archetype = null; bare.badges = null;
-    expect(summaryView(recapContext(bare))).toMatchObject({ archetype: null, badges: [] });
-    const empty = yearDocument(); empty.badges = [];
-    expect(summaryView(recapContext(empty)).badges).toEqual([]);
-  });
-
-  it("names the badges by the rules of the period, and leaves none out", () => {
-    const index = recapIndex(); index.periods[0]!.rules.badges.activeDays = [100, 120];
-    expect(summaryView(recapContext(yearDocument(), index)).badges.slice(0, 2)).toEqual(["500 小時", "開台 100 天"]);
-    const many = yearDocument();
-    many.badges = [
-      { id: "hours", tier: 1, value: 512, from: null, to: null }, { id: "activeDays", tier: 1, value: 168, from: null, to: null },
-      { id: "streak", tier: 2, value: 14, from: "2026-03-02", to: "2026-03-15" }, { id: "marathon", tier: 1, value: 744, from: null, to: null },
-      { id: "karaoke", tier: 1, value: 62, from: null, to: null }, { id: "dualPlatform", tier: 1, value: 22, from: null, to: null },
-      { id: "anniversary", tier: 1, value: 3, from: "2026-08-20", to: "2026-08-20" }, { id: "newYear", tier: 1, value: null, from: null, to: null },
-    ];
-    expect(summaryView(recapContext(many)).badges).toEqual(
-      ["500 小時", "開台 150 天", "連續 14 天", "12 小時耐久", "歌回 50 場", "雙平台", "週年台", "跨年直播"]);
-  });
-
-  it("gives a month the two boxes, with the hours that makes three totals, and its highlights as sentences", () => {
-    const month = summaryView(recapContext(monthDocument()));
-    expect(month.boxes).toEqual([{ value: "18", label: "場直播" }, { value: "17", label: "天有開台" }]);
-    expect(month).toMatchObject({ hours: "60", shareLine: "播了 60 小時、開了 18 場", highlights: ["最長的一場 8.0 小時", "11/24 是 timeline 上的第 500 場"] });
-  });
-
-  it("writes the highlight of a month by what it is", () => {
-    const stream = monthDocument().summary.longest!;
-    const highlightsOf = (highlight: Highlight | null, longest: RecapDocument["summary"]["longest"] = stream) => {
-      const doc = monthDocument(); doc.summary = { longest, highlight };
-      return summaryView(recapContext(doc)).highlights;
+  // R34: the hours are the totals card's, one decimal where whole hours would be less than the longest stream printed beside them, or 0.
+  it("writes the hours as the totals card does, so that they are never less than the longest stream beside them", () => {
+    const oneStream = (minutes: number) => {
+      const doc = monthDocument();
+      doc.totals.minutes = minutes; doc.totals.sessions = 1; doc.totals.activeDays = 1;
+      doc.summary.longest = { ...doc.summary.longest!, minutes };
+      return recapContext(doc);
     };
-    const crossed = { type: "crossed", kind: "sessions", value: 500, date: "2026-11-24", stream } as const;
-    expect(highlightsOf({ type: "anniversary", date: "2026-11-20", years: 2, stream })).toEqual(["最長的一場 8.0 小時", "11/20 出道 2 週年"]);
-    expect(highlightsOf({ type: "anniversary", date: "2026-11-20", years: 2, stream: null })).toEqual(["最長的一場 8.0 小時", "11/20 出道 2 週年"]);
-    expect(highlightsOf({ type: "debut", date: "2026-11-03", years: 0, stream: null })).toEqual(["最長的一場 8.0 小時", "11/3 出道"]);
-    expect(highlightsOf(crossed)).toEqual(["最長的一場 8.0 小時", "11/24 是 timeline 上的第 500 場"]);
-    expect(highlightsOf({ ...crossed, value: 1000 })[1]).toBe("11/24 是 timeline 上的第 1,000 場");
-    expect(highlightsOf({ ...crossed, kind: "hours", value: 2000, date: "2026-11-08" })[1]).toBe("11/8 在 timeline 上累計到 2,000 小時");
-    // Either may be missing, and then there is only the other. A month with neither has no highlight at all.
-    expect(highlightsOf(null)).toEqual(["最長的一場 8.0 小時"]);
-    expect(highlightsOf(crossed, null)).toEqual(["11/24 是 timeline 上的第 500 場"]);
-    expect(highlightsOf(null, null)).toEqual([]);
+    const one = summaryView(oneStream(354));
+    expect(one.stats).toEqual([{ value: "5.9", label: "小時" }, { value: "1", label: "場直播" }, { value: "5.9", label: "小時的最長一場" }]);
+    expect(one.shareLine).toBe("播了 5.9 小時、開了 1 場");
+    // The link preview's own field is as it was (P11) until release 2 draws that image again: R34 does not name it.
+    expect(one.hours).toBe("5");
+    expect(summaryView(oneStream(40)).stats[0]).toEqual({ value: "0.7", label: "小時" });
+    for (const ctx of [oneStream(354), oneStream(40), oneStream(359), recapContext(monthDocument()), recapContext()]) {
+      const [hours, , longest] = summaryView(ctx).stats;
+      expect(Number(hours!.value.replace(/,/g, ""))).toBeGreaterThanOrEqual(Number(longest!.value));
+    }
   });
 
-  it("leaves the highlights to a month, since a year lists its longest stream in a box", () => {
-    const doc = yearDocument();
-    doc.summary.highlight = { type: "crossed", kind: "sessions", value: 500, date: "2026-11-24", stream: doc.summary.longest! };
-    expect(summaryView(recapContext(doc)).highlights).toEqual([]);
+  it("has no lead, no badges and no highlights: the collector's card has no room for them", () => {
+    for (const doc of [yearDocument(), monthDocument()]) {
+      const sum = summaryView(recapContext(doc));
+      for (const gone of ["lead", "badges", "highlights"]) expect(sum, gone).not.toHaveProperty(gone);
+    }
+  });
+
+  // P11: the year's link preview (OgImages.tsx, landscapePills) reads these until release 2 redraws it, so the collector's card keeps them as they were.
+  it("keeps the fields that the link preview reads, as they were", () => {
+    const sum = summaryView(recapContext());
+    expect(sum).toMatchObject({ hours: "512", archetype: "黃金時段 × 穩定", coverage: "YouTube 全年 · Twitch 10/1 起", footnote: "非官方統計 · 算到 2026/12/31" });
+    expect(sum.boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }, { value: "11.6", label: "小時的最長一場" }]);
+    const monthSum = summaryView(recapContext(monthDocument()));
+    expect(monthSum).toMatchObject({ hours: "60", archetype: null, footnote: "非官方統計 · 算到 2026/11/30" });
+    expect(monthSum.boxes).toEqual([{ value: "18", label: "場直播" }, { value: "17", label: "天有開台" }]);
+    const hidden = yearDocument(); hidden.summary.longest = null;
+    expect(summaryView(recapContext(hidden)).boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }]);
+    const bare = yearDocument(); bare.archetype = null;
+    expect(summaryView(recapContext(bare)).archetype).toBeNull();
   });
 
   it("points at the page by the slug the page was reached by", () => {
@@ -464,31 +539,72 @@ describe("the summary card", () => {
 });
 
 describe("the list of cards", () => {
-  it("follows the document's list, one view for each card", () => {
+  // Each id of the document's list becomes the deck's views for it (spec §7.1): the cover brings the tease with it, and every other card
+  // is its one view.
+  it("follows the document's list, the views of each card in its place", () => {
     const views = cardViews(recapContext());
-    expect(views.map((v) => v.id)).toEqual(yearDocument().cards);
-    expect(views).toHaveLength(12);
-    expect(cardViews(recapContext(monthDocument())).map((v) => v.id)).toEqual(["cover", "totals", "calendar", "records", "bookends", "summary"]);
+    expect(views.map((v) => v.id)).toEqual(YEAR_DECK);
+    expect(views).toHaveLength(14);
+    expect(cardViews(recapContext(monthDocument())).map((v) => v.id)).toEqual(MONTH_DECK);
     const reordered = yearDocument(); reordered.cards = ["summary", "cover", "badges"];
-    expect(cardViews(recapContext(reordered)).map((v) => v.id)).toEqual(["summary", "cover", "badges"]);
+    expect(cardViews(recapContext(reordered)).map((v) => v.id)).toEqual(["summary", "cover", "tease", "badges"]);
     const none = yearDocument(); none.cards = [];
     expect(cardViews(recapContext(none))).toEqual([]);
   });
 
+  it("puts the tease right after the cover", () => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      expect(cardViews(ctx).map((v) => v.id).slice(0, 3)).toEqual(["cover", "tease", "totals"]);
+    }
+    const [cover, tease] = cardViews(recapContext(monthDocument()));
+    expect(cover!.id).toBe("cover");
+    expect(tease).toMatchObject({ id: "tease", label: "猜猜看", phrases: ["11 月，汐月ミナ", "一共播了多久？"] });
+  });
+
+  // Task 11: the highlight is a card of the redesign that the document does not list (the Worker's list has the summary and nothing for it). It
+  // stands where the summary does: right before it, in a month that has a highlight (spec §7.1, §7.9). A year has its milestones card instead.
+  it("puts the highlight right before the summary of a month, and none in a year", () => {
+    const ids = cardViews(recapContext(monthDocument())).map((v) => v.id);
+    expect(ids.slice(-3)).toEqual(["bookends", "highlight", "summary"]);
+    expect(ids.filter((id) => id === "highlight")).toHaveLength(1);
+    expect(cardViews(recapContext()).map((v) => v.id)).not.toContain("highlight");
+    const year = yearDocument(); year.summary.highlight = { type: "debut", date: "2026-06-01", years: 0, stream: null };
+    expect(cardViews(recapContext(year)).map((v) => v.id)).toEqual(YEAR_DECK);
+    // It goes with the summary wherever the document puts that.
+    const reordered = monthDocument(); reordered.cards = ["summary", "cover"];
+    expect(cardViews(recapContext(reordered)).map((v) => v.id)).toEqual(["highlight", "summary", "cover", "tease"]);
+  });
+
+  it("leaves the highlight out of a month that has none, and of a deck that lists no summary", () => {
+    const none = monthDocument(); none.summary.highlight = null;
+    expect(cardViews(recapContext(none)).map((v) => v.id)).toEqual(MONTH_DECK.filter((id) => id !== "highlight"));
+    const unlisted = monthDocument(); unlisted.cards = unlisted.cards.filter((id) => id !== "summary");
+    expect(cardViews(recapContext(unlisted)).map((v) => v.id)).toEqual(MONTH_DECK.filter((id) => id !== "highlight" && id !== "summary"));
+  });
+
+  it("gives the highlight the label of a medal, and the words of the medal", () => {
+    const highlight = cardViews(recapContext(monthDocument())).find((v) => v.id === "highlight")!;
+    expect(highlight).toMatchObject({ label: "紀念章", headline: "第 500 場直播", shareLine: "11/24 是 timeline 上的第 500 場" });
+  });
+
+  it("makes no tease for a deck with no cover, since the tease follows it", () => {
+    const noCover = yearDocument(); noCover.cards = ["totals", "summary"];
+    expect(cardViews(recapContext(noCover)).map((v) => v.id)).toEqual(["totals", "summary"]);
+  });
+
   it("skips the cards it does not draw: the ones of phase 2, and any id it does not know", () => {
     const phase2 = yearDocument(); phase2.cards = ["cover", "songs", "summary"];
-    expect(cardViews(recapContext(phase2)).map((v) => v.id)).toEqual(["cover", "summary"]);
+    expect(cardViews(recapContext(phase2)).map((v) => v.id)).toEqual(["cover", "tease", "summary"]);
     const growth = yearDocument(); growth.cards = ["cover", "growth", "totals"];
-    expect(cardViews(recapContext(growth)).map((v) => v.id)).toEqual(["cover", "totals"]);
+    expect(cardViews(recapContext(growth)).map((v) => v.id)).toEqual(["cover", "tease", "totals"]);
     // An id from a Worker newer than this page, and names an object has of its own: none of them is a card.
     const unknown = yearDocument(); unknown.cards = ["cover", "wrapped", "constructor", "toString", "__proto__", "summary"] as string[] as CardId[];
-    expect(cardViews(recapContext(unknown)).map((v) => v.id)).toEqual(["cover", "summary"]);
+    expect(cardViews(recapContext(unknown)).map((v) => v.id)).toEqual(["cover", "tease", "summary"]);
   });
 
   it.each([
     ["rhythm", (doc: RecapDocument) => { doc.rhythm = null; }],
     ["calendar", (doc: RecapDocument) => { doc.calendar = null; }],
-    ["records", (doc: RecapDocument) => { doc.records = null; }],
     ["bookends", (doc: RecapDocument) => { doc.first = null; }],
     ["series", (doc: RecapDocument) => { doc.content = null; }],
     ["platforms", (doc: RecapDocument) => { doc.platforms = null; }],
@@ -498,6 +614,68 @@ describe("the list of cards", () => {
   ])("throws when the %s card is listed and its block is null", (id, clear) => {
     const broken = yearDocument(); clear(broken);
     expect(() => cardViews(recapContext(broken))).toThrow(`recap card ${id} has no data`);
+  });
+
+  // Task 10: the records card of the document is two cards of the deck, the longest stream and the late night (spec §7.1).
+  it("turns the records card into the longest stream and the late night, in its place", () => {
+    const views = cardViews(recapContext(monthDocument()));
+    expect(views.map((v) => v.id)).toEqual(MONTH_DECK);
+    expect(views.find((v) => v.id === "longest")).toMatchObject({ label: "最長的一場", headline: "8.0 小時" });
+    expect(views.find((v) => v.id === "night")).toMatchObject({ label: "深夜", headline: "隔天半夜 4 點" });
+    expect(cardViews(recapContext()).map((v) => v.id).slice(4, 8)).toEqual(["calendar", "longest", "night", "bookends"]);
+  });
+
+  it("leaves the late night out of a deck whose latest sign-off was before midnight, or that has none, and keeps the longest stream", () => {
+    const early = monthDocument(); early.records!.latestSignOff = twitch("twitch:1201", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:30:00Z");
+    expect(cardViews(recapContext(early)).map((v) => v.id)).toEqual(MONTH_DECK.filter((id) => id !== "night"));
+    const none = yearDocument(); none.records!.latestSignOff = null;
+    expect(cardViews(recapContext(none)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "night"));
+  });
+
+  // Review Focus 4: a month with fewer than five sessions has no `records`. The Worker leaves the card out of the list then, and a deck
+  // that was handed the card with no data anyway draws neither of its two, and does not throw.
+  it("has no longest stream and no late night when there is no records block, even if the document still lists the card", () => {
+    const few = monthDocument(); few.records = null;
+    expect(few.cards).toContain("records");
+    expect(() => cardViews(recapContext(few))).not.toThrow();
+    expect(cardViews(recapContext(few)).map((v) => v.id)).toEqual(MONTH_DECK.filter((id) => id !== "longest" && id !== "night"));
+    const year = yearDocument(); year.records = null;
+    expect(cardViews(recapContext(year)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "longest" && id !== "night"));
+    few.cards = few.cards.filter((id) => id !== "records");
+    expect(cardViews(recapContext(few)).map((v) => v.id)).toEqual(MONTH_DECK.filter((id) => id !== "longest" && id !== "night"));
+  });
+
+  // Task 12: the deck of a month ends on the collector's card, which has taken the summary's place (spec §7.1, §7.10), whatever the month has.
+  it("ends a month deck with the collector's card, nine cards in all", () => {
+    const views = cardViews(recapContext(monthDocument()));
+    expect(views.map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "longest", "night", "bookends", "highlight", "summary"]);
+    expect(views).toHaveLength(9);
+    expect(views.at(-1)).toMatchObject({ id: "summary", label: "收藏卡" });
+  });
+
+  // Review Focus 4 and R16: a month under five sessions has no records block and the Worker leaves the card out of the list, but it keeps the
+  // summary's longest stream, so the collector's card has its three numbers. A VTuber who hid the records card has none of either.
+  it("ends the deck of a month under five sessions with the collector's card, which keeps its three numbers", () => {
+    const few = monthDocument(); few.records = null; few.cards = few.cards.filter((id) => id !== "records");
+    const views = cardViews(recapContext(few));
+    expect(views.map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "bookends", "highlight", "summary"]);
+    expect(views.at(-1)).toMatchObject({ id: "summary", stats: [{ label: "小時" }, { label: "場直播" }, { label: "小時的最長一場" }] });
+    // With no highlight as well, the deck has six cards, and the same collector's card at its end. Its title is the one the rules give the month: the
+    // longest stream, 8.0 hours, is read from the summary's block, which the month keeps with no records block.
+    few.summary.highlight = null;
+    const six = cardViews(recapContext(few));
+    expect(six.map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "bookends", "summary"]);
+    expect(six).toHaveLength(6);
+    expect(six.at(-1)).toMatchObject({ id: "summary", title: { name: "耐久選手", reason: "最長一場播了 8.0 小時" } });
+  });
+
+  it("ends the deck of a month whose VTuber hid the records card with the collector's card, which has two numbers", () => {
+    const hidden = monthDocument(); hidden.records = null; hidden.summary.longest = null; hidden.cards = hidden.cards.filter((id) => id !== "records");
+    const views = cardViews(recapContext(hidden));
+    expect(views.map((v) => v.id)).not.toContain("longest");
+    expect(views.map((v) => v.id)).not.toContain("night");
+    expect(views.at(-1)).toMatchObject({ id: "summary", stats: [{ label: "小時" }, { label: "場直播" }] });
+    expect((views.at(-1) as SummaryView).stats).toHaveLength(2);
   });
 
   it("reads the block of a card only when the document lists the card", () => {
@@ -526,10 +704,33 @@ describe("the share text", () => {
 
   it("names the month, and still ends with the hashtag of its year", () => {
     const ctx = recapContext(monthDocument());
-    const [cover, , , , bookends] = cardViews(ctx);
+    const [cover, , , , , , bookends] = cardViews(ctx);
+    expect(bookends!.id).toBe("bookends");
     expect(shareText(ctx, bookends!, `${MONTH_URL}#bookends`))
       .toBe(`汐月ミナ的 2026 年 11 月直播回顧：從 11/1 一路播到 11/30 ${MONTH_URL}#bookends #2026直播回顧`);
     expect(shareText(ctx, cover!, MONTH_URL)).toBe(`汐月ミナ的 2026 年 11 月直播回顧 ${MONTH_URL} #2026直播回顧`);
+  });
+
+  it("says the sentence of the highlight, which is the one the summary and the badges say it with", () => {
+    const ctx = recapContext(monthDocument());
+    const highlight = cardViews(ctx).find((v) => v.id === "highlight")!;
+    expect(shareText(ctx, highlight, `${MONTH_URL}#highlight`))
+      .toBe(`汐月ミナ的 2026 年 11 月直播回顧：11/24 是 timeline 上的第 500 場 ${MONTH_URL}#highlight #2026直播回顧`);
+  });
+
+  it("says the hours of the longest stream and when the latest sign-off was", () => {
+    const ctx = recapContext(monthDocument());
+    const longest = cardViews(ctx).find((v) => v.id === "longest")!;
+    const night = cardViews(ctx).find((v) => v.id === "night")!;
+    expect(shareText(ctx, longest, `${MONTH_URL}#longest`)).toBe(`汐月ミナ的 2026 年 11 月直播回顧：最長的一場播了 8.0 小時 ${MONTH_URL}#longest #2026直播回顧`);
+    expect(shareText(ctx, night, `${MONTH_URL}#night`)).toBe(`汐月ミナ的 2026 年 11 月直播回顧：最晚播到隔天半夜 4 點 ${MONTH_URL}#night #2026直播回顧`);
+  });
+
+  // 「每張卡都要能分享」: shared, the tease is a teaser, and its text asks the question and tells no answer.
+  it("asks the question of the tease, which is a teaser to post", () => {
+    const ctx = recapContext(monthDocument());
+    const tease = cardViews(ctx).find((v) => v.id === "tease")!;
+    expect(shareText(ctx, tease, `${MONTH_URL}#tease`)).toBe(`汐月ミナ的 2026 年 11 月直播回顧：一共播了多久？ ${MONTH_URL}#tease #2026直播回顧`);
   });
 
   it("takes the hashtag from the year of the period", () => {
@@ -576,11 +777,15 @@ describe("the views as one union", () => {
   function ownField(view: CardView) {
     switch (view.id) {
       case "cover": return view.avatar;
-      case "totals": return view.grid;
+      case "tease": return view.phrases;
+      case "totals": return view.hoursValue;
       case "rhythm": return view.peakHour;
-      case "calendar": return view.months.length;
-      case "records": return view.rows.length;
+      // The calendar card has two views, a year's calendar and a month's stamp card, which only the stamp card gives a `variant`.
+      case "calendar": return "variant" in view ? view.weeks.length : view.months.length;
+      case "longest": return view.ticket.no;
+      case "night": return view.clock;
       case "bookends": return view.between;
+      case "highlight": return view.medal.value;
       case "series": return view.series.length;
       case "platforms": return view.segments.length;
       case "milestones": return view.items.length;
@@ -596,16 +801,31 @@ describe("the views as one union", () => {
 
   it("is told apart by the id, so each case reads its own view's fields", () => {
     expect(cardViews(recapContext()).map(ownField)).toEqual([
-      "https://yt3.ggpht.com/mina-fictional=s800", expect.objectContaining({ cells: 22, unit: "day" }), 22, 12, 3, "中間還有 180 場", 3, 2, 2,
+      "https://yt3.ggpht.com/mina-fictional=s800", ["2026 年，汐月ミナ", "一共播了多久？"], 512, 22, 12, "No.2026-08-15", "6:20", "中間還有 180 場", 3, 2, 2,
       "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 2, "512",
     ]);
   });
 
   it("gives every view the id of its card, and the card's own label", () => {
     expect(cardViews(recapContext()).map((v) => [v.id, v.label])).toEqual([
-      ["cover", "封面"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["records", "紀錄"], ["bookends", "第一場和最後一場"],
-      ["series", "招牌節目"], ["platforms", "YouTube 和 Twitch"], ["milestones", "里程碑"], ["archetype", "型態"], ["badges", "成就"], ["summary", "總結"],
+      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
+      ["series", "招牌節目"], ["platforms", "YouTube 和 Twitch"], ["milestones", "里程碑"], ["archetype", "型態"], ["badges", "成就"], ["summary", "收藏卡"],
     ]);
+  });
+
+  // Task 9: the calendar of a month is the stamp card, with the label of a collector's card, and a year keeps its calendar.
+  it("gives the calendar of a month the stamp card, and the calendar of a year its own", () => {
+    const month = cardViews(recapContext(monthDocument()));
+    expect(month.map((v) => [v.id, v.label])).toEqual([
+      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["calendar", "集點卡"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
+      ["highlight", "紀念章"], ["summary", "收藏卡"],
+    ]);
+    const stamps = month.find((v) => v.id === "calendar")!;
+    expect(stamps).toMatchObject({ variant: "stamps", headline: "11 月有 17 天開台" });
+    expect(ownField(stamps)).toBe(5);
+    const calendar = cardViews(recapContext()).find((v) => v.id === "calendar")!;
+    expect("variant" in calendar).toBe(false);
+    expect(ownField(calendar)).toBe(12);
   });
 });
 

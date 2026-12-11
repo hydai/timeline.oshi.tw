@@ -4,14 +4,17 @@ import { render, screen } from "@testing-library/react";
 import { CalendarCard } from "@/app/components/recap/cards/CalendarCard";
 import type { CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
-import { RecordsCard } from "@/app/components/recap/cards/RecordsCard";
+import { LongestCard } from "@/app/components/recap/cards/LongestCard";
+import { NightCard } from "@/app/components/recap/cards/NightCard";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
-import { calendarView, recordsView, rhythmView } from "@/lib/recap/views/time";
+import { calendarView, longestView, nightView, rhythmView } from "@/lib/recap/views/time";
 import { monthDocument, recapContext } from "../fixtures/recap";
+import { byWholeText } from "./text-queries";
 
 // The headline every card shares (Ruling R33). jsdom lays nothing out, so what the three classes do to the lines (no cut inside
 // a word, no overflow of a long run) is shown by the measurements in the reports of the tasks that use them; what is checked
-// here is that every card's headline carries them, from the one definition.
+// here is that every card's headline carries them, from the one definition. The redrawn cards of a month have a big number for their
+// headline and a lead in front of it, which is the line that carries the words (Task 8 on): theirs is the lead.
 
 const MODES: CardMode[] = ["page", "story", "post"];
 
@@ -30,7 +33,12 @@ const CARDS: [string, (mode: CardMode) => ReactElement][] = [
   ["rhythm", (mode) => <RhythmCard view={rhythmView(recapContext())} mode={mode} />],
   ["calendar", (mode) => <CalendarCard view={calendarView(recapContext())} mode={mode} />],
   ["calendar of a month", (mode) => <CalendarCard view={calendarView(recapContext(monthDocument()))} mode={mode} />],
-  ["records", (mode) => <RecordsCard view={recordsView(recapContext())} mode={mode} />],
+];
+
+/** The cards whose lead takes the line breaking of a headline, with the lead that each of them has. */
+const LEADS: [string, (mode: CardMode) => ReactElement, string][] = [
+  ["longest", (mode) => <LongestCard view={longestView(recapContext(monthDocument()))} mode={mode} />, "11 月最長的一場，播了"],
+  ["night", (mode) => <NightCard view={nightView(recapContext(monthDocument()))!} mode={mode} />, "最晚的一次，播到"],
 ];
 
 describe("the headline class", () => {
@@ -42,6 +50,14 @@ describe("the headline class", () => {
     for (const mode of MODES) {
       const { unmount } = render(card(mode));
       expect(screen.getByRole("heading", { level: 2 })).toHaveClass(...HEADLINE.split(" "));
+      unmount();
+    }
+  });
+
+  it.each(LEADS)("is on the lead of the %s card in the page, the story and the post", (_name, card, lead) => {
+    for (const mode of MODES) {
+      const { unmount } = render(card(mode));
+      expect(byWholeText(lead)).toHaveClass(...HEADLINE.split(" "));
       unmount();
     }
   });

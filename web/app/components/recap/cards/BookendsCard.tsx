@@ -1,130 +1,194 @@
 import { ExternalLink } from "lucide-react";
-import type { BookendsView } from "@/lib/recap/views/basics";
-import type { StreamItem } from "@/lib/recap/views/context";
+import type { BookendItem, BookendsView } from "@/lib/recap/views/basics";
 import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
+import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
-import { StreamThumb } from "./StreamThumb";
+import { HEADLINE } from "./headline";
+import { StreamPicture } from "./StreamPicture";
 
-/** The first and the last stream are named by where they stand: a card of one stream names neither. */
-const ROLES = ["第一場", "最後一場"] as const;
+/** What a polaroid is drawn with, by the mode, and for a card of two streams or of one. */
+interface Look {
+  /** The paper: its width, and the room between its edge and what it holds. */
+  paper: string;
+  /** The washi tape on its top edge. */
+  tape: string;
+  /** The picture's box, where the avatar stands in it when the stream has no thumbnail, and the size of the channel's initial in the avatar. */
+  picture: string;
+  avatar: string;
+  initial: string;
+  caption: string;
+  title: string;
+  /** The title's clamp. */
+  clamp: string;
+}
 
-/**
- * The page's and the story's headline is 30 px and wraps in balance. A post's stays on one line, so it is the size the longest
- * one fits in 312 px: 「從 12/31 一路播到 12/31」, and 「這一年的第一場，也是最後一場」 when there is only one stream.
- */
-const HEADLINE_SIZE = { page: "text-[30px]", story: "text-[28px]", post: "text-[24px] whitespace-nowrap" } satisfies Record<CardMode, string>;
-const SINGLE_POST_HEADLINE_SIZE = "text-[20px] whitespace-nowrap";
-
-/**
- * The title of a stream, which is clamped, so the whole of it is in the element's title. A post gives it one line, the rest two.
- * It is the VTuber's own words and not balanced (that would cut 「2026 第一場」 in two), but `text-pretty` keeps a browser that
- * knows it from leaving the last line a character or two, as 「播！」 was at 375 px. Being clamped, it holds nothing but text (Ruling
- * R39), with each number held to the character after it by glueUnits: a line left 「12」 at the end of one line and 「月」 at the start
- * of the next in the release check (Task 20).
- */
-function Title({ item, mode }: { item: StreamItem; mode: CardMode }) {
-  return (
-    <p
-      title={item.title}
-      className={`${mode === "post" ? "line-clamp-1 text-[13px]" : "line-clamp-2 text-[15px]"} leading-[1.45] font-bold text-pretty text-[#F8FAFC]`}
-    >
-      {glueUnits(item.title)}
-    </p>
-  );
+interface Sizes {
+  /** The headline of two streams, and of one. */
+  headline: string;
+  single: string;
+  two: Look;
+  one: Look;
+  /** The two stars: the accent one by the headline and the gold one by the line, with where each stands. */
+  stars: readonly [number, number];
+  starAt: readonly [string, string];
+  /** The line that joins the polaroids: its box, how far its right edge reaches into the last polaroid, and where the count stands in it. */
+  line: string;
+  lineEnd: string;
+  between: string;
+  /** The room between the headline and the first polaroid, and between the two polaroids. */
+  top: string;
+  rows: string;
 }
 
 /**
- * The headline of two streams, which breaks only between its phrases: 「從 6/12」 and 「一路播到 12/8」, each whole and joined by a
- * space. NoBreakUnits held the date to the character after it (「6/12 一」), so at 320 px a line broke inside 「一路」 and the first
- * seemed to end on a dash, in 28 of the 170 recaps of the release check. A phrase is `white-space: pre` for the reason NoBreakUnits'
- * runs are: WebKit lays out a nowrap span as if it were narrower by the space inside it.
+ * Spec §12 sets the sizes, the mockup (month/07-bookends) the rest: a headline at 32 px, a polaroid 200 px wide with its picture 100 px high (the
+ * mockup's 112, shorter so that two polaroids, each with the link to its stream, fit the 488 px that the narrowest screen leaves a card: 478 px
+ * of them, 10 to spare), a caption at 15 px and a title at 12 px, in one line as the mockup's is. A card of one stream has the room, so its polaroid
+ * is larger and its title has two lines. The story is the page's card without the links. A post has 450 px for the frame's own parts as well as
+ * the card, so the same parts are smaller: the headline stays on one line (24 px, and 20 px for the sentence of one stream) and the polaroids are
+ * 150 px wide (spec §11).
+ *
+ * Every picture box is 16:9 or a little wider, in whole pixels: YouTube's hqdefault.jpg is 4:3 with its 16:9 picture between a black bar over it
+ * and one under it, each an eighth of the height, and `object-cover` into such a box crops them away. A box a hair taller shows a hair of the bar.
  */
-function Phrases({ phrases }: { phrases: readonly string[] }) {
-  return phrases.flatMap((phrase, index) => [index > 0 ? " " : null, <span key={index} className="whitespace-pre">{phrase}</span>]);
-}
+const PAGE: Sizes = {
+  headline: "text-[32px]", single: "text-[32px]",
+  two: {
+    paper: "w-[200px] px-2.5 pt-2.5 pb-2.5", tape: "-top-2.5 left-[68px] h-5 w-16", picture: "h-[100px]", avatar: "top-1.5 left-[46px] h-[88px] w-[88px]",
+    initial: "text-[42px]", caption: "text-[15px] leading-[18px]", title: "mt-0.5 text-[12px] leading-4", clamp: "line-clamp-1",
+  },
+  one: {
+    paper: "w-[260px] px-2.5 pt-2.5 pb-3", tape: "-top-2.5 left-[98px] h-5 w-16", picture: "h-[134px]", avatar: "top-2 left-[61px] h-[118px] w-[118px]",
+    initial: "text-[56px]", caption: "text-[16px] leading-[22px]", title: "mt-0.5 text-[13px] leading-[18px]", clamp: "line-clamp-2",
+  },
+  stars: [26, 16], starAt: ["top-[14px] right-[20px]", "top-[94px] left-5"],
+  line: "h-[130px] w-[120px]", lineEnd: "right-[calc(100%-8px)]", between: "top-[28px] left-[44px] w-[68px] text-[14px]", top: "mt-5", rows: "mt-1.5",
+};
 
-/** When a stream began, with the place it holds when there are two: 「第一場 · 1/1（四）20:58」. */
-const whenOf = (item: StreamItem, role: string | null): string => (role === null ? item.when : `${role} · ${item.when}`);
+const SIZES: Record<CardMode, Sizes> = {
+  page: PAGE,
+  story: PAGE,
+  post: {
+    headline: "text-[24px] whitespace-nowrap", single: "text-[20px] whitespace-nowrap",
+    two: {
+      paper: "w-[150px] px-2 pt-2 pb-2.5", tape: "-top-2 left-[52px] h-4 w-12", picture: "h-[72px]", avatar: "top-1 left-[35px] h-16 w-16",
+      initial: "text-[30px]", caption: "text-[13px] leading-[18px]", title: "mt-0.5 text-[11px] leading-[15px]", clamp: "line-clamp-1",
+    },
+    one: {
+      paper: "w-[180px] px-2 pt-2 pb-2.5", tape: "-top-2 left-[64px] h-4 w-12", picture: "h-[88px]", avatar: "top-1.5 left-[44px] h-[76px] w-[76px]",
+      initial: "text-[36px]", caption: "text-[14px] leading-5", title: "mt-0.5 text-[12px] leading-4", clamp: "line-clamp-1",
+    },
+    stars: [20, 12], starAt: ["top-[8px] right-[12px]", "top-[66px] left-3"],
+    line: "h-[98px] w-[90px]", lineEnd: "right-[calc(100%-6px)]", between: "top-[21px] left-[33px] w-[52px] text-[12px]", top: "mt-4", rows: "mt-1.5",
+  },
+};
 
 /**
- * One stream on the page or in the story: when it began, its picture, its title and, on the page only, the link to it. The link has
- * 12 px of room to tap after its icon (`pr-3`), and is never wider than the column beside the picture (`max-w-full`): at 320 px that
- * column is 118 px, 「前往 Twitch 頻道」 and its icon take 117 of it, and the padding made the card scroll sideways by 7 px (Task 20).
- * Held to the column, the link would squeeze its icon to 2 px to make room for the padding, so the icon never shrinks (`shrink-0`) and
- * the words and icon run on into the padding instead.
+ * One polaroid: white paper with a strip of the palette's accent over its top edge (washi tape), the picture (StreamPicture, in a box of the
+ * palette's base), the caption, which is the day and which stream it was, and the title. Its tilt is on the paper, which nothing animates. On
+ * the page, and not in an image, there is the link to the stream under the title, with 12 px of room to tap after its icon (`pr-3`) and never
+ * wider than the paper (`max-w-full`): the icon never shrinks (`shrink-0`), so the words and the icon run on into the padding instead.
+ *
+ * The title is the VTuber's own words: it breaks between any two characters like any text, kept from a last line of a character or two by
+ * `text-pretty`, and a run that cannot fit its line breaks where it has to (`wrap-anywhere`). It is clamped, so it holds nothing but text, its numbers
+ * held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits, Ruling R39), and the whole
+ * title is in `title`.
  */
-function StreamRow({ item, role, mode }: { item: StreamItem; role: string | null; mode: CardMode }) {
-  const page = mode === "page";
+function Polaroid({ view, item, look, tilt, mode }: { view: BookendsView; item: BookendItem; look: Look; tilt: string; mode: CardMode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-[13px] font-bold whitespace-nowrap text-[#A5B4CB]">{whenOf(item, role)}</p>
-      <div className="flex items-start gap-3">
-        <StreamThumb item={item} lazy={page} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Title item={item} mode={mode} />
-          {page && item.link && (
+    <figure data-testid="bookends-polaroid" className={`relative rounded-[6px] bg-white text-recap-ink ${look.paper} ${tilt}`}>
+      <span aria-hidden="true" data-testid="bookends-tape" className={`pointer-events-none absolute bg-recap-accent opacity-80 -rotate-[4deg] ${look.tape}`} />
+      <StreamPicture
+        thumbnail={item.thumbnail}
+        avatar={view.avatar}
+        name={view.name}
+        lazy={mode === "page"}
+        testId="bookends-picture"
+        className={`relative overflow-hidden rounded-[3px] bg-recap-base ${look.picture}`}
+        avatarClassName={look.avatar}
+        initialSize={look.initial}
+      />
+      <figcaption className="pt-1.5">
+        <span className={`block whitespace-nowrap ${look.caption}`}>{item.caption}</span>
+        <p title={item.title} className={`${look.title} ${look.clamp} text-pretty wrap-anywhere text-recap-strong`}>{glueUnits(item.title)}</p>
+        {mode === "page" && item.link && (
+          <div className="mt-1 flex">
             <a
               href={item.link.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="-my-3 inline-flex max-w-full items-center gap-[3px] self-start py-3 pr-3 text-[13px] font-bold whitespace-nowrap text-[#F9A8D4] hover:text-[#FBCFE8]"
+              className="-my-3 inline-flex max-w-full items-center gap-[3px] py-3 pr-3 text-[13px] leading-5 whitespace-nowrap text-recap-strong hover:text-recap-ink"
             >
               {item.link.label}
               <ExternalLink size={13} strokeWidth={2.2} className="shrink-0" aria-hidden />
             </a>
-          )}
-        </div>
-      </div>
+          </div>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
+/**
+ * The headline of two streams, which breaks only between its phrases: 「從 6/12」 and 「一路播到 12/8」, each whole, joined by a space, and on a line
+ * of its own on the page and in the story, as the spec's 「從 11/2<br>一路播到 11/29」 has it. NoBreakUnits held the date to the character after it
+ * (「6/12 一」), so at 320 px a line broke inside 「一路」 and the first seemed to end on a dash, in 28 of the 170 recaps of the release check (Task 20).
+ * A phrase is `white-space: pre` for the reason NoBreakUnits' runs are: WebKit lays out a nowrap span as if it were narrower by the space inside it.
+ * In a post the headline is one line, and the phrases are inline.
+ */
+function Phrases({ phrases, block }: { phrases: readonly string[]; block: boolean }) {
+  return phrases.flatMap((phrase, index) => [index > 0 ? " " : null, <span key={index} className={`${block ? "block " : ""}whitespace-pre`}>{phrase}</span>]);
+}
+
+/**
+ * The dashed line from the first polaroid to the last: a curve that starts under the first and bends round to the last's left edge, drawn in the strong
+ * colour for the eye alone, with the count of the streams in between in its bend, as text that a screen reader reads. It is a child of the box of the
+ * last polaroid and reaches from that box's left edge, so that it meets the polaroid whatever the width of the card. Neither takes a click.
+ */
+function Line({ between, sizes }: { between: string; sizes: Sizes }) {
+  return (
+    <div data-testid="bookends-line" className={`pointer-events-none absolute -top-1 ${sizes.lineEnd} ${sizes.line}`}>
+      <svg aria-hidden="true" viewBox="0 0 120 130" className="absolute inset-0 h-full w-full">
+        <path d="M 30 6 C 10 60, 30 110, 108 110" className="fill-none stroke-recap-strong" strokeWidth={2} strokeDasharray="5 6" strokeLinecap="round" />
+      </svg>
+      <p data-testid="bookends-between" className={`absolute leading-[1.4] ${HEADLINE} text-recap-strong ${sizes.between}`}><NoBreakUnits text={between} /></p>
     </div>
   );
 }
 
 /**
- * The first and the last stream (UI §6.6): the headline, the two streams with their picture, time, title and length, and a dashed
- * line between them that says how many streams there were in between. A Twitch stream has no page of its own, so the view
- * links it to the channel, or to nothing, and has no picture, so its picture is a box (StreamThumb).
+ * The first and the last stream (spec §7.8): the headline, then the two streams as polaroids on the light paper, the first tilted one way at the
+ * left and the last the other at the right and lower, joined by a dashed line that says how many streams there were between them. A card of one
+ * stream has one polaroid, in the middle, and the sentence that says so for its headline.
  *
- * The page links each stream and opens it in a new tab. The story (UI §7.4) shows the same with the titles as plain text.
- * The post sets the two pictures side by side, with the title of each on one line under it.
+ * The tilt of a polaroid takes its corner 7 to 9 px past where it stands, so each has 8 px of room (`ml-2`, `mr-2`) between it and the edge of the
+ * card: the card is in a box that clips what is outside it. Two stars stand where the mockup's do: the accent one by the headline and a gold one by
+ * the line, which the light paper shows (R20). They are only for the eye and let a click through (`pointer-events-none`), as the tape and the line do:
+ * they are positioned, so they paint over what is not, and the links are in the flow.
  */
 export function BookendsCard({ view, mode }: { view: BookendsView; mode: CardMode }) {
-  const single = view.items.length === 1;
-  const headlineSize = mode === "post" && single ? SINGLE_POST_HEADLINE_SIZE : HEADLINE_SIZE[mode];
-  const roleOf = (index: number): string | null => (single ? null : (ROLES[index] ?? null));
+  const sizes = SIZES[mode];
+  const [first, last] = view.items;
+  const single = last === undefined;
+  const look = single ? sizes.one : sizes.two;
   return (
-    <div className="flex flex-col gap-3.5">
-      <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <h2 className={`${headlineSize} leading-[1.25] font-black text-balance text-[#F8FAFC]`}>
-        {view.phrases ? <Phrases phrases={view.phrases} /> : <NoBreakUnits text={view.headline} />}
+    <div data-testid="bookends" className="relative flex flex-col text-surface-fg">
+      <h2 className={`${single ? sizes.single : sizes.headline} leading-[1.25] ${HEADLINE}`}>
+        {view.phrases ? <Phrases phrases={view.phrases} block={mode !== "post"} /> : <NoBreakUnits text={view.headline} />}
       </h2>
-      {mode === "post" ? (
-        <>
-          <div className="grid grid-cols-2 gap-3">
-            {view.items.map((item, index) => (
-              <div key={`${item.when} ${item.title}`} className="flex min-w-0 flex-col gap-1.5">
-                <StreamThumb item={item} />
-                <p className="text-[11px] font-bold whitespace-nowrap text-[#A5B4CB]">{whenOf(item, roleOf(index))}</p>
-                <Title item={item} mode={mode} />
-              </div>
-            ))}
+      <Sparkle size={sizes.stars[0]} color="accent" className={`pointer-events-none absolute ${sizes.starAt[0]}`} />
+      <div className={`flex ${single ? "justify-center" : "justify-start"} ${sizes.top}`}>
+        <div className={single ? undefined : "ml-2"}>
+          <Polaroid view={view} item={first!} look={look} tilt={single ? "-rotate-[3deg]" : "-rotate-[5deg]"} mode={mode} />
+        </div>
+      </div>
+      {last && (
+        <div className={`relative flex justify-end ${sizes.rows}`}>
+          <Sparkle size={sizes.stars[1]} color="gold" className={`pointer-events-none absolute ${sizes.starAt[1]}`} />
+          <div className="relative mr-2">
+            {view.between !== null && <Line between={view.between} sizes={sizes} />}
+            <Polaroid view={view} item={last} look={look} tilt="rotate-[4deg]" mode={mode} />
           </div>
-          {view.between !== null && <p className="text-[13px] font-bold text-balance text-[#CBD5E1]"><NoBreakUnits text={view.between} /></p>}
-        </>
-      ) : (
-        <div className="flex flex-col gap-3.5">
-          {view.items.map((item, index) => (
-            <div key={`${item.when} ${item.title}`} className="flex flex-col gap-3.5">
-              {index === 1 && view.between !== null && (
-                <div className="flex items-center gap-3">
-                  <span aria-hidden="true" className="flex w-[150px] flex-none justify-center">
-                    <span className="h-10 border-l-2 border-dashed border-[rgba(255,255,255,0.28)]" />
-                  </span>
-                  <p className="text-[14px] font-bold text-balance text-[#CBD5E1]"><NoBreakUnits text={view.between} /></p>
-                </div>
-              )}
-              <StreamRow item={item} role={roleOf(index)} mode={mode} />
-            </div>
-          ))}
         </div>
       )}
     </div>

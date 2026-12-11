@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  calendarView, dayLevel, recordsView, rhythmView,
-  type CalendarMonth, type CalendarView, type RecordsView, type RhythmView,
+  calendarView, dayLevel, longestView, nightView, rhythmView, stampsView,
+  type CalendarMonth, type CalendarView, type LongestView, type NightView, type RhythmView, type StampDay, type StampsView,
 } from "@/lib/recap/views/time";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.3 to §6.5, §10 and §12 and from plan decisions 7, 8 and 9, so a
@@ -11,6 +11,7 @@ import { BANNED_WORDS, wordsOf } from "./copy-guard";
 // 2026 starts on a Thursday, so 2/1, 3/1 and 11/1 are Sundays, 8/1 is a Saturday and 12/1 is a Tuesday.
 
 const TWITCH_CHANNEL = "https://www.twitch.tv/mina_fictional";
+const AVATAR = "https://yt3.ggpht.com/mina-fictional=s800";
 
 /** A month as its grid lays it out: the day of the month in each cell, or null for a blank. */
 const gridOf = (month: CalendarMonth) => month.weeks.map((week) => week.map((cell) => cell?.day ?? null));
@@ -463,121 +464,324 @@ describe("the calendar card of a month", () => {
   });
 });
 
-describe("the records card", () => {
-  it("lists the longest stream, the longest day and the latest sign-off", () => {
-    const records = recordsView(recapContext());
-    expect(records).toMatchObject({ label: "紀錄", headline: "這一年最拚的時候", shareLine: "最長的一場播了 11.6 小時" });
-    expect(records.rows).toEqual([
-      { kind: "longest", title: "最長的一場", value: "11.6 小時", detail: "8/15（六）19:00 開台〈【耐久】唱到天亮〉", link: { href: "https://www.youtube.com/watch?v=minaLong001", label: "看這一場" } },
-      { kind: "busiestDay", title: "播最久的一天", value: "13.2 小時", detail: "8/15（六）開的 2 場加起來", link: null },
-      { kind: "latestSignOff", title: "最晚收播", value: "隔天清晨 6:20", detail: "10/17（六）20:44 開台〈深夜聊天台〉", link: { href: "https://www.twitch.tv/mina_fictional", label: "前往 Twitch 頻道" } },
-    ]);
-  });
-
-  it("leaves out the longest day when it is one stream, and that stream is the longest", () => {
-    expect(recordsView(recapContext(monthDocument())).rows.map((r) => r.kind)).toEqual(["longest", "latestSignOff"]);   // one stream that day, and it is the longest
-    expect(recordsView(recapContext(monthDocument())).headline).toBe("這個月最拚的時候");
-  });
-
-  it("lets each row stand alone", () => {
-    const early = yearDocument(); early.records!.latestSignOff = null;
-    expect(recordsView(recapContext(early)).rows.map((r) => r.kind)).toEqual(["longest", "busiestDay"]);   // UI §6.5: each row stands alone
-  });
-
-  it("is the view of the records card", () => {
-    expect(recordsView(recapContext()).id).toBe("records");
-  });
-
-  it("is left with the longest stream alone when the other two rows have nothing to add", () => {
-    const doc = monthDocument(); doc.records!.latestSignOff = null;
-    expect(recordsView(recapContext(doc)).rows.map((r) => r.kind)).toEqual(["longest"]);
-  });
-
-  it("describes a month's two rows, and says 隔天 for a stream that ended on the next date", () => {
-    expect(recordsView(recapContext(monthDocument())).rows).toEqual([
-      { kind: "longest", title: "最長的一場", value: "8.0 小時", detail: "11/22（日）20:00 開台〈週日聊天台〉", link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" } },
-      { kind: "latestSignOff", title: "最晚收播", value: "隔天半夜 4 點", detail: "11/22（日）20:00 開台〈週日聊天台〉", link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" } },
-    ]);
-    expect(recordsView(recapContext(monthDocument())).shareLine).toBe("最長的一場播了 8.0 小時");
-  });
-
-  it("shares the length of the longest stream, to one decimal", () => {
-    const doc = yearDocument(); doc.records!.longest = { ...doc.records!.longest, minutes: 9 * 60 + 9 };
-    expect(recordsView(recapContext(doc)).shareLine).toBe("最長的一場播了 9.2 小時");   // 549 minutes is 9.15 hours, and half goes up
-    expect(recordsView(recapContext(doc)).rows[0]!.value).toBe("9.2 小時");
-  });
-
-  it("writes the sign-off without 隔天 when the stream began after midnight", () => {
-    const doc = yearDocument();
-    // 10/18 01:00 to 06:20 in Taipei: one date, so only the time of day.
-    doc.records!.latestSignOff = { ...doc.records!.latestSignOff!, start: "2026-10-17T17:00:00Z", end: "2026-10-17T22:20:00Z", minutes: 320 };
-    expect(recordsView(recapContext(doc)).rows[2]).toMatchObject({
-      kind: "latestSignOff", value: "清晨 6:20", detail: "10/18（日）01:00 開台〈深夜聊天台〉",
-    });
-  });
-
-  it("writes the sign-off the way it is spoken, on the hour or not", () => {
-    const doc = yearDocument();
-    // 10/17 21:00 to 10/18 02:00 Taipei.
-    doc.records!.latestSignOff = { ...doc.records!.latestSignOff!, start: "2026-10-17T13:00:00Z", end: "2026-10-17T18:00:00Z", minutes: 300 };
-    expect(recordsView(recapContext(doc)).rows[2]!.value).toBe("隔天半夜 2 點");
-    // 10/17 21:00 to 10/18 02:10.
-    doc.records!.latestSignOff = { ...doc.records!.latestSignOff!, end: "2026-10-17T18:10:00Z", minutes: 310 };
-    expect(recordsView(recapContext(doc)).rows[2]!.value).toBe("隔天半夜 2:10");
-  });
-
-  it("keeps the longest day when it holds more than one stream", () => {
-    const doc = monthDocument(); doc.records!.busiestDay = { date: "2026-11-22", minutes: 480, sessions: 2 };
-    expect(recordsView(recapContext(doc)).rows.map((r) => r.kind)).toEqual(["longest", "busiestDay", "latestSignOff"]);
-    expect(recordsView(recapContext(doc)).rows[1]).toEqual({
-      kind: "busiestDay", title: "播最久的一天", value: "8.0 小時", detail: "11/22（日）開的 2 場加起來", link: null,
-    });
-  });
-
-  it("keeps the longest day when its minutes are not the longest stream's", () => {
-    const doc = monthDocument(); doc.records!.busiestDay = { date: "2026-11-22", minutes: 540, sessions: 1 };
-    expect(recordsView(recapContext(doc)).rows[1]).toMatchObject({ kind: "busiestDay", value: "9.0 小時", detail: "11/22（日）開的 1 場加起來" });
-  });
-
-  it("keeps the longest day when it is another day than the longest stream's", () => {
-    const doc = monthDocument(); doc.records!.busiestDay = { date: "2026-11-21", minutes: 480, sessions: 1 };
-    expect(recordsView(recapContext(doc)).rows[1]).toMatchObject({ kind: "busiestDay", detail: "11/21（六）開的 1 場加起來" });
-  });
-
-  it("compares the day with the Taipei date the longest stream began", () => {
-    // 2026-11-22T17:00Z is 11/23 01:00 in Taipei, so the day of this stream is 11/23, not the UTC date.
+// The stamp card is what a month's calendar is in the deck (spec §7.5): a stamp on each day that was streamed, a band under the longest
+// streak and a ring round the busiest day. A year keeps its calendar. Every expected string is written out by hand from the spec and the
+// fixture, 汐月ミナ's 2026-11: 17 days streamed, the streak 11/14 to 11/21, and 11/22 the busiest day with 8 hours in one stream.
+describe("the stamp card of a month", () => {
+  const stamps = (doc = monthDocument()) => stampsView(recapContext(doc));
+  /** The days of the card as their numbers, a blank as null. */
+  const gridOfStamps = (view: StampsView) => view.weeks.map((week) => week.map((cell) => cell?.day ?? null));
+  const daysOf = (view: StampsView) => view.weeks.flat().filter((cell): cell is StampDay => cell !== null);
+  /** The numbers of the days that carry this flag. */
+  const flagged = (view: StampsView, flag: "stamped" | "streak" | "busiest") => daysOf(view).filter((cell) => cell[flag]).map((cell) => cell.day);
+  /** A month of this length from `from`, every day without a stream but the ones that are given (by day of the month), and no records. */
+  function monthOf(id: string, length: number, streamed: Record<number, number>) {
     const doc = monthDocument();
-    doc.records!.longest = { ...doc.records!.longest, start: "2026-11-22T17:00:00Z", end: "2026-11-23T01:00:00Z" };
-    doc.records!.busiestDay = { date: "2026-11-23", minutes: 480, sessions: 1 };
-    expect(recordsView(recapContext(doc)).rows.map((r) => r.kind)).toEqual(["longest", "latestSignOff"]);
-    doc.records!.busiestDay = { date: "2026-11-22", minutes: 480, sessions: 1 };
-    expect(recordsView(recapContext(doc)).rows.map((r) => r.kind)).toEqual(["longest", "busiestDay", "latestSignOff"]);
+    doc.period = { id, kind: "month", from: `${id}-01`, to: `${id}-${String(length).padStart(2, "0")}`, tz: "Asia/Taipei", state: "frozen" };
+    const dayMinutes = new Array<number>(length).fill(0);
+    for (const [day, minutes] of Object.entries(streamed)) dayMinutes[Number(day) - 1] = minutes;
+    doc.calendar = { dayMinutes, byMonth: null, streak: { days: 1, from: `${id}-01`, to: `${id}-01` } };
+    doc.totals.activeDays = Object.keys(streamed).length;
+    doc.records = null;
+    return doc;
+  }
+
+  it("says the days that were streamed, who they belong to, and where the card is dated", () => {
+    expect(stamps()).toMatchObject({
+      id: "calendar", variant: "stamps", label: "集點卡", headline: "11 月有 17 天開台", shareLine: "11 月有 17 天開台",
+      ariaLabel: "11 月有 17 天開台", lead: "11 月，汐月ミナ有", days: "17", unit: "天開台", title: "汐月ミナ 集點卡", stamp: "2026.11",
+    });
   });
 
-  it("links no stream to a Twitch channel the document does not have", () => {
-    const doc = yearDocument(); doc.channel.twitchUrl = null;
-    const rows = recordsView(recapContext(doc)).rows;
-    expect(rows[0]!.link).toEqual({ href: "https://www.youtube.com/watch?v=minaLong001", label: "看這一場" });
-    expect(rows[2]).toMatchObject({ kind: "latestSignOff", link: null });
+  // R23: the card sets its title bar by the width of the name, which is the name alone and not the title that it is part of.
+  it("holds the name of the VTuber that the title says, for the card to set the title by its width", () => {
+    expect(stamps().name).toBe("汐月ミナ");
+    const doc = monthDocument();
+    doc.channel.displayName = "星乃ミナト / Hoshino Minato";
+    const view = stamps(doc);
+    expect(view.name).toBe("星乃ミナト / Hoshino Minato");
+    expect(view.title).toBe("星乃ミナト / Hoshino Minato 集點卡");
+    expect(view.lead).toBe("11 月，星乃ミナト / Hoshino Minato有");
   });
 
-  it("sends a Twitch stream's link to the channel, with its own label", () => {
-    const doc = yearDocument(); doc.records!.longest = { ...doc.records!.latestSignOff!, minutes: 576 };
-    expect(recordsView(recapContext(doc)).rows[0]!.link).toEqual({ href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" });
+  it("is the view of the calendar card, and its headline is what the share text says", () => {
+    const view = stamps();
+    expect(view.id).toBe("calendar");
+    expect(view.shareLine).toBe(view.headline);
+    expect(view.ariaLabel).toBe(view.headline);
   });
 
-  it("gives the longest day no link, even though a stream of that day has one", () => {
-    expect(recordsView(recapContext()).rows.filter((r) => r.kind === "busiestDay").map((r) => r.link)).toEqual([null]);
+  it("lays the month out from Sunday, with blanks round it, the way the calendar does", () => {
+    // November starts on a Sunday and ends on a Monday.
+    expect(gridOfStamps(stamps())).toEqual([range(1, 7), range(8, 14), range(15, 21), range(22, 28), [29, 30, null, null, null, null, null]]);
   });
 
-  it("writes the counts of the longest day with a comma", () => {
-    const doc = yearDocument(); doc.records!.busiestDay = { date: "2026-08-15", minutes: 792, sessions: 1234 };
-    expect(recordsView(recapContext(doc)).rows[1]!.detail).toBe("8/15（六）開的 1,234 場加起來");
+  it("holds the date and the number of every day, and which of the three marks it has", () => {
+    const view = stamps();
+    expect(daysOf(view)).toHaveLength(30);
+    const day = (date: string) => daysOf(view).find((cell) => cell.date === date);
+    expect(day("2026-11-01")).toEqual({ date: "2026-11-01", day: 1, stamped: true, streak: false, busiest: false });
+    expect(day("2026-11-02")).toEqual({ date: "2026-11-02", day: 2, stamped: false, streak: false, busiest: false });
+    expect(day("2026-11-16")).toEqual({ date: "2026-11-16", day: 16, stamped: true, streak: true, busiest: false });
+    expect(day("2026-11-22")).toEqual({ date: "2026-11-22", day: 22, stamped: true, streak: false, busiest: true });
+  });
+
+  it("stamps the days that have minutes, and only those", () => {
+    expect(flagged(stamps(), "stamped")).toEqual([1, 4, 7, 10, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30]);
+  });
+
+  it("flags the days of the longest streak, for the band under them", () => {
+    expect(flagged(stamps(), "streak")).toEqual(range(14, 21));
+  });
+
+  it("puts the streak in a pill from three days, and bands it from two", () => {
+    const three = monthDocument(); three.calendar!.streak = { days: 3, from: "2026-11-14", to: "2026-11-16" };
+    expect(stamps(three).streak).toBe("11/14 到 11/16 連開 3 天");
+    expect(flagged(stamps(three), "streak")).toEqual([14, 15, 16]);
+    // Under three days there is no pill, but two days in a row are still a streak, as they are on the calendar of a year.
+    const two = monthDocument(); two.calendar!.streak = { days: 2, from: "2026-11-15", to: "2026-11-16" };
+    expect(stamps(two).streak).toBeNull();
+    expect(flagged(stamps(two), "streak")).toEqual([15, 16]);
+  });
+
+  it("bands no day for a lone day, which is not a streak", () => {
+    const one = monthDocument(); one.calendar!.streak = { days: 1, from: "2026-11-16", to: "2026-11-16" };
+    expect(stamps(one).streak).toBeNull();
+    expect(flagged(stamps(one), "streak")).toEqual([]);
+  });
+
+  it("writes the longest streak with the days it ran, from the document", () => {
+    expect(stamps().streak).toBe("11/14 到 11/21 連開 8 天");
+    const longer = monthDocument(); longer.calendar!.streak = { days: 12, from: "2026-11-01", to: "2026-11-12" };
+    expect(stamps(longer).streak).toBe("11/1 到 11/12 連開 12 天");
+  });
+
+  it("says the busiest day and its hours, and rings it", () => {
+    const view = stamps();
+    expect(view.busiest).toBe("11/22 播最久，播了 8.0 小時");
+    expect(flagged(view, "busiest")).toEqual([22]);
+  });
+
+  it("counts the streams of a busiest day that had more than one, and rings that day", () => {
+    const doc = monthDocument(); doc.records!.busiestDay = { date: "2026-11-21", minutes: 384, sessions: 2 };
+    const view = stamps(doc);
+    expect(view.busiest).toBe("11/21 播最久，2 場加起來 6.4 小時");
+    expect(flagged(view, "busiest")).toEqual([21]);
+  });
+
+  // Review Focus 4: the busiest day is `records.busiestDay`, so a month with no records block has no ring and no last sentence.
+  it("leaves out the ring and the last sentence of a month with no records", () => {
+    const doc = monthDocument(); doc.records = null;
+    const view = stamps(doc);
+    expect(view.busiest).toBeNull();
+    expect(flagged(view, "busiest")).toEqual([]);
+    expect(flagged(view, "stamped")).toHaveLength(17);
+    expect(view.streak).toBe("11/14 到 11/21 連開 8 天");
+  });
+
+  it("lists every day of the month in the table the screen reader gets, with its hours or that it had no stream", () => {
+    const { table } = stamps();
+    expect(table).toHaveLength(30);
+    expect(table[0]).toEqual({ date: "11/1（日）", hours: "2.0 小時" });
+    expect(table[1]).toEqual({ date: "11/2（一）", hours: "沒開台" });
+    expect(table[15]).toEqual({ date: "11/16（一）", hours: "4.5 小時" });
+    expect(table[21]).toEqual({ date: "11/22（日）", hours: "8.0 小時" });
+    expect(table[29]).toEqual({ date: "11/30（一）", hours: "2.0 小時" });
+    expect(table.filter((row) => row.hours === "沒開台")).toHaveLength(13);
+  });
+
+  it("writes the month's own number, with the month under ten padded on the stamp and not in the sentence", () => {
+    const view = stamps(monthOf("2026-03", 31, { 2: 60, 5: 90, 30: 120 }));
+    expect(view).toMatchObject({ lead: "3 月，汐月ミナ有", headline: "3 月有 3 天開台", days: "3", stamp: "2026.03" });
+    expect(stamps(monthOf("2026-12", 31, { 9: 60 }))).toMatchObject({ lead: "12 月，汐月ミナ有", stamp: "2026.12", days: "1" });
+  });
+
+  it("lays a month that starts on a Saturday out in six rows", () => {
+    // 2026-08-01 is a Saturday: a week of one day, four whole weeks and the 30th and the 31st.
+    const view = stamps(monthOf("2026-08", 31, { 1: 60, 31: 120 }));
+    expect(gridOfStamps(view)).toEqual([
+      [null, null, null, null, null, null, 1], range(2, 8), range(9, 15), range(16, 22), range(23, 29), [30, 31, null, null, null, null, null],
+    ]);
+    expect(flagged(view, "stamped")).toEqual([1, 31]);
+  });
+
+  it("lays February of a year that starts on a Sunday out in four whole rows", () => {
+    const view = stamps(monthOf("2026-02", 28, { 3: 60 }));
+    expect(gridOfStamps(view)).toEqual([range(1, 7), range(8, 14), range(15, 21), range(22, 28)]);
+    expect(view.weeks.flat().every((cell) => cell !== null)).toBe(true);
+  });
+
+  it("stamps no day of a month with no minutes, and still says the days from the totals", () => {
+    const doc = monthOf("2026-12", 31, {});
+    doc.totals.activeDays = 9;
+    const view = stamps(doc);
+    expect(flagged(view, "stamped")).toEqual([]);
+    expect(view.days).toBe("9");
+    expect(view.table.every((row) => row.hours === "沒開台")).toBe(true);
+  });
+
+  it("has nothing to show without a calendar block", () => {
+    const none = monthDocument(); none.calendar = null;
+    expect(() => stamps(none)).toThrow("recap card calendar has no data");
+  });
+
+  it("leaves the calendar view of a month, which a test or a share may still ask for, as it is", () => {
+    expect(calendarView(recapContext(monthDocument()))).toMatchObject({ label: "月曆", headline: "最長連續開了 8 天" });
+  });
+});
+
+describe("the longest stream's card", () => {
+  // Task 10 (spec §7.6): the longest stream is a card of its own now, a number and a ticket. A Twitch stream has no picture, so its ticket
+  // shows the channel's avatar; a YouTube stream shows its thumbnail. The ticket is numbered by the Taipei day the stream began.
+  it("leads into the hours of a month's longest stream, and puts the stream on a ticket", () => {
+    expect(longestView(recapContext(monthDocument()))).toEqual({
+      id: "longest", label: "最長的一場", headline: "8.0 小時", shareLine: "最長的一場播了 8.0 小時",
+      lead: "11 月最長的一場，播了", hours: "8.0", avatar: AVATAR, name: "汐月ミナ",
+      ticket: {
+        title: "週日聊天台", time: "11/22 20:00 開播，播到隔天 04:00", no: "No.2026-11-22",
+        picture: { src: AVATAR, kind: "avatar" }, platform: "twitch", link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
+      },
+    });
+  });
+
+  it("reads a year's the same way, with the YouTube thumbnail on the ticket and the link to the stream", () => {
+    expect(longestView(recapContext())).toEqual({
+      id: "longest", label: "最長的一場", headline: "11.6 小時", shareLine: "最長的一場播了 11.6 小時",
+      lead: "2026 年最長的一場，播了", hours: "11.6", avatar: AVATAR, name: "汐月ミナ",
+      ticket: {
+        title: "【耐久】唱到天亮", time: "8/15 19:00 開播，播到隔天 06:36", no: "No.2026-08-15",
+        picture: { src: "https://i.ytimg.com/vi/minaLong001/hqdefault.jpg", kind: "thumbnail" }, platform: "youtube",
+        link: { href: "https://www.youtube.com/watch?v=minaLong001", label: "看這一場" },
+      },
+    });
+  });
+
+  it("is the view of the longest card", () => {
+    expect(longestView(recapContext()).id).toBe("longest");
+    expect(longestView(recapContext(monthDocument())).id).toBe("longest");
+  });
+
+  it("writes the hours to one decimal, a half going up, in the number and the share line", () => {
+    const doc = yearDocument(); doc.records!.longest = { ...doc.records!.longest, minutes: 9 * 60 + 9 };
+    // 549 minutes is 9.15 hours.
+    expect(longestView(recapContext(doc))).toMatchObject({ hours: "9.2", headline: "9.2 小時", shareLine: "最長的一場播了 9.2 小時" });
+    doc.records!.longest = { ...doc.records!.longest, minutes: 30 };
+    expect(longestView(recapContext(doc))).toMatchObject({ hours: "0.5", headline: "0.5 小時" });
+  });
+
+  it("numbers the ticket by the Taipei date the stream began, not the UTC one", () => {
+    const doc = monthDocument();
+    // 2026-11-22T17:00Z is 11/23 01:00 in Taipei.
+    doc.records!.longest = twitch("twitch:1102", "深夜雜談", "2026-11-22T17:00:00Z", "2026-11-22T19:30:00Z");
+    expect(longestView(recapContext(doc)).ticket).toMatchObject({ no: "No.2026-11-23", time: "11/23 01:00 開播，播到 03:30" });
+  });
+
+  it("says until when the stream ran: the same day, the next, or a later date", () => {
+    const doc = monthDocument();
+    doc.records!.longest = twitch("a", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:10:00Z");
+    expect(longestView(recapContext(doc)).ticket.time).toBe("11/14 19:30 開播，播到 23:10");
+    doc.records!.longest = twitch("b", "x", "2026-11-14T11:30:00Z", "2026-11-14T16:42:00Z");
+    expect(longestView(recapContext(doc)).ticket.time).toBe("11/14 19:30 開播，播到隔天 00:42");
+    doc.records!.longest = twitch("c", "x", "2026-11-22T11:00:00Z", "2026-11-23T19:00:00Z");
+    expect(longestView(recapContext(doc)).ticket.time).toBe("11/22 19:00 開播，播到 11/24 03:00");
+  });
+
+  it("puts the avatar on the ticket of a YouTube stream that has no thumbnail, and no address when the channel has no avatar", () => {
+    const bare = yearDocument(); bare.records!.longest = { ...bare.records!.longest, thumbnail: null };
+    expect(longestView(recapContext(bare)).ticket.picture).toEqual({ src: AVATAR, kind: "avatar" });
+    const empty = yearDocument(); empty.records!.longest = { ...empty.records!.longest, thumbnail: "" };
+    expect(longestView(recapContext(empty)).ticket.picture).toEqual({ src: AVATAR, kind: "avatar" });
+    const none = monthDocument(); none.channel.avatar = null;
+    expect(longestView(recapContext(none))).toMatchObject({ avatar: null, name: "汐月ミナ", ticket: { picture: { src: null, kind: "avatar" } } });
+  });
+
+  it("links a YouTube stream to its page, a Twitch stream to the channel, and nothing when the channel has no Twitch page", () => {
+    expect(longestView(recapContext()).ticket.link).toEqual({ href: "https://www.youtube.com/watch?v=minaLong001", label: "看這一場" });
+    expect(longestView(recapContext(monthDocument())).ticket.link).toEqual({ href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" });
+    const doc = monthDocument(); doc.channel.twitchUrl = null;
+    expect(longestView(recapContext(doc)).ticket.link).toBeNull();
+  });
+
+  it("leaves out what a stream with no usable times cannot say: its number, and the words about when it began and ended", () => {
+    const doc = monthDocument(); doc.records!.longest = twitch("a", "x", "not-a-date", "not-a-date");
+    expect(longestView(recapContext(doc)).ticket).toMatchObject({ time: "", no: "" });
   });
 
   it("has nothing to show without a records block", () => {
     const none = yearDocument(); none.records = null;
-    expect(() => recordsView(recapContext(none))).toThrow("recap card records has no data");
+    expect(() => longestView(recapContext(none))).toThrow("recap card records has no data");
+  });
+});
+
+describe("the late night's card", () => {
+  // Task 10 (spec §7.7, P2, P4): the latest sign-off, in the sky, when it was past midnight. The pill is the part of the day and the big
+  // figures are the clock, which are the two halves of what the headline and the share line speak.
+  it("names the sign-off by its part of the day and its clock, with the stream it was", () => {
+    expect(nightView(recapContext(monthDocument()))).toEqual({
+      id: "night", label: "深夜", headline: "隔天半夜 4 點", shareLine: "最晚播到隔天半夜 4 點",
+      lead: "最晚的一次，播到", day: "隔天半夜", clock: "4:00",
+      title: "週日聊天台", began: "11/22 20:00 開播", sameAsLongest: "也是 11 月最長的一場",
+      link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
+    });
+  });
+
+  it("reads a year's, which is another stream than its longest, and says nothing of the longest", () => {
+    expect(nightView(recapContext())).toEqual({
+      id: "night", label: "深夜", headline: "隔天清晨 6:20", shareLine: "最晚播到隔天清晨 6:20",
+      lead: "最晚的一次，播到", day: "隔天清晨", clock: "6:20",
+      title: "深夜聊天台", began: "10/17 20:44 開播", sameAsLongest: null,
+      link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
+    });
+  });
+
+  it("says 「也是 2026 年最長的一場」 in a year whose latest sign-off is also its longest stream", () => {
+    const doc = yearDocument(); doc.records!.latestSignOff = { ...doc.records!.longest };
+    expect(nightView(recapContext(doc))).toMatchObject({
+      day: "隔天清晨", clock: "6:36", title: "【耐久】唱到天亮", began: "8/15 19:00 開播", sameAsLongest: "也是 2026 年最長的一場",
+      link: { href: "https://www.youtube.com/watch?v=minaLong001", label: "看這一場" },
+    });
+  });
+
+  it("is the same stream as the longest only when the platform and the id are both the same", () => {
+    const doc = monthDocument();
+    doc.records!.latestSignOff = { ...doc.records!.longest, platform: "youtube" };
+    expect(nightView(recapContext(doc))!.sameAsLongest).toBeNull();
+    doc.records!.latestSignOff = { ...doc.records!.longest, id: "twitch:1102" };
+    expect(nightView(recapContext(doc))!.sameAsLongest).toBeNull();
+    doc.records!.latestSignOff = { ...doc.records!.longest };
+    expect(nightView(recapContext(doc))!.sameAsLongest).toBe("也是 11 月最長的一場");
+  });
+
+  it("is the view of the night card", () => {
+    expect(nightView(recapContext())!.id).toBe("night");
+  });
+
+  it("is there only when the sign-off was past midnight, which the Worker counts from noon of the day it began", () => {
+    const late = (start: string, end: string) => {
+      const doc = monthDocument(); doc.records!.latestSignOff = twitch("twitch:1201", "x", start, end);
+      return nightView(recapContext(doc));
+    };
+    // 19:30 to 23:30: before midnight.
+    expect(late("2026-11-14T11:30:00Z", "2026-11-14T15:30:00Z")).toBeNull();
+    // 20:00 to 00:00 exactly: a lateness of 12, which is not past midnight.
+    expect(late("2026-11-14T12:00:00Z", "2026-11-14T16:00:00Z")).toBeNull();
+    expect(late("2026-11-14T12:00:00Z", "2026-11-14T16:01:00Z")).toMatchObject({ day: "隔天半夜", clock: "12:01" });
+    // Began 11/15 01:00, so it is counted from the noon before.
+    expect(late("2026-11-14T17:00:00Z", "2026-11-14T19:00:00Z")).toMatchObject({ day: "半夜", clock: "3:00" });
+  });
+
+  it("is none when there is no latest sign-off, a stream with no usable times, or no records block", () => {
+    const none = monthDocument(); none.records!.latestSignOff = null;
+    expect(nightView(recapContext(none))).toBeNull();
+    const broken = monthDocument(); broken.records!.latestSignOff = twitch("a", "x", "not-a-date", "not-a-date");
+    expect(nightView(recapContext(broken))).toBeNull();
+    const bare = monthDocument(); bare.records = null;
+    expect(nightView(recapContext(bare))).toBeNull();
+  });
+
+  it("links the stream like the ticket does, and to nothing when the channel has no Twitch page", () => {
+    const doc = yearDocument(); doc.channel.twitchUrl = null;
+    expect(nightView(recapContext(doc))!.link).toBeNull();
   });
 });
 
@@ -588,7 +792,8 @@ describe("the context a view reads", () => {
       const before = structuredClone(ctx);
       if (doc.rhythm) rhythmView(ctx);
       calendarView(ctx);
-      recordsView(ctx);
+      longestView(ctx);
+      nightView(ctx);
       expect(ctx).toEqual(before);
     }
   });
@@ -597,11 +802,14 @@ describe("the context a view reads", () => {
 describe("the views as one union", () => {
   // The typecheck is the assertion: each case reads a field only its own view has, with no cast, and that works only while
   // every view's `id` is its own literal. The values are there so the cases run and the test is not empty.
-  function ownField(view: RhythmView | CalendarView | RecordsView) {
+  // The calendar card has two views, a year's calendar and a month's stamp card, which share the id and tell each other apart by `variant`,
+  // which only the stamp card has.
+  function ownField(view: RhythmView | CalendarView | StampsView | LongestView | NightView) {
     switch (view.id) {
       case "rhythm": return view.peakHour;
-      case "calendar": return view.months.length;
-      case "records": return view.rows.length;
+      case "calendar": return "variant" in view ? view.weeks.length : view.months.length;
+      case "longest": return view.ticket.no;
+      case "night": return view.clock;
     }
   }
 
@@ -609,27 +817,36 @@ describe("the views as one union", () => {
     const ctx = recapContext();
     expect(ownField(rhythmView(ctx))).toBe(22);
     expect(ownField(calendarView(ctx))).toBe(12);
-    expect(ownField(recordsView(ctx))).toBe(3);
+    expect(ownField(stampsView(recapContext(monthDocument())))).toBe(5);
+    expect(ownField(longestView(ctx))).toBe("No.2026-08-15");
+    expect(ownField(nightView(ctx)!)).toBe("6:20");
   });
 
   it("gives every view the id of its card", () => {
     const ctx = recapContext();
-    expect([rhythmView(ctx).id, calendarView(ctx).id, recordsView(ctx).id]).toEqual(["rhythm", "calendar", "records"]);
+    expect([rhythmView(ctx).id, calendarView(ctx).id, stampsView(recapContext(monthDocument())).id, longestView(ctx).id, nightView(ctx)!.id])
+      .toEqual(["rhythm", "calendar", "calendar", "longest", "night"]);
+  });
+
+  it("tells the stamp card from the calendar of a year by its variant, which the calendar does not have", () => {
+    expect("variant" in calendarView(recapContext())).toBe(false);
+    expect("variant" in calendarView(recapContext(monthDocument()))).toBe(false);
+    expect(stampsView(recapContext(monthDocument())).variant).toBe("stamps");
   });
 });
 
 describe("the words on these cards", () => {
   it("keep to the third person and to words that are fair to the VTuber in a year", () => {
     const ctx = recapContext();
-    const words = [rhythmView(ctx), calendarView(ctx), recordsView(ctx)].flatMap(wordsOf);
+    const words = [rhythmView(ctx), calendarView(ctx), longestView(ctx), nightView(ctx)!].flatMap(wordsOf);
     expect(words.length).toBeGreaterThan(300);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
   it("keep to the third person and to words that are fair to the VTuber in a month", () => {
     const ctx = recapContext(monthDocument());
-    const words = [calendarView(ctx), recordsView(ctx)].flatMap(wordsOf);
-    expect(words.length).toBeGreaterThan(60);
+    const words = [calendarView(ctx), stampsView(ctx), longestView(ctx), nightView(ctx)!].flatMap(wordsOf);
+    expect(words.length).toBeGreaterThan(150);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
@@ -637,7 +854,7 @@ describe("the words on these cards", () => {
     const brief = yearDocument(); brief.calendar!.streak = { days: 2, from: "2026-04-01", to: "2026-04-02" };
     const loose = yearDocument(); loose.rhythm!.typicalStart.share = 0.1; loose.rhythm!.byWeekday = [33, 22, 25, 33, 28, 33, 8];
     const choppy = monthDocument(); choppy.calendar!.streak = { days: 2, from: "2026-11-03", to: "2026-11-04" };
-    const words = [calendarView(recapContext(brief)), rhythmView(recapContext(loose)), calendarView(recapContext(choppy))].flatMap(wordsOf);
+    const words = [calendarView(recapContext(brief)), rhythmView(recapContext(loose)), calendarView(recapContext(choppy)), stampsView(recapContext(choppy))].flatMap(wordsOf);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 });

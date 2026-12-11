@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, fullDate, hoursPhrase, largestRemainder,
-  monthDay, monthDayWeekday, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock, taipeiDate,
-  tenthsWords, weekdayName, wholeHours,
+  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, formatTotalHours, fullDate, hoursPhrase, largestRemainder,
+  monthDay, monthDayWeekday, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
+  taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
+import { twitch, youtube } from "../fixtures/recap";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 9 and 10, so a test never
 // repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8). Every instant below is written in UTC, so
@@ -55,6 +56,27 @@ describe("numbers", () => {
     }
   });
 
+  it("counts the tenths of an hour that formatHours1 writes, half up", () => {
+    expect(shownTenths(716)).toBe(119); // 11.93 hours is written 11.9
+    expect(shownTenths(717)).toBe(120); // 11.95 hours is written 12.0
+    expect(shownTenths(480)).toBe(80);
+    expect(shownTenths(696)).toBe(116);
+    expect(shownTenths(0)).toBe(0);
+    expect(shownTenths(2)).toBe(0);
+    expect(shownTenths(3)).toBe(1); // the exact half of a tenth goes up
+  });
+
+  it("counts the minutes of an average, which are not whole, the same way", () => {
+    expect(shownTenths(4266 / 18)).toBe(40); // 237 minutes
+    expect(shownTenths(4265 / 18)).toBe(39); // 236.94 minutes
+  });
+
+  it("counts exactly the tenths that formatHours1 writes, for every minute", () => {
+    for (let minutes = 0; minutes <= 6000; minutes++) {
+      expect(Math.round(Number(formatHours1(minutes)) * 10)).toBe(shownTenths(minutes));
+    }
+  });
+
   it("says the whole hours with their unit", () => {
     expect(hoursPhrase(6120)).toBe("102 小時");
     expect(hoursPhrase(97200)).toBe("1,620 小時");
@@ -79,6 +101,54 @@ describe("numbers", () => {
     expect(daysAndHours(8)).toBe("8 小時");
     expect(daysAndHours(23)).toBe("23 小時");
     expect(daysAndHours(0)).toBe("0 小時");
+  });
+});
+
+// R34: a total is written in whole hours (spec §7.4), unless they would print 0, or less than the longest stream printed beside it: then it has
+// one decimal, as the longest has, so that no total reads smaller than one of its parts. One formatter decides for every place that prints it.
+describe("totalHours", () => {
+  it("writes whole hours where they are not less than the longest stream", () => {
+    expect(totalHours(3600, 480)).toEqual({ text: "60", value: 60, tenths: false });
+    expect(totalHours(97200, 1434)).toEqual({ text: "1,620", value: 1620, tenths: false });
+    // 5 h 59 min beside a longest stream of 5.0 h: as much is not less.
+    expect(totalHours(359, 300)).toEqual({ text: "5", value: 5, tenths: false });
+    expect(totalHours(600, null)).toEqual({ text: "10", value: 10, tenths: false });
+  });
+
+  it("writes one decimal where whole hours would be less than the longest stream beside them", () => {
+    // A month of one stream of 354 minutes: 5 beside 5.9.
+    expect(totalHours(354, 354)).toEqual({ text: "5.9", value: 5.9, tenths: true });
+    // 5 h 59 min beside 5.1 h: the total rounds half up, as the longest does.
+    expect(totalHours(359, 303)).toEqual({ text: "6.0", value: 6, tenths: true });
+    expect(totalHours(1434, 1434)).toEqual({ text: "23.9", value: 23.9, tenths: true });
+  });
+
+  it("writes one decimal under an hour, where whole hours would be 0, with a longest stream or without", () => {
+    expect(totalHours(40, 40)).toEqual({ text: "0.7", value: 0.7, tenths: true });
+    expect(totalHours(30, null)).toEqual({ text: "0.5", value: 0.5, tenths: true });
+  });
+
+  it("writes the decimal as formatHours1 writes the longest stream's, and never less than it", () => {
+    for (const minutes of [40, 354, 359, 1434, 7218]) {
+      expect(totalHours(minutes, minutes).text).toBe(formatHours1(minutes));
+      for (const longest of [minutes, minutes - 30, 1]) {
+        const total = totalHours(minutes, longest);
+        expect(Number(total.text.replace(/,/g, "")), `${minutes} ${longest}`).toBeGreaterThanOrEqual(Number(formatHours1(longest)));
+        // The count-up writes its last step, the value, with formatTotalHours: it ends on the very text that is printed.
+        expect(formatTotalHours(total.value, total.tenths)).toBe(total.text);
+      }
+    }
+  });
+});
+
+describe("formatTotalHours", () => {
+  it("writes a step of the count in the form of the total it counts to", () => {
+    expect(formatTotalHours(0, true)).toBe("0.0");
+    expect(formatTotalHours(5, true)).toBe("5.0");
+    expect(formatTotalHours(5.9, true)).toBe("5.9");
+    expect(formatTotalHours(120.3, true)).toBe("120.3");
+    expect(formatTotalHours(0, false)).toBe("0");
+    expect(formatTotalHours(1620, false)).toBe("1,620");
   });
 });
 
@@ -365,6 +435,99 @@ describe("spokenSignOff", () => {
 
   it("reads a stream without usable times as empty", () => {
     expect(signOff("not-a-date", "not-a-date")).toBe("");
+  });
+});
+
+describe("signOffParts", () => {
+  // Task 10 (P4): the night card sets the part of the day in a pill and the clock under it, in big figures. The part is what
+  // `spokenSignOff` opens with, 「隔天」 and the day part, and the clock is the 12-hour H:MM of the end, 「4:00」, with the minutes always.
+  it("splits the clock of a sign-off from the part of the day it falls in", () => {
+    expect(signOffParts(twitch("a", "x", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z"))).toEqual({ day: "隔天半夜", clock: "4:00" });
+    expect(signOffParts(twitch("b", "x", "2026-11-21T13:00:00Z", "2026-11-21T17:38:00Z"))).toEqual({ day: "隔天半夜", clock: "1:38" });
+    expect(signOffParts(twitch("c", "x", "2026-11-22T17:00:00Z", "2026-11-22T19:00:00Z"))).toEqual({ day: "半夜", clock: "3:00" });
+  });
+
+  it("says 隔天 only for the very next Taipei date, as spokenSignOff does", () => {
+    expect(signOffParts(twitch("a", "x", "2026-05-02T13:00:00Z", "2026-05-02T22:20:00Z"))).toEqual({ day: "隔天清晨", clock: "6:20" }); // 5/2 21:00 to 5/3 06:20
+    expect(signOffParts(twitch("b", "x", "2026-05-02T17:00:00Z", "2026-05-02T22:20:00Z"))).toEqual({ day: "清晨", clock: "6:20" });   // 5/3 01:00 to 5/3 06:20
+    expect(signOffParts(twitch("c", "x", "2026-05-02T13:00:00Z", "2026-05-03T22:20:00Z"))).toEqual({ day: "清晨", clock: "6:20" });   // 5/2 21:00 to 5/4 06:20
+  });
+
+  it("writes midnight and noon as 12, and keeps the minutes of an hour on the hour", () => {
+    expect(signOffParts(twitch("a", "x", "2026-05-02T13:00:00Z", "2026-05-02T16:42:00Z"))).toEqual({ day: "隔天半夜", clock: "12:42" }); // 00:42
+    expect(signOffParts(twitch("b", "x", "2026-05-02T13:00:00Z", "2026-05-02T16:00:00Z"))).toEqual({ day: "隔天半夜", clock: "12:00" }); // 00:00
+    expect(signOffParts(twitch("c", "x", "2026-05-02T01:00:00Z", "2026-05-02T04:05:00Z"))).toEqual({ day: "中午", clock: "12:05" });     // 12:05
+    expect(signOffParts(twitch("d", "x", "2026-05-02T13:00:00Z", "2026-05-02T15:59:00Z"))).toEqual({ day: "晚上", clock: "11:59" });     // 23:59
+  });
+
+  it("is the words of spokenSignOff, cut in two, for every hour of the day", () => {
+    for (let hour = 0; hour < 24; hour++) {
+      const end = new Date(Date.UTC(2026, 4, 3, hour - 8, 20)).toISOString();   // 5/3 at `hour`:20 Taipei
+      const stream = twitch("a", "x", "2026-05-02T13:00:00Z", end);
+      const { day, clock } = signOffParts(stream);
+      expect(`${day} ${clock}`).toBe(spokenSignOff(stream));
+    }
+  });
+
+  it("reads a stream without usable times as nothing", () => {
+    expect(signOffParts(twitch("a", "x", "not-a-date", "not-a-date"))).toEqual({ day: "", clock: "" });
+  });
+});
+
+describe("untilPhrase", () => {
+  // Task 10 (P5): where a ticket says when the stream stopped, by the Taipei date: the same day, the next, or a later one.
+  it("says until when a stream ran: the same day, the next, or a later date", () => {
+    expect(untilPhrase(youtube("a", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:10:00Z"))).toBe("播到 23:10");
+    expect(untilPhrase(youtube("b", "x", "2026-11-14T11:30:00Z", "2026-11-14T16:42:00Z"))).toBe("播到隔天 00:42");
+    expect(untilPhrase(youtube("c", "x", "2026-11-22T11:00:00Z", "2026-11-23T19:00:00Z"))).toBe("播到 11/24 03:00");
+  });
+
+  it("counts the Taipei date, not the hours between, and not the UTC date", () => {
+    expect(untilPhrase(twitch("a", "x", "2026-11-14T15:59:00Z", "2026-11-14T16:01:00Z"))).toBe("播到隔天 00:01"); // 23:59 to 00:01
+    expect(untilPhrase(twitch("b", "x", "2026-11-14T16:30:00Z", "2026-11-14T17:30:00Z"))).toBe("播到 01:30");    // 00:30 to 01:30, one date
+    expect(untilPhrase(twitch("c", "x", "2026-11-14T00:00:00Z", "2026-11-14T15:59:00Z"))).toBe("播到 23:59");    // 08:00 to 23:59
+  });
+
+  it("writes the later date without a leading zero, across a month and a year", () => {
+    expect(untilPhrase(twitch("a", "x", "2026-11-29T11:00:00Z", "2026-12-01T19:00:00Z"))).toBe("播到 12/2 03:00");
+    expect(untilPhrase(twitch("b", "x", "2026-12-30T11:00:00Z", "2027-01-01T19:00:00Z"))).toBe("播到 1/2 03:00");
+    expect(untilPhrase(twitch("c", "x", "2026-12-31T14:00:00Z", "2026-12-31T22:20:00Z"))).toBe("播到隔天 06:20");
+  });
+
+  it("reads a stream without usable times as nothing", () => {
+    expect(untilPhrase(twitch("a", "x", "not-a-date", "not-a-date"))).toBe("");
+  });
+});
+
+describe("signOffLateness", () => {
+  it("counts lateness from noon of the start's day, or of the day before for a start before noon", () => {
+    expect(signOffLateness(twitch("a", "x", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z"))).toBe(16); // 20:00 → 04:00
+    expect(signOffLateness(twitch("b", "x", "2026-11-22T17:00:00Z", "2026-11-22T19:00:00Z"))).toBe(15); // starts 01:00, ends 03:00
+    expect(signOffLateness(twitch("c", "x", "2026-11-21T13:00:00Z", "2026-11-21T16:00:00Z"))).toBe(12); // ends 00:00 exactly: not past midnight
+  });
+
+  it("switches from the day before to the same day at 12:00 sharp", () => {
+    expect(signOffLateness(twitch("a", "x", "2026-11-22T04:00:00Z", "2026-11-22T06:00:00Z"))).toBe(2); // 12:00 → 14:00, from that day's noon
+    expect(signOffLateness(twitch("b", "x", "2026-11-22T03:59:00Z", "2026-11-22T05:00:00Z"))).toBe(25); // 11:59 → 13:00, from the noon before
+  });
+
+  it("keeps the minutes as a fraction of an hour", () => {
+    // 11/21 21:00 → 11/22 06:40 is 18 hours and 40 minutes after the noon of 11/21.
+    expect(signOffLateness(twitch("a", "x", "2026-11-21T13:00:00Z", "2026-11-21T22:40:00Z"))).toBeCloseTo(18 + 2 / 3, 10);
+    expect(signOffLateness(twitch("b", "x", "2026-11-21T13:00:00Z", "2026-11-21T22:00:00Z"))).toBe(18);
+    expect(signOffLateness(twitch("c", "x", "2026-11-21T13:00:00Z", "2026-11-21T16:01:00Z"))).toBeGreaterThan(12);
+  });
+
+  it("goes back across a month and a year to the noon before", () => {
+    expect(signOffLateness(twitch("a", "x", "2026-12-31T17:00:00Z", "2026-12-31T19:00:00Z"))).toBe(15); // 1/1 01:00 → 03:00, from 12/31 noon
+    expect(signOffLateness(twitch("b", "x", "2026-11-30T17:00:00Z", "2026-11-30T19:00:00Z"))).toBe(15); // 12/1 01:00 → 03:00, from 11/30 noon
+  });
+
+  it("is not a number for a stream without usable times, which no threshold is met by", () => {
+    const lateness = signOffLateness(twitch("a", "x", "soon", "later"));
+    expect(lateness).toBeNaN();
+    expect(lateness > 12).toBe(false);
+    expect(lateness <= 12).toBe(false);
   });
 });
 

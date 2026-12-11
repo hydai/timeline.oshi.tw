@@ -3,12 +3,17 @@
 // the share images and the share text cannot disagree. Each view narrows `id` to its own card, so `CardView` is a union that
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
-import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, wholeHours } from "../format";
-import type { Archetype, Badge, BadgeId, Cadence, Crossed, Highlight, RecapRulesSnapshot, TimeAxis } from "../types";
-import { bookendsView, coverView, totalsView, type BookendsView, type CoverView, type TotalsView } from "./basics";
+import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, totalHours, wholeHours } from "../format";
+import type { Archetype, Badge, BadgeId, Cadence, CardId, RecapRulesSnapshot, TimeAxis } from "../types";
+import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
-import { calendarView, recordsView, rhythmView, type CalendarView, type RecordsView, type RhythmView } from "./time";
+import { crossedOn, highlightView, type HighlightView } from "./highlight";
+import {
+  calendarView, longestView, nightView, rhythmView, stampsView,
+  type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
+} from "./time";
+import { titleOf, type RecapTitle } from "./title";
 
 /** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
 export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
@@ -134,12 +139,6 @@ export function archetypeView(ctx: RecapContext): ArchetypeView {
 export interface BadgeItem { id: BadgeId; name: string; description: string }
 export interface BadgesView extends CardBase { id: "badges"; columns: 2 | 3; items: BadgeItem[]; footer: string; aboutHref: string }
 
-/** 「11/24 是 timeline 上的第 500 場」, 「8/3 在 timeline 上累計到 2,000 小時」: the day a threshold was crossed (decision 11). */
-const crossedOn = (kind: Crossed["kind"], value: number, date: string): string =>
-  kind === "sessions"
-    ? `${monthDay(date)} 是 timeline 上的第 ${formatCount(value)} 場`
-    : `${monthDay(date)} 在 timeline 上累計到 ${formatCount(value)} 小時`;
-
 /**
  * A badge's name and the sentence under it (UI §6.13). A badge earned by reaching a count is named by the threshold of its
  * tier: the `tier`th of the period's rules, which count from 1. A tier those rules do not reach is named by the count itself,
@@ -207,88 +206,149 @@ export function badgesView(ctx: RecapContext): BadgesView {
   };
 }
 
+/**
+ * The collector's card (spec §7.10), which closes the deck of a month and of a year, and is the share image of the period in three sizes (spec §11).
+ * It has the number of the card and its period, the VTuber's name, the title that the month earned and what earned it, the three numbers, and the
+ * address and the note on them. The photo is the avatar.
+ *
+ * `hours`, `boxes`, `archetype`, `coverage` and `footnote` are not the card's. They are what the link preview of the year reads (OgImages.tsx,
+ * landscapePills, landscapeHeadline), and stay as they were until release 2 draws that image again (plan P11): og.test.ts holds the preview to
+ * them, and the name of its file is a hash of this view.
+ */
 export interface SummaryView extends CardBase {
-  id: "summary"; avatar: string | null; name: string; coverage: string; lead: string; hours: string; boxes: Box[];
-  archetype: string | null; badges: string[]; highlights: string[]; url: string; footnote: string;
-}
-
-/** A month's highlight in a sentence: its debut or anniversary, or the threshold it crossed (decision 11). */
-function highlightText(highlight: Highlight): string {
-  switch (highlight.type) {
-    case "anniversary": return `${monthDay(highlight.date)} 出道 ${highlight.years} 週年`;
-    case "debut": return `${monthDay(highlight.date)} 出道`;
-    case "crossed": return crossedOn(highlight.kind, highlight.value, highlight.date);
-  }
+  id: "summary"; avatar: string | null; name: string;
+  /** The number of the card, which its photo carries: 「No.2026-11」, 「No.2026」. */
+  no: string;
+  /**
+   * The period the card is of, with its year written out: 「2026 年 11 月」, a year's 「2026 年」. The landscape names it over its hours, where the
+   * address and the note alone said which month it was.
+   */
+  period: string;
+  /** What the title is the title of, and so what leads into it: 「11 月的稱號」, 「2026 年的稱號」. A card with no title does not draw it. */
+  titleLabel: string;
+  /** The title of the month and what earned it (spec §9.1), or null: a month that earns none, and a year, which has no title until release 2. */
+  title: RecapTitle | null;
+  /**
+   * The numbers of the card, in the order it draws them: the hours, the streams, and the longest stream where there is one. The longest stream is
+   * the summary's own block, which the Worker keeps for any month with a stream, with the records card shown or not: it is null only when the VTuber
+   * hid the records card (R16).
+   */
+  stats: Box[];
+  url: string;
+  /**
+   * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
+   * cover, as the cover's pill says it: 「非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月」. The title of the image has the year, so the
+   * day is the day alone; `footnote` keeps the full date for the link preview.
+   */
+  note: string;
+  hours: string; boxes: Box[]; archetype: string | null; coverage: string; footnote: string;
 }
 
 /**
- * The period in one card, which is also the share image (UI §6.14). The hours are big, with two boxes under them: the sessions
- * and the days streamed. A year adds a third for its longest stream when the document has one. A month has no such box: its
- * longest stream and its highlight, the debut, anniversary or threshold of the month, come as sentences, as many as it has.
- * The archetype and the badges are left out when the document has none.
+ * The period in one card, which is also the share image (UI §6.14, spec §7.10). The hours come first, then the streams and the longest of them,
+ * and the card gives a month its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
+ * The hours of the card and of its share line are the totals card's (`totalHours`): whole, or with one decimal where whole hours would print 0 or
+ * less than the longest stream beside them. The link preview's fields are written as they were: the whole hours, two boxes under them and a third
+ * for a year's longest stream, and the archetype.
  */
 export function summaryView(ctx: RecapContext): SummaryView {
   const { doc, slug } = ctx;
   const words = periodWords(doc.period);
-  const { longest, highlight } = doc.summary;
+  const { longest } = doc.summary;
   const hours = formatCount(wholeHours(doc.totals.minutes));
+  const total = totalHours(doc.totals.minutes, longest?.minutes ?? null).text;
+  const sessions = formatCount(doc.totals.sessions);
+  const stats: Box[] = [{ value: total, label: "小時" }, { value: sessions, label: "場直播" }];
+  if (longest) stats.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
   const boxes: Box[] = [
-    { value: formatCount(doc.totals.sessions), label: "場直播" },
+    { value: sessions, label: "場直播" },
     { value: formatCount(doc.totals.activeDays), label: "天有開台" },
   ];
   if (!words.isMonth && longest) boxes.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
-  const highlights: string[] = [];
-  if (words.isMonth) {
-    if (longest) highlights.push(`最長的一場 ${formatHours1(longest.minutes)} 小時`);
-    if (highlight) highlights.push(highlightText(highlight));
-  }
+  const coverage = coverageText(doc.coverage, doc.period);
   return {
-    id: "summary", label: "總結", headline: `${doc.channel.displayName}的 ${words.name}`,
-    shareLine: `播了 ${hours} 小時、開了 ${formatCount(doc.totals.sessions)} 場`,
+    id: "summary", label: "收藏卡", headline: `${doc.channel.displayName}的 ${words.name}`,
+    shareLine: `播了 ${total} 小時、開了 ${sessions} 場`,
     avatar: doc.channel.avatar,
     name: doc.channel.displayName,
-    coverage: coverageText(doc.coverage, doc.period),
-    lead: `${words.span}一共播了`,
+    no: words.no,
+    period: words.isMonth ? words.name : words.when,
+    titleLabel: `${words.when}的稱號`,
+    title: titleOf(ctx),
+    stats,
+    url: displayUrl(recapPath(slug, doc.period.id)),
+    note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
     hours, boxes,
     archetype: doc.archetype ? archetypeName(doc.archetype) : null,
-    badges: badgeItems(ctx).map((badge) => badge.name),
-    highlights,
-    url: displayUrl(recapPath(slug, doc.period.id)),
+    coverage,
     footnote: `非官方統計 · ${words.cutoff}`,
   };
 }
 
 export type CardView =
-  | CoverView | TotalsView | RhythmView | CalendarView | RecordsView | BookendsView | SeriesView | PlatformsView | MilestonesView
-  | ArchetypeView | BadgesView | SummaryView;
+  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | LongestView | NightView | BookendsView | HighlightView
+  | SeriesView | PlatformsView | MilestonesView | ArchetypeView | BadgesView | SummaryView;
+
+/** A card of the document that the deck draws: all of them but the two of phase 2. */
+type BuiltCardId = Exclude<CardId, "songs" | "growth">;
+
+/** The card of one view: the way a card of the document is drawn as itself. */
+const single = (build: (ctx: RecapContext) => CardView) => (ctx: RecapContext): CardView[] => [build(ctx)];
 
 /**
- * Each card's builder, filed under the id of the view it builds. The compiler refuses a builder filed under another card's id,
- * and a view in `CardView` that has no builder.
+ * The views of the records card (spec §7.1): the longest stream, and after it the late night when the latest sign-off was past midnight. A
+ * period with no records block has neither. The Worker leaves the card out of the list for a month with fewer than five sessions, and a
+ * document that lists it all the same has nothing for it to draw: the deck has no such card, and that is not a document it cannot draw.
  */
-const BUILDERS: { [View in CardView as View["id"]]: (ctx: RecapContext) => View } = {
-  cover: coverView, totals: totalsView, rhythm: rhythmView, calendar: calendarView, records: recordsView, bookends: bookendsView,
-  series: seriesView, platforms: platformsView, milestones: milestonesView, archetype: archetypeView, badges: badgesView, summary: summaryView,
+function recordsViews(ctx: RecapContext): CardView[] {
+  if (ctx.doc.records === null) return [];
+  const night = nightView(ctx);
+  return night ? [longestView(ctx), night] : [longestView(ctx)];
+}
+
+/**
+ * The views of the summary card (spec §7.1, §7.9): the highlight of a month, which the document does not list, and right after it the summary.
+ * A month with no highlight, and a year, which has its milestones card for it, have the summary alone.
+ */
+function summaryViews(ctx: RecapContext): CardView[] {
+  const highlight = highlightView(ctx);
+  return highlight ? [highlight, summaryView(ctx)] : [summaryView(ctx)];
+}
+
+/**
+ * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
+ * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), the records card is the longest stream and
+ * perhaps the late night, the summary is the month's highlight, when it has one, and then the summary, and every other card is its own view.
+ * The compiler refuses an id of the document that has no entry.
+ */
+const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
+  cover: (ctx) => [coverView(ctx), teaseView(ctx)],
+  totals: single(totalsView), rhythm: single(rhythmView), records: recordsViews,
+  calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : calendarView(ctx))),
+  bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
+  archetype: single(archetypeView), badges: single(badgesView), summary: summaryViews,
 };
 
 /**
- * The builders by card id, in a map keyed by plain strings: the id of a card this page does not draw (`songs`, `growth`, one
+ * The expanders by card id, in a map keyed by plain strings: the id of a card this page does not draw (`songs`, `growth`, one
  * from a newer Worker) finds nothing, whatever it is called, which an object's own names such as `constructor` would not.
  */
-const BUILDER_OF = new Map<string, (ctx: RecapContext) => CardView>(Object.entries(BUILDERS));
+const EXPAND_OF = new Map<string, (ctx: RecapContext) => CardView[]>(Object.entries(EXPAND));
 
 /**
- * The views of the cards a page shows, in the order of `doc.cards` (UI §6). The cards of phase 2 and any id this page does not
- * know are skipped, so the page counts only the cards it shows. So is the badges card of a document whose badges are all of kinds
- * the page has no words for: it has nothing to show, and one card must not take the others down with it. A card the document lists
- * whose block is null throws: the Worker never lists a card it has no data for, so such a document is not one the page can draw.
+ * The views of the cards a page shows, in the order of `doc.cards` (UI §6), each card as the views that it expands to (spec §7.1: the
+ * cover and then the tease). The cards of phase 2 and any id this page does not know are skipped, so the page counts only the cards it
+ * shows. So is the badges card of a document whose badges are all of kinds the page has no words for: it has nothing to show, and one
+ * card must not take the others down with it. A card the document lists whose block is null throws: the Worker never lists a card it
+ * has no data for, so such a document is not one the page can draw. The records card is the one that does not: it is not drawn when
+ * there is no block (`recordsViews`), since the redesign has a month with no records draw the rest of its deck.
  */
 export function cardViews(ctx: RecapContext): CardView[] {
   return ctx.doc.cards.flatMap((id) => {
-    const build = BUILDER_OF.get(id);
-    if (!build) return [];
+    const expand = EXPAND_OF.get(id);
+    if (!expand) return [];
     if (id === "badges" && ctx.doc.badges !== null && badgeItems(ctx).length === 0) return [];
-    return [build(ctx)];
+    return expand(ctx);
   });
 }
 

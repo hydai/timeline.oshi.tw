@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import RecapAboutPage, { generateMetadata } from "@/app/recap/about/page";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { EMPTY_RECAP_INDEX, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex, RecapRulesSnapshot } from "@/lib/recap/types";
 import { recapIndex } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
@@ -14,6 +15,8 @@ import { BANNED_WORDS } from "./copy-guard";
 // that a change of one word is a change of a test. The thresholds are not copy: they are read in the browser from the rules the newest
 // published period was computed under, so what the page says is what the cards were judged by. Fetch answers by URL, as hub.test.tsx does.
 // The page starts from what the build knew of those rules, which is in its HTML, and the data host's answer refreshes them.
+// 稱號 and the sentence about the colours are the redesign's (spec §9.3 and §5.4): the list is the card's own, MONTH_TITLES, whose numbers are
+// TITLE_RULES, and it too is copy that needs no data.
 
 // What the build read, for the page's metadata and its first render: the real thing reads web/.recap-data, which is whatever the last build left
 // there. So every test sets what the build knows (`built`), and by default that is nothing published.
@@ -34,6 +37,7 @@ const SECTIONS = [
   ["numbers", "每個數字怎麼算"],
   ["archetype", "型態"],
   ["badges", "成就"],
+  ["titles", "稱號"],
   ["sources", "資料從哪裡來"],
   ["report", "數字不對怎麼辦"],
   ["opt-out", "不想出現在回顧裡"],
@@ -50,7 +54,7 @@ const COVERAGE_PILLS = [
 const COVERAGE_TAIL = "年中才開始收錄的，會寫出從哪一天開始算，例如「3/2 起」。";
 const NUMBERS = [
   "場：同一位 VTuber 時間重疊的直播算一場，例如 YouTube 和 Twitch 同時開。前後接著開、但沒有重疊的，算兩場。",
-  "時數：每場從開始到結束的時間加起來，只寫到整數小時。Twitch 的結束時間是估計的。",
+  "時數：每場從開始到結束的時間加起來，寫到整數小時；不到 1 小時，或整數會比最長一場還少的時候，才寫到小數一位。Twitch 的結束時間是估計的。",
   "開台的日子：照開台時的台北日期算。一場直播的時數全部算在開台那天，所以一天可能超過 24 小時。",
   "連續開台：只算這段期間裡連著開台的日子，不接上期間前後的日子。",
   "最常幾點開台：把每場的開始時間對到最接近的整點或半點，看哪個時間最多。",
@@ -59,7 +63,37 @@ const NUMBERS = [
 ];
 const SOURCES = "直播紀錄是 timeline.oshi.tw 從 YouTube 和 Twitch 的公開資料收錄的，Twitch 只收同意收錄的頻道。出道日和回顧裡用的名字來自 TaiwanVtuberData（透過 twvtuber）。";
 const REPORT = `到 Discord 群組 ${DISCORD} 告訴我們是哪位 VTuber、哪張卡、哪裡不對，我們查過之後會重算。`;
+const COLOURS = "卡片的顏色是從頭像取的。想換一個顏色，一樣到 Discord 群組跟我們說。";
 const OPT_OUT = `請本人私訊 Discord 群組 ${DISCORD} 的管理員，不要貼在公開頻道。我們向你的官方帳號確認之後，就會拿掉你的回顧。`;
+
+// 稱號 (spec §9.3): what a month's title is, the 18 titles in the order a month is held against them with what each takes, and when a
+// collector's card has none. The list is written out here by hand, as title.test.ts writes MONTH_TITLES.
+const TITLES_LEAD = "回顧的最後一張收藏卡上會放一個稱號。只看這位 VTuber 自己這個月的資料，門檻都是固定的數字，不跟別人比。由上往下對，第一個符合的就是稱號：";
+const TITLES = [
+  "初登場：這個月出道",
+  "週年壽星：這個月是出道週年",
+  "N 場紀念／N 小時紀念：這個月在 timeline 上的累計場數或時數跨過一個門檻，例如第 500 場",
+  "天天見：連續 14 天以上天天開台",
+  "同步雙開：YouTube 和 Twitch 同時開的時間加起來 1 小時以上",
+  "耐久鐵人：最長的一場播了 12 小時以上",
+  "週末限定：六成以上的時間在週六、週日播",
+  "歌回擔當：四成以上的場次是歌回",
+  "播到天亮：最晚收台過了早上 6 點",
+  "勤勞小蜜蜂：20 天以上有開台",
+  "長台派：平均一場播 4 小時以上",
+  "耐久選手：最長的一場播了 8 小時以上",
+  "夜行性：最晚收台過了半夜 2 點",
+  "雙棲：YouTube 和 Twitch 各播了 3 場以上",
+  "準時下班：每場都在半夜 12 點前收台",
+  "愛唱歌：開了 3 場以上歌回",
+  "週週見：每個完整的一週（週一到週日）都有開台",
+  "隨性派：上面都不符合，而且整個月都有收錄",
+];
+// R36: the titles of the sign-off need the records block, which a month of fewer than 5 sessions does not have (the Worker's
+// RECAP_RULES.cards.month.records), so the list says so right after it.
+const SIGN_OFF = "準時下班、播到天亮和夜行性要看收台時間，只有開台 5 場以上的月份才拿得到。";
+const YEAR_TITLE = "年回顧的稱號就是直播型態，例如「黃金時段 × 穩定」。沒有型態、但是當年出道的話，稱號是「初登場」。";
+const NO_TITLE = "月回顧在月中才開始收錄、又不符合其他稱號時，不放稱號。年回顧沒有型態、也不是當年出道時，也不放稱號。";
 
 // The sections that carry the thresholds, as the fixture index's rules fill them (the Worker's own: 8 weeks of 7 days, a share of 0.4, ...).
 const ARCHETYPE = [
@@ -113,7 +147,7 @@ function lateRules(): RecapRulesSnapshot {
 }
 
 /** What the build read: the index, with nothing published unless a test says so, and no documents. */
-const built = (index: RecapIndex = EMPTY_RECAP_INDEX): RecapBuildData => ({ index, document: () => null });
+const built = (index: RecapIndex = EMPTY_RECAP_INDEX): RecapBuildData => ({ index, document: () => null, palette: () => DEFAULT_PALETTE });
 
 const region = (name: string) => screen.getByRole("region", { name });
 const items = (name: string) => within(region(name)).getAllByRole("listitem").map((item) => item.textContent);
@@ -150,7 +184,7 @@ afterEach(() => {
 });
 
 describe("the page", () => {
-  it("has the eight sections of Appendix A, in its order, each named by its heading and reached by its anchor", async () => {
+  it("has nine sections, the titles after the badges, each reached by its anchor", async () => {
     await openAbout();
     expect(screen.getByRole("heading", { level: 1, name: "直播回顧的統計方式" })).toBeInTheDocument();
     expect([...screen.getByRole("main").querySelectorAll("section")].map((section) => section.id)).toEqual(SECTIONS.map(([id]) => id));
@@ -176,15 +210,150 @@ describe("the page", () => {
     expect(items("每個數字怎麼算")).toEqual(NUMBERS);
   });
 
+  // R39 (the release check, 2026-12-11): a total is written in whole hours, and in tenths where whole hours would print 0 or fewer than the
+  // longest stream beside them (totalHours), a month of one stream of 354 minutes being 「5.9」. The page says so in the numbers' own words, and
+  // holds the 「1 小時」 of it to its unit.
+  it("says when the hours are written with a decimal, and holds the 「1 小時」 of that to its unit", async () => {
+    await openAbout();
+    const hours = within(region("每個數字怎麼算")).getAllByRole("listitem")[1]!;
+    expect(hours.textContent).toBe(
+      "時數：每場從開始到結束的時間加起來，寫到整數小時；不到 1 小時，或整數會比最長一場還少的時候，才寫到小數一位。Twitch 的結束時間是估計的。",
+    );
+    // The 「最長一場」 and the 「小數一位」 of it are held to their units as well (hydai, 2026-12-11: a Chinese numeral stays with its unit).
+    expect([...hours.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["1 小時", "一場", "一位"]);
+    expect(hours.textContent).not.toContain("只寫到整數小時");
+  });
+
   it("says where the data comes from, and names TaiwanVtuberData but not prism, which feeds a card that is not there yet", async () => {
     await openAbout();
     expect(paragraphs("資料從哪裡來")).toEqual([SOURCES]);
     expect(document.body.textContent).not.toContain("prism");
   });
 
+  it("lists the 18 month titles in order, with their conditions", async () => {
+    await openAbout();
+    expect(paragraphs("稱號")[0]).toBe(TITLES_LEAD);
+    // A month is held against them from the top down, so the order is the rule: one ordered list, and nothing else of the section is a list.
+    expect(within(region("稱號")).getByRole("list").tagName).toBe("OL");
+    expect(items("稱號")).toEqual(TITLES);
+  });
+
+  it("says a year's title is its archetype, and when there is no title", async () => {
+    await openAbout();
+    expect([...region("稱號").children].map((child) => child.tagName)).toEqual(["H2", "P", "OL", "P", "P", "P"]);
+    expect(paragraphs("稱號")).toEqual([TITLES_LEAD, SIGN_OFF, YEAR_TITLE, NO_TITLE]);
+  });
+
+  // M11: a number of the list is held to its unit, as every number the redesign writes is: no line of a title's condition ends on 「12」 with
+  // 「點」 at the start of the next. The words of the list are as they were. A Chinese numeral is held to its unit as well (hydai, 2026-12-11).
+  it("holds every number of the titles' conditions to its unit", async () => {
+    await openAbout();
+    const list = within(region("稱號")).getByRole("list");
+    expect([...list.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual([
+      "一個", "500 場", "14 天", "1 小時", "一場", "12 小時", "六成", "四成", "6 點", "20 天", "一場", "4 小時", "一場", "8 小時", "2 點",
+      "3 場", "12 點", "3 場", "一週",
+    ]);
+    expect(items("稱號")).toEqual(TITLES);
+  });
+
+  it("says right after the list that the titles of the sign-off need a month of 5 sessions or more, with the number held to its unit", async () => {
+    await openAbout();
+    const list = within(region("稱號")).getByRole("list");
+    const sentence = list.nextElementSibling!;
+    expect(sentence.tagName).toBe("P");
+    expect(sentence.textContent).toBe(SIGN_OFF);
+    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["5 場"]);
+  });
+
   it("asks to be told of a wrong number in the Discord group, with the VTuber, the card and what is wrong", async () => {
     await openAbout();
-    expect(paragraphs("數字不對怎麼辦")).toEqual([REPORT]);
+    expect(paragraphs("數字不對怎麼辦")[0]).toBe(REPORT);
+  });
+
+  it("says the colours come from the avatar and where to ask for another", async () => {
+    await openAbout();
+    expect(paragraphs("數字不對怎麼辦")).toEqual([REPORT, COLOURS]);
+    // Plain text: the group is linked in the first paragraph, and the sentence about the colours adds no link to the page's two.
+    const [report, colours] = region("數字不對怎麼辦").querySelectorAll("p");
+    expect(report?.querySelector("a")).not.toBeNull();
+    expect(colours?.querySelector("a")).toBeNull();
+  });
+
+  // L340 (hydai, 2026-12-11): the text of the page that is older than the redesign breaks its lines as the redesign's does. Every paragraph
+  // and every list of the page is balanced, 型態 and 成就, which RecapRules draws, with the rest: a list hands `text-wrap` down to its items.
+  // Chromium balances a block of six lines or fewer and leaves a longer one as it is. The first line of 型態 runs to 8 lines at 360 px (7 at
+  // 390), the one block of the page that runs past six, and it is `text-pretty` instead: the item takes its own `text-wrap` over the list's.
+  it("balances the lines of every paragraph and list of the page, so that none ends on one or two characters, and makes the one block of more than six lines pretty", async () => {
+    await openAbout();
+    const main = screen.getByRole("main");
+    const balanced = [...main.querySelectorAll(".text-balance")];
+    expect(balanced.map((element) => element.tagName)).toEqual(["P", "P", "UL", "P", "UL", "UL", "P", "UL", "P", "OL", "P", "P", "P", "P", "P", "P", "P"]);
+    expect(balanced.map((element) => element.textContent)).toEqual([
+      WHAT, COVERAGE_LEAD, COVERAGE_PILLS.join(""), COVERAGE_TAIL, NUMBERS.join(""), ARCHETYPE.join(""), BADGES_LEAD, BADGES.join(""),
+      TITLES_LEAD, TITLES.join(""), SIGN_OFF, YEAR_TITLE, NO_TITLE, SOURCES, REPORT, COLOURS, OPT_OUT,
+    ]);
+    // And nothing that is a paragraph or a list is left out of them.
+    expect([...main.querySelectorAll("p, ul, ol")].filter((element) => !element.classList.contains("text-balance"))).toEqual([]);
+    // The pretty one is the first line of 型態, an item of a list that balances; the other three lines of it balance, as the list does.
+    const pretty = [...main.querySelectorAll(".text-pretty")];
+    expect(pretty.map((element) => element.tagName)).toEqual(["LI"]);
+    expect(pretty.map((element) => element.textContent)).toEqual([ARCHETYPE[0]]);
+    expect(pretty[0]!.parentElement).toBe(within(region("型態")).getByRole("list"));
+    expect(pretty[0]!.parentElement).toHaveClass("text-balance");
+    expect(within(region("型態")).getAllByRole("listitem").map((item) => item.classList.contains("text-pretty"))).toEqual([true, false, false, false]);
+    // No element is both: the one that came last in the stylesheet would win, whatever the page meant.
+    expect(main.querySelectorAll(".text-balance.text-pretty")).toHaveLength(0);
+  });
+
+  // L340: a number of the older text is held to its unit, as every number the redesign writes is: no line ends on 「24」 with 「小時」 at the start
+  // of the next. 「30 分鐘」 is held as 「30 分」, since a unit of one character is all that a pair has (NoBreakUnits).
+  it("holds every number of the older text to its unit", async () => {
+    await openAbout();
+    const glued = (name: string) => [...region(name).querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+    expect(glued("算了哪些直播")).toEqual(["10/1 起", "一天", "3/2 起"]);
+    expect(glued("每個數字怎麼算")).toEqual([
+      "一位", "一場", "兩場", "1 小時", "一場", "一位", "一場", "一天", "24 小時", "12 點", "5 點", "30 分", "10 分", "24 小時",
+    ]);
+    expect(glued("型態")).toEqual(["5 點", "12 點", "12 點", "18 點", "18 點", "23 點", "23 點", "5 點", "5 場", "3 場", "四成", "兩個", "8 週", "20 場"]);
+    expect(glued("成就")).toEqual([
+      "一級", "500 小時", "1,000 小時", "150 天", "200 天", "7 天", "14 天", "21 天", "一場", "12 小時", "50 場", "100 場", "20 場", "一年", "一年",
+      "100 場", "200 場", "300 場", "500 場", "1,000 場", "500 小時", "1,000 小時", "2,000 小時", "3,000 小時", "5,000 小時",
+    ]);
+    // The words are as they were.
+    expect(items("算了哪些直播")).toEqual(COVERAGE_PILLS);
+    expect(items("每個數字怎麼算")).toEqual(NUMBERS);
+    expect(items("型態")).toEqual(ARCHETYPE);
+    expect(items("成就")).toEqual(BADGES);
+  });
+
+  // hydai, 2026-12-11 (option A): a Chinese numeral is held to its unit as an Arabic number is, and its 「最長的一場」 broke after the 「一」 at 360 px.
+  // So every paragraph and every item of the page that has one goes through NoBreakUnits, the ones that were plain text until now as well, each
+  // with the wrap class it had: a paragraph its own, an item the list's.
+  it("holds the Chinese numeral before a unit to it in the texts that were plain text, each keeping its wrap class", async () => {
+    await openAbout();
+    const heldIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+    const paragraph = (name: string, text: string) => [...region(name).querySelectorAll("p")].find((element) => element.textContent === text)!;
+    const item = (name: string, text: string) => within(region(name)).getAllByRole("listitem").find((element) => element.textContent === text)!;
+    const texts = [
+      [paragraph("這是什麼", WHAT), ["一年"]],
+      [item("每個數字怎麼算", NUMBERS[0]!), ["一位", "一場", "兩場"]],
+      [paragraph("稱號", TITLES_LEAD), ["一張", "一個", "一個"]],
+      [paragraph("數字不對怎麼辦", COLOURS), ["一個"]],
+      [paragraph("成就", BADGES_LEAD), ["一級"]],
+    ] as const;
+    for (const [element, held] of texts) expect(heldIn(element), element.textContent!).toEqual(held);
+    // The words are as they were, and each text is still balanced: its own class, or the list's that it takes it from.
+    for (const [element] of texts) expect(element.tagName === "LI" ? element.parentElement : element).toHaveClass("text-balance");
+    expect(item("每個數字怎麼算", NUMBERS[0]!).parentElement).toHaveClass("list-disc");
+    // And no paragraph or item of the page is left with a Chinese numeral before a unit that no span holds: a text added as plain text shows here.
+    const pair = /[零〇一二兩三四五六七八九十百千萬]+(?:小時|週年|[場天次週個年月日號點位種段張首集分成半級])/gu;
+    const everyText = [...screen.getByRole("main").querySelectorAll("p, li")];
+    expect(everyText.length).toBeGreaterThan(40);
+    for (const element of everyText) {
+      for (const [numeral] of element.textContent!.matchAll(pair)) {
+        expect(heldIn(element).some((held) => held.includes(numeral)), `「${numeral}」 in 「${element.textContent}」`).toBe(true);
+      }
+    }
   });
 
   it("asks the VTuber to write to a moderator, not in a public channel, to be left out", async () => {
@@ -358,7 +527,16 @@ describe("the thresholds that the build knows", () => {
   it("has them in the page's own HTML, so that a link to #badges lands on the list and not on bars", () => {
     build.data = built(recapIndex());
     const html = renderToString(<RecapAboutPage />);
-    for (const line of [BADGES_LEAD, ...ARCHETYPE, ...BADGES]) expect(html).toContain(line);
+    // The words without the tags: a number of the lines is held to its unit by a span of its own.
+    const words = html.replace(/<[^>]*>/g, "");
+    for (const line of [BADGES_LEAD, ...ARCHETYPE, ...BADGES]) expect(words).toContain(line);
+    expect(html).toContain('<span class="whitespace-pre">1,000 小時</span>');
+    expect(html).toContain('<span class="whitespace-pre">12 點</span>');
+    // The Chinese numerals of these lines and of the lead (hydai, 2026-12-11): 「最高的一級」, 「歌回佔四成以上」, 「只看兩個平台」.
+    for (const held of ["一級", "四成", "兩個", "一場", "一年"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
+    // The first line of 型態 runs past six lines, which Chromium does not balance: the exported HTML says it is pretty, and it says so of that line alone.
+    expect(html.match(/<li class="text-pretty">/g)).toHaveLength(1);
+    expect(html).toContain('<li class="text-pretty">時段：');
     expect(html).not.toContain("載入中");
   });
 
@@ -451,16 +629,28 @@ describe("while the thresholds load, and in the exported page", () => {
 
   it("has all of the copy and every anchor in the page's own HTML, before any script runs, and no threshold", () => {
     const html = renderToString(<RecapAboutPage />);
+    // The words without the tags: a number of the titles' list, and of the sentence after it, is held to its unit by a span of its own.
+    const words = html.replace(/<[^>]*>/g, "");
     expect(html).toContain("直播回顧的統計方式");
     for (const [id, title] of SECTIONS) {
       expect(html).toContain(`id="${id}"`);
       expect(html).toContain(title);
     }
-    for (const copy of [WHAT, COVERAGE_LEAD, ...COVERAGE_PILLS, COVERAGE_TAIL, ...NUMBERS, SOURCES]) expect(html).toContain(copy);
+    const copies = [WHAT, COVERAGE_LEAD, ...COVERAGE_PILLS, COVERAGE_TAIL, ...NUMBERS, TITLES_LEAD, ...TITLES, SIGN_OFF, YEAR_TITLE, NO_TITLE, SOURCES, COLOURS];
+    for (const copy of copies) {
+      expect(words).toContain(copy);
+    }
     expect(html).toContain("載入中");
     // The thresholds are the one thing the page does not know until the index is read.
     expect(html).not.toContain("15%");
     expect(html).not.toContain("500 小時");
+    // L340: the older text is balanced and its numbers are held to their units in the HTML that is exported, as the redesign's are.
+    for (const held of ["1 小時", "24 小時", "12 點", "5 點", "30 分", "10 分", "10/1 起", "3/2 起"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
+    // And the Chinese numerals (hydai, 2026-12-11): in the texts that were plain text as well as in the ones that held numbers already.
+    for (const held of ["一年", "一位", "一場", "兩場", "一天", "一張", "一個", "一週", "六成", "四成"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
+    const texts = [...html.matchAll(/<(p|ul|ol) class="([^"]*)"/g)].filter(([, , classes]) => !classes!.includes("sr-only"));
+    expect(texts).toHaveLength(14);
+    expect(texts.filter(([, , classes]) => !classes!.includes("text-balance"))).toEqual([]);
   });
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { NoBreakUnits } from "@/app/components/recap/NoBreakUnits";
 import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
 import { formatCount, tenthsWords } from "@/lib/recap/format";
 import type { BadgeId, RecapPeriod, RecapRulesSnapshot } from "@/lib/recap/types";
@@ -13,7 +14,14 @@ import { badgeItem, CADENCE_NAMES, TIME_AXIS_NAMES } from "@/lib/recap/views/lab
 // and not on bars that the list then pushes down. After mount the browser asks the data host, since a recap may be published after the build.
 // The rest of the page is plain copy, and is in the exported HTML as well.
 
-const BODY = "text-[15px] leading-relaxed text-text-primary";
+// The text balances its lines, as the rest of the page does (spec §12, L340), so that none of them ends on one or two characters; a list hands
+// `text-wrap` down to its items, and each line holds its numbers to their units (NoBreakUnits).
+const BODY = "text-[15px] leading-relaxed text-balance text-text-primary";
+// Chromium balances a block of six lines or fewer and leaves a longer one as it is. The first line of 型態 runs to 8 lines at 360 px (7 at 390), the
+// one block of the page that does, so it is `text-pretty` instead: its own `text-wrap` over the list's, which avoids a short last line where it can.
+// A last line of two characters is still possible at some lengths: this copy's last line holds 10, 15 and 10 characters at 360, 375 and 390 px, as
+// measured, and has to be measured again if the copy changes.
+const PRETTY = "text-pretty";
 const BAR = "mt-3 block h-4 rounded-full bg-[var(--border-default)]";
 const RETRY = "mt-4 min-h-12 rounded-pill bg-[var(--bg-surface-muted)] px-6 text-sm font-semibold text-text-primary hover:bg-[var(--bg-popover-hover)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink";
 
@@ -28,6 +36,9 @@ const percent = (share: number): string => `${Math.round(share * 100)}%`;
 
 /** 「500 小時、1,000 小時」: every number with its unit, joined with 「、」. */
 const list = (values: readonly number[], unit: string): string => values.map((value) => `${formatCount(value)} ${unit}`).join("、");
+
+/** Where the line of 時段 is among the lines of `archetypeLines`: the one that runs past six lines (PRETTY). */
+const TIME_LINE = 0;
 
 /**
  * The four lines of 型態 (Appendix A). The rules carry the thresholds but not the hours of the four bands or the order they are judged in (the
@@ -113,10 +124,11 @@ function RulesSection({ id, title, joined = false, children }: { id: string; tit
   );
 }
 
-function Lines({ lines }: { lines: string[] }) {
+/** `pretty` are the places of the lines that run past six lines, which are wrapped pretty and not balanced like the rest. */
+function Lines({ lines, pretty = [] }: { lines: string[]; pretty?: readonly number[] }) {
   return (
     <ul className={`mt-3 list-disc space-y-2 pl-5 ${BODY}`}>
-      {lines.map((line) => <li key={line}>{line}</li>)}
+      {lines.map((line, at) => <li key={line} className={pretty.includes(at) ? PRETTY : undefined}><NoBreakUnits text={line} /></li>)}
     </ul>
   );
 }
@@ -134,7 +146,7 @@ function Bars() {
 
 function ArchetypeBody({ settled }: { settled: Settled | null }) {
   if (!settled) return <Bars />;
-  return settled.kind === "ready" ? <Lines lines={archetypeLines(settled.rules)} /> : null;
+  return settled.kind === "ready" ? <Lines lines={archetypeLines(settled.rules)} pretty={[TIME_LINE]} /> : null;
 }
 
 /**
@@ -154,7 +166,7 @@ function BadgesBody({ settled, onRetry }: { settled: Settled | null; onRetry: ()
     case "ready":
       return (
         <>
-          <p className={`mt-3 ${BODY}`}>每種成就只列最高的一級：</p>
+          <p className={`mt-3 ${BODY}`}><NoBreakUnits text="每種成就只列最高的一級：" /></p>
           <Lines lines={badgeLines(settled.rules, settled.words)} />
         </>
       );

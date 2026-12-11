@@ -16,10 +16,10 @@ const SIZE_NAME: Record<ShareSize, string> = { story: "限時動態", post: "貼
 const SIZE_CAPTION: Record<ShareSize, string> = {
   story: "1080 × 1920 · 限時動態",
   post: "1080 × 1350 · IG、Threads、X 的貼文",
-  landscape: "1200 × 630 · 和連結預覽圖同一款",
+  landscape: "1200 × 630 · 橫式",
 };
 
-/** Every card is shared as a story or a post; the summary, which is also the link preview, has the landscape image as well. */
+/** Every card is shared as a story or a post; the summary, which is the collector's card, has the landscape image as well. */
 const CARD_SIZES: readonly ShareSize[] = ["story", "post"];
 const SUMMARY_SIZES: readonly ShareSize[] = ["story", "post", "landscape"];
 
@@ -370,7 +370,7 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
       <div data-testid="share-stage" aria-hidden="true" ref={stageRef} className="pointer-events-none fixed top-0 left-[-10000px]">
         {avatar !== undefined && wanted.map((size) => (
           <div key={size} data-share-size={size}>
-            <ShareFrame ctx={stageCtx} size={size} card={view.id}>
+            <ShareFrame ctx={stageCtx} size={size} view={stageView}>
               {size === "landscape" ? null : <CardBody view={stageView} mode={size} ctx={stageCtx} />}
             </ShareFrame>
           </div>

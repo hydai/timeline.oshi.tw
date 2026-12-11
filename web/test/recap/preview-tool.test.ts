@@ -222,10 +222,21 @@ describe("previewLines", () => {
   const lines = (periods: { id: string; channels: { id: string; displayName: string }[] }[], port = 8788) =>
     previewLines({ dir: "/tmp/recap-preview-abc", port, periods, aliases: registry });
 
-  it("tells how to start the site against the mirror, and where the mirror is", () => {
+  it("tells where the mirror is", () => {
     const text = lines([{ id: "2026", channels: [] }], 9123);
-    expect(text).toContain("NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:9123/streams/v1/snapshot.json npm --prefix web run dev");
     expect(text[0]).toBe("recap preview: unpublished recaps are mirrored in /tmp/recap-preview-abc and served on http://127.0.0.1:9123");
+  });
+
+  it("tells the operator to compute the palettes before starting the site, and where the sheet is", () => {
+    const text = lines([{ id: "2026", channels: [] }], 9123);
+    const start = text.indexOf("Start the site against it with:");
+    expect(start).toBeGreaterThan(-1);
+    expect(text.slice(start, start + 3)).toEqual([
+      "Start the site against it with:",
+      "npm --prefix web run recap:palettes && NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:9123/streams/v1/snapshot.json npm --prefix web run dev",
+      "Every channel's colours: web/.recap-data/palettes.html (written by recap:palettes)",
+    ]);
+    expect(text).not.toContain("NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:9123/streams/v1/snapshot.json npm --prefix web run dev"); // not without the palettes
   });
 
   it("lists one URL per channel and period, a month as ?month= on its year's page", () => {
@@ -911,8 +922,9 @@ describe("scripts/recap-preview.mjs", { timeout: 30_000 }, () => {
     expect(existsSync(dir)).toBe(true);
     expect(readdirSync(cli.tmp)).toHaveLength(1);
 
-    // What it prints: the command that starts the site, then a URL for each recap.
-    expect(out).toContain(`NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:${port}/streams/v1/snapshot.json npm --prefix web run dev`);
+    // What it prints: the command that computes the palettes and starts the site, where the sheet of the palettes is, then a URL for each recap.
+    expect(out).toContain(`npm --prefix web run recap:palettes && NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:${port}/streams/v1/snapshot.json npm --prefix web run dev`);
+    expect(out).toContain("Every channel's colours: web/.recap-data/palettes.html (written by recap:palettes)");
     expect(out.split("\n").filter((line) => line.startsWith("http://localhost:3000/"))).toEqual([
       `http://localhost:3000${recapPath(REAL_PROFILE.slug, "2026")}`,
       `http://localhost:3000${recapPath(REAL_PROFILE.slug, "2026-11")}`,

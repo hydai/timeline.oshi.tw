@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RecapDocument, RecapIndex, RecapPeriod } from "@/lib/recap/types";
-import { bookendsView, coverView, totalsView, type BookendsView, type CoverView, type TotalsView } from "@/lib/recap/views/basics";
+import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "@/lib/recap/views/basics";
 import { channelPeriods, periodWords, recapPath, streamItem, streamLink } from "@/lib/recap/views/context";
 import { MINA_ID, MINA_SLUG, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
@@ -50,6 +50,25 @@ describe("period words", () => {
     expect(periodWords(monthDocument().period)).toMatchObject({ span: "這個月", title: "2026 年 11 月直播回顧", tag: "2026 年 11 月", name: "2026 年 11 月", cutoff: "算到 2026/11/30", monthWord: "11 月" });
   });
 
+  // The redrawn cards open a sentence with the period (「11 月，汐月ミナ一共播了」) and number the recap like a collectible (「No.2026-11」).
+  it("says when a sentence is about, and numbers the recap", () => {
+    expect(periodWords(yearDocument().period)).toMatchObject({ when: "2026 年", no: "No.2026" });
+    expect(periodWords(monthDocument().period)).toMatchObject({ when: "11 月", no: "No.2026-11" });
+  });
+
+  // The stamp card is dated like a card with a number on it: the year, and for a month its number after a point (「2026.11」).
+  it("dates a recap with a point between the year and the month", () => {
+    expect(periodWords(yearDocument().period).dotted).toBe("2026");
+    expect(periodWords(monthDocument().period).dotted).toBe("2026.11");
+    expect(periodWords({ id: "2026-03", kind: "month", from: "2026-03-01", to: "2026-03-31" }).dotted).toBe("2026.03");
+  });
+
+  // The note at the foot of a share image says where the numbers stop by the day alone (「算到 11/30」), since the title above it has the year.
+  it("says where the numbers stop by the day alone", () => {
+    expect(periodWords(yearDocument().period).cutoffDay).toBe("算到 12/31");
+    expect(periodWords(monthDocument().period).cutoffDay).toBe("算到 11/30");
+  });
+
   it("tells a month from a year", () => {
     expect(periodWords(yearDocument().period).isMonth).toBe(false);
     expect(periodWords(monthDocument().period).isMonth).toBe(true);
@@ -57,13 +76,15 @@ describe("period words", () => {
 
   it("writes the month and the cutoff date without leading zeros", () => {
     expect(periodWords({ id: "2026-03", kind: "month", from: "2026-03-01", to: "2026-03-31" })).toEqual({
-      isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoff: "算到 2026/3/31", monthWord: "3 月",
+      isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoff: "算到 2026/3/31", cutoffDay: "算到 3/31", monthWord: "3 月",
+      when: "3 月", no: "No.2026-03", dotted: "2026.03",
     });
   });
 
   it("names a later year by its own number", () => {
     expect(periodWords({ id: "2027", kind: "year", from: "2027-01-01", to: "2027-12-31" })).toEqual({
-      isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoff: "算到 2027/12/31", monthWord: null,
+      isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoff: "算到 2027/12/31", cutoffDay: "算到 12/31", monthWord: null,
+      when: "2027 年", no: "No.2027", dotted: "2027",
     });
   });
 });
@@ -79,6 +100,11 @@ describe("recap paths", () => {
     expect(recapPath("mina", "2026-11")).toBe("/recap/2026/mina?month=11");
     expect(recapPath("mina", "2026-11", "cover")).toBe("/recap/2026/mina?month=11");
     expect(recapPath("mina", "2026", "summary")).toBe("/recap/2026/mina#summary");
+  });
+
+  // The cards that the redesign adds to a month (spec §7.1) have an address of their own, as any card has.
+  it.each(["tease", "longest", "night", "highlight"] as const)("puts the new card %s after the month", (card) => {
+    expect(recapPath("mina", "2026-11", card)).toBe(`/recap/2026/mina?month=11#${card}`);
   });
 
   it("writes the month without a leading zero, and the year of the period into the path", () => {
@@ -166,7 +192,8 @@ describe("stream items", () => {
 describe("the cover", () => {
   it("is the first card of a year", () => {
     const cover = coverView(recapContext());
-    expect(cover).toMatchObject({ label: "封面", headline: "2026 直播回顧", name: "汐月ミナ", group: "星見企劃", coverage: "YouTube 全年 · Twitch 10/1 起",
+    expect(cover).toMatchObject({ label: "封面", headline: "2026 直播回顧", name: "汐月ミナ", no: "No.2026", period: ["2026", "直播回顧"],
+      coverage: "YouTube 全年 · Twitch 10/1 起",
       note: "數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播", hint: "往上滑，一張一張看", shareLine: null, linksHeading: "月回顧" });
     expect(cover.id).toBe("cover");
     expect(cover.avatar).toBe("https://yt3.ggpht.com/mina-fictional=s800");
@@ -174,11 +201,19 @@ describe("the cover", () => {
       { label: "10 月", href: "/recap/2026/mina?month=10" }, { label: "11 月", href: "/recap/2026/mina?month=11" }, { label: "12 月", href: "/recap/2026/mina?month=12" }]);
   });
 
-  it("calls a channel with no group 個人勢", () => {
+  // The cover is a collectible: its number is the recap's, and the period is on two lines, the period over what it is.
+  it("numbers the cover like a collectible and names the period on two lines", () => {
+    expect(coverView(recapContext(monthDocument()))).toMatchObject({ no: "No.2026-11", period: ["2026 年 11 月", "直播回顧"], headline: "2026 年 11 月直播回顧" });
+    expect(coverView(recapContext())).toMatchObject({ no: "No.2026", period: ["2026", "直播回顧"] });
+    const march = monthDocument(); march.period = { ...march.period, id: "2026-03", from: "2026-03-01", to: "2026-03-31" };
+    expect(coverView(recapContext(march))).toMatchObject({ no: "No.2026-03", period: ["2026 年 3 月", "直播回顧"] });
+  });
+
+  // The group is gone from the face of the card: the photo card holds the name and the number.
+  it("has no group, which the collectible does not show", () => {
+    expect(coverView(recapContext())).not.toHaveProperty("group");
     const solo = yearDocument(); solo.channel.group = null;
-    expect(coverView(recapContext(solo)).group).toBe("個人勢");
-    const blank = yearDocument(); blank.channel.group = "  ";
-    expect(coverView(recapContext(blank)).group).toBe("個人勢");
+    expect(coverView(recapContext(solo))).not.toHaveProperty("group");
   });
 
   it("holds no avatar when the channel has none", () => {
@@ -242,75 +277,137 @@ describe("the cover", () => {
   });
 });
 
+describe("the tease", () => {
+  it("asks how long the VTuber streamed in a month, in two phrases", () => {
+    const tease = teaseView(recapContext(monthDocument()));
+    expect(tease).toMatchObject({
+      id: "tease", label: "猜猜看", phrases: ["11 月，汐月ミナ", "一共播了多久？"], headline: "11 月，汐月ミナ 一共播了多久？",
+      shareLine: "一共播了多久？", hint: "先猜猜看，下一張揭曉", avatar: "https://yt3.ggpht.com/mina-fictional=s800", name: "汐月ミナ",
+    });
+  });
+
+  it("names the year by its number in a year", () => {
+    expect(teaseView(recapContext())).toMatchObject({
+      phrases: ["2026 年，汐月ミナ", "一共播了多久？"], headline: "2026 年，汐月ミナ 一共播了多久？", shareLine: "一共播了多久？",
+    });
+  });
+
+  // The headline is the two phrases a space joins, so that what a reader hears is the sentence, and where it breaks is the comma.
+  it("has a headline that is its phrases joined by a space", () => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const tease = teaseView(ctx);
+      expect(tease.headline).toBe(tease.phrases.join(" "));
+    }
+  });
+
+  it("holds no avatar when the channel has none", () => {
+    const bare = monthDocument(); bare.channel.avatar = null;
+    expect(teaseView(recapContext(bare)).avatar).toBeNull();
+  });
+
+  // The question is asked before the answer is given (spec §7.3): the view reads the name and the period and nothing else, so no number of
+  // the recap is in it.
+  it("tells nothing of the answer", () => {
+    const doc = monthDocument(); doc.totals.minutes = 123 * 60; doc.totals.sessions = 77; doc.totals.activeDays = 29;
+    const words = wordsOf(teaseView(recapContext(doc)));
+    for (const answer of ["123", "77", "29"]) expect(words.filter((text) => text.includes(answer))).toEqual([]);
+  });
+
+  it("says the name the VTuber goes by", () => {
+    const doc = monthDocument(); doc.channel.displayName = "音魂ヒビク / Otodama Hibiku";
+    expect(teaseView(recapContext(doc)).phrases[0]).toBe("11 月，音魂ヒビク / Otodama Hibiku");
+  });
+});
+
 describe("the total hours", () => {
   it("says how long a year was streamed, and what that comes to", () => {
     const totals = totalsView(recapContext());
-    expect(totals).toMatchObject({ label: "直播時數", lead: "這一年，汐月ミナ一共播了", headline: "512 小時", hours: "512",
-      conversion: "等於不吃不睡，連續播了 21 天又 8 小時", shareLine: "一共播了 512 小時" });
+    expect(totals).toMatchObject({ label: "直播時數", lead: "2026 年，汐月ミナ一共播了", headline: "512 小時", hours: "512", hoursValue: 512,
+      conversion: ["等於不吃不睡，", "連續播了 21 天又 8 小時"], shareLine: "一共播了 512 小時" });
     expect(totals.id).toBe("totals");
-    expect(totals.grid).toMatchObject({ cells: 22, unit: "day", caption: "一格是一整天", ariaLabel: "等於連續播了 21 天又 8 小時，一格是一整天" });
-    expect(totals.grid!.lastFill).toBeCloseTo(1 / 3, 2);
     expect(totals.boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }]);
   });
 
-  it("counts a week as a cell once there would be more than 56 days", () => {
+  // The counter counts a number and writes every step of it, so the view holds the number as well as the words it is written in.
+  it("gives the totals' number to the counter and drops the grid", () => {
+    const totals = totalsView(recapContext(monthDocument()));
+    expect(totals.hoursValue).toBe(60);
+    expect(totals.hours).toBe("60");
+    expect(totals).not.toHaveProperty("grid");
+    expect(totalsView(recapContext())).not.toHaveProperty("grid");
     const long = yearDocument(); long.totals.minutes = 2000 * 60;
-    expect(totalsView(recapContext(long)).grid).toMatchObject({ cells: 12, unit: "week", caption: "一格是一週" });
+    expect(totalsView(recapContext(long))).toMatchObject({ hours: "2,000", hoursValue: 2000 });
   });
 
-  it("drops the conversion and the grid below a day", () => {
+  it("drops the conversion below a day", () => {
     const short = yearDocument(); short.totals.minutes = 20 * 60;
-    expect(totalsView(recapContext(short))).toMatchObject({ conversion: null, grid: null });
+    expect(totalsView(recapContext(short))).toMatchObject({ conversion: null, hoursValue: 20 });
   });
 
-  it("speaks of the month in a month", () => {
+  it("speaks of the month in a month, and breaks the conversion after its comma", () => {
     const totals = totalsView(recapContext(monthDocument()));
     expect(totals).toMatchObject({
-      label: "直播時數", lead: "這個月，汐月ミナ一共播了", headline: "60 小時", hours: "60", shareLine: "一共播了 60 小時",
-      conversion: "等於不吃不睡，連續播了 2 天又 12 小時",
+      label: "直播時數", lead: "11 月，汐月ミナ一共播了", headline: "60 小時", hours: "60", hoursValue: 60, shareLine: "一共播了 60 小時",
+      conversion: ["等於不吃不睡，", "連續播了 2 天又 12 小時"],
     });
-    expect(totals.grid).toEqual({ cells: 3, unit: "day", lastFill: 0.5, caption: "一格是一整天", ariaLabel: "等於連續播了 2 天又 12 小時，一格是一整天" });
     expect(totals.boxes).toEqual([{ value: "18", label: "場直播" }, { value: "17", label: "天有開台" }]);
   });
 
   it("writes whole hours, the way the hours badge counts them", () => {
     const odd = yearDocument(); odd.totals.minutes = 30720 + 59;   // 512 h 59 min is still 512 h
-    expect(totalsView(recapContext(odd))).toMatchObject({ headline: "512 小時", hours: "512" });
+    expect(totalsView(recapContext(odd))).toMatchObject({ headline: "512 小時", hours: "512", hoursValue: 512 });
     const near = yearDocument(); near.totals.minutes = 23 * 60 + 59;
-    expect(totalsView(recapContext(near))).toMatchObject({ headline: "23 小時", hours: "23", conversion: null, grid: null });
+    expect(totalsView(recapContext(near))).toMatchObject({ headline: "23 小時", hours: "23", hoursValue: 23, conversion: null });
   });
 
-  it("fills the last cell completely when the hours come out even", () => {
+  it("says the days alone when the hours come out even", () => {
     const even = yearDocument(); even.totals.minutes = 528 * 60;   // exactly 22 days
-    const totals = totalsView(recapContext(even));
-    expect(totals.conversion).toBe("等於不吃不睡，連續播了 22 天");
-    expect(totals.grid).toEqual({ cells: 22, unit: "day", lastFill: 1, caption: "一格是一整天", ariaLabel: "等於連續播了 22 天，一格是一整天" });
+    expect(totalsView(recapContext(even)).conversion).toEqual(["等於不吃不睡，", "連續播了 22 天"]);
     const day = yearDocument(); day.totals.minutes = 24 * 60;
-    const one = totalsView(recapContext(day));
-    expect(one.conversion).toBe("等於不吃不睡，連續播了 1 天");
-    expect(one.grid).toEqual({ cells: 1, unit: "day", lastFill: 1, caption: "一格是一整天", ariaLabel: "等於連續播了 1 天，一格是一整天" });
+    expect(totalsView(recapContext(day)).conversion).toEqual(["等於不吃不睡，", "連續播了 1 天"]);
   });
 
-  it("keeps day cells up to 56 of them and changes to weeks one hour later", () => {
+  it("has a conversion from a day on, whatever the number of days", () => {
     const edge = yearDocument(); edge.totals.minutes = 1344 * 60;   // 56 days
-    expect(totalsView(recapContext(edge)).grid).toEqual({ cells: 56, unit: "day", lastFill: 1, caption: "一格是一整天", ariaLabel: "等於連續播了 56 天，一格是一整天" });
+    expect(totalsView(recapContext(edge)).conversion).toEqual(["等於不吃不睡，", "連續播了 56 天"]);
     const over = yearDocument(); over.totals.minutes = 1345 * 60;
-    const grid = totalsView(recapContext(over)).grid!;
-    expect(grid).toMatchObject({ cells: 9, unit: "week", caption: "一格是一週", ariaLabel: "等於連續播了 56 天又 1 小時，一格是一週" });
-    expect(grid.lastFill).toBeCloseTo(1 / 168, 6);
+    expect(totalsView(recapContext(over)).conversion).toEqual(["等於不吃不睡，", "連續播了 56 天又 1 小時"]);
   });
 
-  it("fills the last week cell by the hours left over", () => {
+  it("counts the hours of a long recap with a thousands separator, and the counter takes the plain number", () => {
     const long = yearDocument(); long.totals.minutes = 2000 * 60;
     const totals = totalsView(recapContext(long));
-    expect(totals).toMatchObject({ headline: "2,000 小時", hours: "2,000", shareLine: "一共播了 2,000 小時", conversion: "等於不吃不睡，連續播了 83 天又 8 小時" });
-    expect(totals.grid).toMatchObject({ cells: 12, unit: "week", ariaLabel: "等於連續播了 83 天又 8 小時，一格是一週" });
-    expect(totals.grid!.lastFill).toBeCloseTo(152 / 168, 6);   // 11 whole weeks are 1,848 hours
+    expect(totals).toMatchObject({ headline: "2,000 小時", hours: "2,000", hoursValue: 2000, shareLine: "一共播了 2,000 小時", conversion: ["等於不吃不睡，", "連續播了 83 天又 8 小時"] });
+  });
+
+  it("has a conversion that reads as the sentence the site always had", () => {
+    for (const make of [yearDocument, monthDocument]) {
+      const { conversion } = totalsView(recapContext(make()));
+      expect(conversion!.join("")).toMatch(/^等於不吃不睡，連續播了 \d+ 天/);
+    }
   });
 
   it("writes the counts with thousands separators", () => {
     const busy = yearDocument(); busy.totals.sessions = 1234; busy.totals.activeDays = 1000;
     expect(totalsView(recapContext(busy)).boxes).toEqual([{ value: "1,234", label: "場直播" }, { value: "1,000", label: "天有開台" }]);
+  });
+
+  // R34: a month of one stream of 354 minutes is 5 h 54 min. Whole hours would write 5, under the 5.9 that the collector's card prints for the
+  // longest stream beside it, so the total has one decimal, here as on every card and image that prints it, and the count ends on it. So does
+  // a month under an hour, which whole hours would answer the tease with 「0 小時」.
+  it("writes one decimal where whole hours would be less than the longest stream, or 0, and whole hours otherwise", () => {
+    const oneStream = (minutes: number) => {
+      const doc = monthDocument();
+      doc.totals.minutes = minutes; doc.totals.sessions = 1; doc.totals.activeDays = 1;
+      doc.summary.longest = { ...doc.summary.longest!, minutes };
+      return recapContext(doc);
+    };
+    expect(totalsView(oneStream(354))).toMatchObject({
+      headline: "5.9 小時", shareLine: "一共播了 5.9 小時", hours: "5.9", hoursValue: 5.9, hoursTenths: true, conversion: null,
+    });
+    expect(totalsView(oneStream(40))).toMatchObject({ headline: "0.7 小時", hours: "0.7", hoursValue: 0.7, hoursTenths: true });
+    expect(totalsView(recapContext(monthDocument()))).toMatchObject({ headline: "60 小時", hours: "60", hoursValue: 60, hoursTenths: false });
+    expect(totalsView(recapContext())).toMatchObject({ headline: "512 小時", hours: "512", hoursValue: 512, hoursTenths: false });
   });
 });
 
@@ -334,18 +431,37 @@ describe("the first and last streams", () => {
     expect(bookendsView(recapContext(one)).phrases).toBeNull();
   });
 
-  it("holds both streams, each with its picture, time, length and link", () => {
+  it("holds both streams, each with its picture, time, length, link and the caption of its polaroid", () => {
     expect(bookendsView(recapContext()).items).toEqual([
       {
         title: "【新年】2026 第一場直播！", when: "1/1（四）20:58", length: "2.2 小時",
         thumbnail: "https://i.ytimg.com/vi/minaFirst01/hqdefault.jpg", platform: "youtube",
         link: { href: "https://www.youtube.com/watch?v=minaFirst01", label: "看這一場" },
+        caption: "1/1 第一場",
       },
       {
         title: "跨年倒數", when: "12/31（四）21:00", length: "4.5 小時", thumbnail: null, platform: "twitch",
         link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
+        caption: "12/31 最後一場",
       },
     ]);
+  });
+
+  // Task 11 (spec §7.8): a polaroid is captioned by the day and by which stream it was, 「11/2 第一場」, and a card of one stream, which has no
+  // first or last, names it by its time alone, as it always did.
+  it("captions each polaroid by the Taipei day its stream began and by its place", () => {
+    expect(bookendsView(recapContext(monthDocument())).items.map((item) => item.caption)).toEqual(["11/1 第一場", "11/30 最後一場"]);
+    const doc = yearDocument();
+    doc.first = { ...doc.first!, start: "2026-02-01T17:00:00Z", end: "2026-02-01T19:00:00Z", minutes: 120 };
+    expect(bookendsView(recapContext(doc)).items.map((item) => item.caption)).toEqual(["2/2 第一場", "12/31 最後一場"]);
+    const one = monthDocument(); one.last = one.first; one.totals.sessions = 1;
+    expect(bookendsView(recapContext(one)).items.map((item) => item.caption)).toEqual(["11/1（日）09:00"]);
+  });
+
+  it("holds the channel's avatar and name, for the picture of a stream that has no thumbnail", () => {
+    expect(bookendsView(recapContext())).toMatchObject({ avatar: "https://yt3.ggpht.com/mina-fictional=s800", name: "汐月ミナ" });
+    const bare = yearDocument(); bare.channel.avatar = null;
+    expect(bookendsView(recapContext(bare))).toMatchObject({ avatar: null, name: "汐月ミナ" });
   });
 
   it("says one stream when the first is also the last", () => {
@@ -413,6 +529,7 @@ describe("the context a view reads", () => {
       const ctx = recapContext(doc);
       const before = structuredClone(ctx);
       coverView(ctx);
+      teaseView(ctx);
       totalsView(ctx);
       bookendsView(ctx);
       expect(ctx).toEqual(before);
@@ -423,10 +540,11 @@ describe("the context a view reads", () => {
 describe("the views as one union", () => {
   // The typecheck is the assertion: each case reads a field only its own view has, with no cast, and that works only while
   // every view's `id` is its own literal. The values are there so the cases run and the test is not empty.
-  function ownField(view: CoverView | TotalsView | BookendsView) {
+  function ownField(view: CoverView | TeaseView | TotalsView | BookendsView) {
     switch (view.id) {
       case "cover": return view.avatar;
-      case "totals": return view.grid;
+      case "tease": return view.phrases;
+      case "totals": return view.hoursValue;
       case "bookends": return view.between;
     }
   }
@@ -434,13 +552,14 @@ describe("the views as one union", () => {
   it("is told apart by the id, so each case reads its own view's fields", () => {
     const ctx = recapContext();
     expect(ownField(coverView(ctx))).toBe("https://yt3.ggpht.com/mina-fictional=s800");
-    expect(ownField(totalsView(ctx))).toMatchObject({ cells: 22, unit: "day" });
+    expect(ownField(teaseView(ctx))).toEqual(["2026 年，汐月ミナ", "一共播了多久？"]);
+    expect(ownField(totalsView(ctx))).toBe(512);
     expect(ownField(bookendsView(ctx))).toBe("中間還有 180 場");
   });
 
   it("gives every view the id of its card", () => {
     const ctx = recapContext();
-    expect([coverView(ctx).id, totalsView(ctx).id, bookendsView(ctx).id]).toEqual(["cover", "totals", "bookends"]);
+    expect([coverView(ctx).id, teaseView(ctx).id, totalsView(ctx).id, bookendsView(ctx).id]).toEqual(["cover", "tease", "totals", "bookends"]);
   });
 });
 
@@ -449,7 +568,7 @@ describe("the words on these cards", () => {
 
   it.each(makers)("keep to the third person and to words that are fair to the VTuber in %s", (_name, make) => {
     const ctx = recapContext(make());
-    const words = [coverView(ctx), totalsView(ctx), bookendsView(ctx)].flatMap(wordsOf);
+    const words = [coverView(ctx), teaseView(ctx), totalsView(ctx), bookendsView(ctx)].flatMap(wordsOf);
     expect(words.length).toBeGreaterThan(30);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
@@ -457,9 +576,10 @@ describe("the words on these cards", () => {
   it.each(makers)("call the VTuber by the display name, not the channel name, in %s", (_name, make) => {
     const ctx = recapContext(make());
     // The document's channel name is 「汐月ミナ Channel」; cards say 「汐月ミナ」.
-    const words = [coverView(ctx), totalsView(ctx), bookendsView(ctx)].flatMap(wordsOf);
+    const words = [coverView(ctx), teaseView(ctx), totalsView(ctx), bookendsView(ctx)].flatMap(wordsOf);
     expect(words.filter((text) => text.includes("Channel"))).toEqual([]);
     expect(coverView(ctx).name).toBe("汐月ミナ");
+    expect(teaseView(ctx).phrases[0]).toContain("汐月ミナ");
     expect(totalsView(ctx).lead).toContain("汐月ミナ");
   });
 });

@@ -31,13 +31,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function RecapPage({ params }: Props) {
   const { channelId, year } = parsePath(await params);
   const profile = channelProfiles[channelId]!;
+  const data = readRecapBuildData();
   return (
     <RecapViewer
       channelId={channelId}
       slug={profile.slug}
       year={year}
-      name={recapName(readRecapBuildData(), channelId)}
+      name={recapName(data, channelId)}
       avatar={profile.avatar}
+      palette={data.palette(channelId)}
     />
   );
 }

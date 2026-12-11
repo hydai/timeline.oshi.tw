@@ -88,11 +88,10 @@ function Avatar({ src, name, size }: { src: string | null; name: string; size: n
 /**
  * A channel's year (UI §8): the avatar, who and which year, the coverage, the hours, the pills, the address and the footnote. Every
  * string is the summary view's. `avatar` is the picture as a data URL, or null for the initial. A headline that does not go on a line at
- * full size is set smaller and wraps (`landscapeHeadlineSize`, which the share panel's landscape image takes its size from too), and
- * one that is still too long is cut off after two lines, with an ellipsis, rather than let a third push the rest off the image. The lines
- * of a headline that goes in two are balanced, and the period and the numbers of the name are held whole (`landscapeHeadline`, which the
- * share panel's image writes it with too), so that no line ends on a lone character. The two characters of 「小時」 and 「週年」 are held
- * by a zero width no-break space: satori draws the word joiner of the share image as a gap as wide as a space.
+ * full size is set smaller and wraps (`landscapeHeadlineSize`), and one that is still too long is cut off after two lines, with an ellipsis,
+ * rather than let a third push the rest off the image. The lines of a headline that goes in two are balanced, and the period and the
+ * numbers of the name are held whole (`landscapeHeadline`), so that no line ends on a lone character. The two characters of 「小時」 and
+ * 「週年」 are held by a zero width no-break space: satori draws a word joiner as a gap as wide as a space.
  */
 export function OgSummary({ view, avatar }: { view: SummaryView; avatar: string | null }) {
   return (

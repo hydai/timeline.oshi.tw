@@ -14,6 +14,7 @@ import { OgGeneric, OgSummary } from "@/app/recap/og/OgImages";
 import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { genericRecapMetadata, recapMetadata } from "@/lib/recap/metadata";
+import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import {
   GENERIC_OG_FILE, OG_LAYOUT_VERSION, avatarDataUrl, buildContext, ogFileFor, ogFonts, ogImagePath, personalOgFiles, textOf,
 } from "@/lib/recap/og";
@@ -34,6 +35,9 @@ vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/recap/build-data")>();
   return { ...actual, readRecapBuildData: () => build.data ?? actual.readRecapBuildData() };
 });
+
+// The recap page pulls in the viewer, which names the page's fonts, and those come from next/font, whose loaders only the build can run.
+vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-variable nunito-variable" }));
 
 const execFileAsync = promisify(execFile);
 const SCRIPT = join(import.meta.dirname, "..", "..", "scripts", "verify-recap-pages.mjs");
@@ -57,11 +61,12 @@ function buildOf(documents: RecapDocument[], listed: string[] = documents.map((d
   return {
     index,
     document: (periodId, channelId) => documents.find((doc) => doc.period.id === periodId && doc.channel.id === channelId) ?? null,
+    palette: () => DEFAULT_PALETTE,
   };
 }
 
 /** What the build read while nothing is published. */
-const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null });
+const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
 
 /** The first 24 bytes of a PNG that is `width` × `height`: its signature and the start of its IHDR chunk, which is all that tells the size. */
 function pngHeader(width: number, height: number): Buffer {
@@ -596,6 +601,18 @@ describe("the summary image", () => {
     expect(named("星見ミナ 3 週年紀念")).toContain("星見ミナ 3\u00a0週\ufeff年紀念的\u00a02026");
     expect(named("連續 8 小時的星見ミナ")).toContain("連續 8\u00a0小\ufeff時的星見ミナ的\u00a02026");
     expect(named("星見ミナ 3 週年紀念")).not.toContain("\u2060");
+  });
+
+  // hydai, 2026-12-11 (option A): a Chinese numeral in a name is held to its unit by the same joiner, and never by the word joiner that satori draws as a gap.
+  it("holds a Chinese numeral in a name to its unit with the zero width no-break space, and with no word joiner in it", () => {
+    const named = (name: string) => {
+      const doc = yearDocument();
+      doc.channel.displayName = name;
+      return textOfSummary(AVATAR, summaryView(recapContext(doc)));
+    };
+    expect(named("星見ミナ 二號機")).toContain("星見ミナ 二\ufeff號機的\u00a02026");
+    expect(named("十二月的星見ミナ")).toContain("十\ufeff二\ufeff月的星見ミナ的\u00a02026");
+    expect(named("星見ミナ 二號機")).not.toContain("\u2060");
   });
 
   it("leaves out a pill whose value is missing", () => {

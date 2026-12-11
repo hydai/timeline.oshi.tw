@@ -5,6 +5,7 @@ import { SITE_HOST } from "./config";
 import type { Coverage, Period, StreamRef } from "./types";
 
 const COUNT = new Intl.NumberFormat("en-US");
+const ONE_DECIMAL = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** `Math.floor(minutes / 60)`: the whole hours of the 「512 小時」 headline, which is also what the hours badge counts. */
 export function wholeHours(minutes: number): number {
@@ -17,13 +18,49 @@ export function formatCount(value: number): string {
 }
 
 /**
- * Hours with one decimal, rounded half up: 696 → "11.6", 480 → "8.0". Minutes can land exactly halfway between two
- * tenths (9 minutes is 0.15 hours), and `(9 / 60).toFixed(1)` rounds that one down, because 0.15 is stored just below
- * itself. So the tenths are counted in whole numbers: minutes / 6, plus a half, which is 3 / 6.
+ * The tenths of an hour that `formatHours1` writes for some minutes, rounded half up: 696 → 116, 480 → 80, 717 → 120. Minutes can
+ * land exactly halfway between two tenths (9 minutes is 0.15 hours), and `(9 / 60).toFixed(1)` rounds that one down, because 0.15 is
+ * stored just below itself. So the tenths are counted in whole numbers: minutes / 6, plus a half, which is 3 / 6. Whatever has to agree
+ * with the hours a card prints, such as a title's threshold, counts them here, so that it and the card cannot round differently.
  */
+export function shownTenths(minutes: number): number {
+  return Math.floor((minutes + 3) / 6);
+}
+
+/** Hours with one decimal, rounded half up: 696 → "11.6", 480 → "8.0". */
 export function formatHours1(minutes: number): string {
-  const tenths = Math.floor((minutes + 3) / 6);
+  const tenths = shownTenths(minutes);
   return `${Math.floor(tenths / 10)}.${tenths % 10}`;
+}
+
+/** A month's or a year's total hours as they are printed (`totalHours`). */
+export interface TotalHours {
+  /** The hours as they are printed: 「60」, 「1,620」, or 「5.9」. */
+  text: string;
+  /** The number that a count-up counts to, which `formatTotalHours` writes as `text`. */
+  value: number;
+  /** Whether the hours have one decimal, as `formatTotalHours` is told for every step of a count. */
+  tenths: boolean;
+}
+
+/**
+ * A month's or a year's total hours, as every card and image that prints them writes them: whole hours (spec §7.4), unless whole hours would
+ * print 0, or less than the longest stream printed beside them, which has one decimal (`formatHours1`). Then the total has one decimal too,
+ * rounded as the longest is, so that a total never reads as less than one of its own streams: a month of one stream of 354 minutes is
+ * 「5.9」, beside its longest stream of 5.9, and not 「5」; a month of 40 minutes is 「0.7」, and not 「0」. `longestMinutes` is the longest
+ * stream that is printed with the total, or null where none is.
+ */
+export function totalHours(minutes: number, longestMinutes: number | null): TotalHours {
+  const whole = wholeHours(minutes);
+  if (whole > 0 && (longestMinutes === null || whole * 10 >= shownTenths(longestMinutes))) {
+    return { text: formatCount(whole), value: whole, tenths: false };
+  }
+  return { text: formatHours1(minutes), value: shownTenths(minutes) / 10, tenths: true };
+}
+
+/** Hours in the form of a total (`totalHours`), with one decimal or with none: every step of its count-up is written so, 「0.0」 to 「5.9」. */
+export function formatTotalHours(value: number, tenths: boolean): string {
+  return tenths ? ONE_DECIMAL.format(value) : formatCount(value);
 }
 
 /** The whole hours with their unit, 「102 小時」; under an hour it is 「不到 1 小時」. */
@@ -115,6 +152,50 @@ export function spokenSignOff(ref: StreamRef): string {
   if (time === "") return "";
   const nextDay = taipeiDate(ref.end) === shiftDayKey(taipeiDate(ref.start), 1);
   return nextDay ? `隔天${time}` : time;
+}
+
+/**
+ * The two halves of how a stream signed off, which the late-night card sets apart: the part of the day on a pill, and the clock in big
+ * figures (P4). The part is what `spokenSignOff` opens with: 「隔天」 when the Taipei date of the end is the day after the start's, and the
+ * part of the day that the end falls in, 「隔天半夜」. The clock is the end on the 12-hour clock with its minutes always written, 「4:00」,
+ * 「1:38」, and 「12:42」 for a quarter to one at night. Both are empty for a stream with no usable times.
+ */
+export function signOffParts(ref: StreamRef): { day: string; clock: string } {
+  const clock = parseClock(taipeiClock(ref.end));
+  if (!clock) return { day: "", clock: "" };
+  const [hour, minute] = clock;
+  const nextDay = taipeiDate(ref.end) === shiftDayKey(taipeiDate(ref.start), 1);
+  return { day: `${nextDay ? "隔天" : ""}${dayPart(hour)}`, clock: `${clock12(hour)}:${String(minute).padStart(2, "0")}` };
+}
+
+/**
+ * Until when a stream ran, as a ticket says it (P5): 「播到 23:10」 on the day it began, 「播到隔天 00:42」 on the next, and from the day
+ * after that on the date as well, 「播到 11/24 03:00」. The days are Taipei's, and the clock is the end's on 24 hours. Empty for a stream
+ * whose end is not a time.
+ */
+export function untilPhrase(ref: StreamRef): string {
+  const clock = taipeiClock(ref.end);
+  if (clock === "") return "";
+  const endDate = taipeiDate(ref.end);
+  const startDate = taipeiDate(ref.start);
+  if (endDate === startDate) return `播到 ${clock}`;
+  if (endDate === shiftDayKey(startDate, 1)) return `播到隔天 ${clock}`;
+  return `播到 ${monthDay(endDate)} ${clock}`;
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * How many hours after noon a stream signed off, as the Worker counts it (`lateness` in worker/src/recap/metrics.ts): from 12:00 of
+ * the Taipei date the stream started on, or, for a start before 12:00, from 12:00 of the day before. From 5/2 20:00 to 5/3 04:00 is 16,
+ * and a sign-off at midnight is 12 exactly, so past midnight is a lateness over 12. It is not a number for a stream with no usable
+ * times, and no comparison with a threshold holds for that. Taipei is UTC+8 all year, which is what its noon is written with.
+ */
+export function signOffLateness(ref: StreamRef): number {
+  const startDate = taipeiDate(ref.start);
+  const startedAfterNoon = Number(taipeiClock(ref.start).slice(0, 2)) >= 12;
+  const noonDate = startedAfterNoon ? startDate : shiftDayKey(startDate, -1);
+  return (Date.parse(ref.end) - Date.parse(`${noonDate}T12:00:00+08:00`)) / HOUR_MS;
 }
 
 /** 512 → 「21 天又 8 小時」, 528 → 「22 天」; under a day it is only the hours: 8 → 「8 小時」. */

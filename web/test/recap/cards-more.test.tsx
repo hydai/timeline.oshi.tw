@@ -10,13 +10,16 @@ import { MilestonesCard } from "@/app/components/recap/cards/MilestonesCard";
 import { PANEL } from "@/app/components/recap/cards/panel";
 import { PlatformsCard } from "@/app/components/recap/cards/PlatformsCard";
 import { SeriesCard } from "@/app/components/recap/cards/SeriesCard";
+import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
 import type { Badge } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { milestonesView, platformsView, seriesView } from "@/lib/recap/views/content";
-import { archetypeView, badgesView, cardViews, type ArchetypeView } from "@/lib/recap/views/labels";
-import { recapContext, yearDocument } from "../fixtures/recap";
+import { archetypeView, badgesView, cardViews, summaryView, type ArchetypeView } from "@/lib/recap/views/labels";
+import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
+import { untitledMonthDocument } from "./untitled-month";
 
 // The series, platform, milestone, archetype and badge cards (UI §6.7, §6.9, §6.10, §6.12, §6.13, §13), each in the three modes of
 // UI §7.4: the page, and the story and post images, which show no link and no table. Every expected string is written out by hand
@@ -1021,6 +1024,413 @@ describe("the five cards together", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveClass("py-3.5", "-my-3.5");
     expect(links[0]!.className).not.toMatch(/(^|\s)(p|px|pl|pr|ps|pe)-/);
+  });
+});
+
+// Task 12: the summary is the collector's card (spec §7.10). It is a photo card of the VTuber's own colours with the month's number on the photo, the
+// VTuber's name, the month's title and what earned it, the three numbers, and the address and the note on them. The card in a share image is the page's
+// card with no links, and a month that earns no title has none of that block. A month and a year are one card, so every case below is the month's unless
+// it says otherwise. jsdom lays nothing out, so what the browser does with the photo's room is shown in the task's screenshots and measurements.
+describe("the collector's card", () => {
+  /** The longest name that is published, 14.4 full-width characters wide (R19), and one beyond it (23.8), which is cut to two lines. */
+  const NAME_22 = "音魂ヒビク / Otodama Hibiku";
+  const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
+
+  const collector = (mode: CardMode, ctx: RecapContext = recapContext(monthDocument())) => <SummaryCard view={summaryView(ctx)} mode={mode} />;
+  /** The month of the fixture, with the VTuber's name changed. */
+  const named = (name: string) => {
+    const doc = monthDocument();
+    doc.channel.displayName = name;
+    return recapContext(doc);
+  };
+  /** The numbers and what they count, as the card draws them, in order. */
+  const statsOf = () => screen.getAllByTestId("summary-stat").map((stat) => [...stat.children].map((part) => part.textContent));
+  /** How tall the photo is at the least, in px: the basis of its flex, from which it grows into the room that the card is given. */
+  const basisOf = (photo: Element) => Number(/(?:^|\s)basis-\[(\d+)px\](?:\s|$)/.exec(photo.className)?.[1]);
+
+  it("numbers the collector's card and gives it the month's title and reason", () => {
+    render(collector("page"));
+    expect(screen.getByTestId("summary-no")).toHaveTextContent("No.2026-11");
+    expect(screen.getByTestId("summary-no").closest("[data-testid='summary-photo']")).not.toBeNull();
+    // M12: a small number label is Nunito 800 (spec §12), as the cover's number and the ticket's stub are, and not the big numbers' 900.
+    expect(screen.getByTestId("summary-no")).toHaveClass("recap-num-label");
+    expect(screen.getByTestId("summary-no")).not.toHaveClass("recap-num");
+    expect(screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" })).toHaveTextContent("汐月ミナ");
+    expect(screen.getByTestId("summary-label")).toHaveTextContent("11 月的稱號");
+    expect(screen.getByTestId("summary-pill")).toHaveTextContent("500 場紀念");
+    const reason = screen.getByTestId("summary-reason");
+    expect(reason).toHaveTextContent("11/24 是 timeline 上的第 500 場");
+    expect(byWholeText("11/24 是 timeline 上的第 500 場")).toBe(reason);
+    // The label leads into the title, which the reason follows.
+    const order = [...screen.getByTestId("summary").querySelectorAll("[data-testid='summary-label'], [data-testid='summary-pill'], [data-testid='summary-reason']")];
+    expect(order.map((part) => part.getAttribute("data-testid"))).toEqual(["summary-label", "summary-pill", "summary-reason"]);
+    expect(screen.getByTestId("summary-url")).toHaveTextContent("timeline.oshi.tw/recap/2026/mina?month=11");
+    expect(screen.getByTestId("summary-note")).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+  });
+
+  // Plan P16: the title pill gets a sticker-yellow star for every title, not the mockup's moon, which only fits 夜行性.
+  it("holds a sticker-yellow star and the title in an ink pill, with the reason outside it", () => {
+    render(collector("page"));
+    const pill = screen.getByTestId("summary-pill");
+    expect(pill).toHaveClass("rounded-full", "bg-recap-ink", "text-[#FDE68A]");
+    const stars = pill.querySelectorAll("[data-sparkle]");
+    expect(stars).toHaveLength(1);
+    expect(stars[0]!.getAttribute("style")).toMatch(/fill:\s*(?:#FDE68A|rgb\(253,\s*230,\s*138\))/i);
+    expect(pill.contains(screen.getByTestId("summary-reason"))).toBe(false);
+    expect(screen.getByTestId("summary-reason")).toHaveClass("text-recap-ink");
+    // The star is the sticker's, and the moon is not drawn: no path of the mockup's moon.
+    expect(pill.querySelector("path[d^='M44 8']")).toBeNull();
+  });
+
+  it("puts the numbers' own font on the number, in the strong colour, and a regular word under it", () => {
+    render(collector("page"));
+    for (const stat of screen.getAllByTestId("summary-stat")) {
+      const [number, label] = [...stat.children];
+      expect(number).toHaveClass("recap-num", "text-recap-strong");
+      expect(label!.className).not.toMatch(/recap-num|font-/);
+    }
+  });
+
+  it("holds the reason's numbers to their units, and balances it", () => {
+    render(collector("page"));
+    const reason = screen.getByTestId("summary-reason");
+    expect(reason).toHaveClass("text-balance");
+    expect([...reason.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
+  });
+
+  // Review Focus 4: a channel added in the middle of the month, with no other title, has no title block at all; the photo takes its room, and no
+  // line says that there is no title.
+  it("leaves the title block out when the month has none, and the photo grows into its room", () => {
+    const titled = render(collector("page"));
+    const titledBasis = basisOf(screen.getByTestId("summary-photo"));
+    titled.unmount();
+    const { container } = render(collector("page", recapContext(untitledMonthDocument())));
+    for (const id of ["summary-label", "summary-title", "summary-pill", "summary-reason"]) expect(screen.queryByTestId(id), id).toBeNull();
+    expect(screen.queryByText(/的稱號/)).toBeNull();
+    expect(container).not.toHaveTextContent(/稱號/);
+    // The rest of the face is the same, and the photo is taller than a titled card's.
+    expect(screen.getByTestId("summary-no")).toHaveTextContent("No.2026-11");
+    expect(screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" })).toBeInTheDocument();
+    expect(statsOf()).toEqual([["60", "小時"], ["18", "場直播"], ["5.0", "小時的最長一場"]]);
+    expect(screen.getByTestId("summary-url")).toBeInTheDocument();
+    expect(basisOf(screen.getByTestId("summary-photo"))).toBeGreaterThan(titledBasis);
+    // There is no placeholder where the title was: the body is the name, the numbers and the foot.
+    expect([...screen.getByTestId("summary-body").children].map((part) => part.getAttribute("data-testid"))).toEqual(["summary-heading", "summary-stats", "summary-foot"]);
+  });
+
+  it.each(MODES)("leaves the title block out of a year, which has no title yet, in the %s card", (mode) => {
+    render(collector(mode, recapContext()));
+    expect(screen.queryByTestId("summary-title")).toBeNull();
+    expect(screen.queryByTestId("summary-label")).toBeNull();
+    expect(screen.getByTestId("summary-no")).toHaveTextContent("No.2026");
+    expect(statsOf()).toEqual([["512", "小時"], ["182", "場直播"], ["11.6", "小時的最長一場"]]);
+  });
+
+  // Review Focus 5 and R19: a long name is two lines at most, balanced. The longest that is published is never cut; a name beyond it is cut to two
+  // lines with the whole of it in `title`, a plain string (an image shows the 「…」 of a clamp only on an element that holds nothing but text).
+  it.each(MODES)("holds a long name to two balanced lines in the %s card, and cuts only a name beyond the longest that is published", (mode) => {
+    const beyond = render(collector(mode, named(NAME_BEYOND)));
+    const clamped = screen.getByTestId("summary-name");
+    expect(clamped).toHaveClass("line-clamp-2", "text-balance");
+    expect(clamped).toHaveAttribute("title", NAME_BEYOND);
+    expect(clamped.childElementCount).toBe(0);
+    // M6: the space before the slash is a no-break space, so that no line starts with the slash.
+    expect(clamped.textContent).toBe(NAME_BEYOND.replace(" /", "\u00a0/"));
+    beyond.unmount();
+    render(collector(mode, named(NAME_22)));
+    const whole = screen.getByTestId("summary-name");
+    expect(whole).not.toHaveClass("line-clamp-2");
+    expect(whole).toHaveClass("text-balance");
+    expect(whole).toHaveAttribute("title", NAME_22);
+    expect(whole.textContent).toBe(NAME_22.replace(" /", "\u00a0/"));
+    expect(screen.getByRole("heading")).toHaveAttribute("aria-label", `${NAME_22}的 2026 年 11 月`);
+  });
+
+  // R25: the name breaks as a headline does: between words, balanced, and anywhere only for a run that cannot fit a line, with nothing around the name
+  // that lets a browser cut it between characters.
+  it("sets the name as a headline is set, with nothing that cuts it between characters", () => {
+    render(collector("page", named(NAME_22)));
+    const name = screen.getByTestId("summary-name");
+    expect(name).toHaveClass(...HEADLINE.split(" "));
+    expect(name.className).not.toMatch(/word-break|break-normal|truncate|nowrap/);
+    for (const ancestor of [screen.getByRole("heading"), screen.getByTestId("summary-body")]) expect(ancestor.className).not.toMatch(/word-break|break-normal/);
+  });
+
+  it("holds a number of the name to its unit with a no-break space, in the one piece of text that a clamp needs", () => {
+    render(collector("page", named("星見ミナ 2 號機 / Mina Unit 2")));
+    const name = screen.getByTestId("summary-name");
+    expect(name.childElementCount).toBe(0);
+    expect(name.textContent).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2");
+    // The label of the heading and the title are the plain words.
+    expect(screen.getByRole("heading")).toHaveAttribute("aria-label", "星見ミナ 2 號機 / Mina Unit 2的 2026 年 11 月");
+    expect(name).toHaveAttribute("title", "星見ミナ 2 號機 / Mina Unit 2");
+  });
+
+  it("puts the name first, and the label that names the month after it, in the row of the heading", () => {
+    render(collector("page"));
+    const heading = screen.getByRole("heading");
+    expect([...heading.children].map((part) => part.getAttribute("data-testid"))).toEqual(["summary-name", "summary-label"]);
+    expect(heading).toHaveClass("flex", "flex-wrap", "items-baseline");
+    expect(screen.getByTestId("summary-label")).toHaveClass("flex-none", "text-recap-strong");
+    expect([...screen.getByTestId("summary-label").querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11 月"]);
+  });
+
+  it("shows three numbers, and two in a month with no longest stream", () => {
+    const three = render(collector("page"));
+    expect(statsOf()).toEqual([["60", "小時"], ["18", "場直播"], ["8.0", "小時的最長一場"]]);
+    three.unmount();
+    const doc = monthDocument();
+    doc.summary.longest = null;
+    render(collector("page", recapContext(doc)));
+    expect(statsOf()).toEqual([["60", "小時"], ["18", "場直播"]]);
+  });
+
+  // R34: the hours are the totals card's. A month of one stream of 354 minutes prints 5.9 beside its longest stream of 5.9, where whole hours would
+  // print 5, less than it, and a month under an hour prints 0.7, where they would print 0.
+  it("writes the hours of a month of one stream with one decimal, as the totals card does, never less than the longest stream beside them", () => {
+    const oneStream = (minutes: number) => {
+      const doc = monthDocument();
+      doc.totals.minutes = minutes;
+      doc.totals.sessions = 1;
+      doc.totals.activeDays = 1;
+      doc.summary.longest = { ...doc.summary.longest!, minutes };
+      return recapContext(doc);
+    };
+    const one = render(collector("page", oneStream(354)));
+    expect(statsOf()).toEqual([["5.9", "小時"], ["1", "場直播"], ["5.9", "小時的最長一場"]]);
+    one.unmount();
+    render(collector("page", oneStream(40)));
+    expect(statsOf()).toEqual([["0.7", "小時"], ["1", "場直播"], ["0.7", "小時的最長一場"]]);
+  });
+
+  // The post draws the three numbers in a row (spec §11), and so does every size of the card: they are a row that the card never stacks.
+  it.each(MODES)("draws the numbers in one row, under a dashed line, in the %s card", (mode) => {
+    render(collector(mode));
+    const stats = screen.getByTestId("summary-stats");
+    expect(stats).toHaveClass("flex", "border-t-[1.5px]", "border-dashed", "border-recap-line");
+    expect(stats.className).not.toMatch(/flex-col|flex-wrap|grid/);
+    expect(stats.children).toHaveLength(3);
+    for (const label of ["小時", "場直播", "小時的最長一場"]) expect(screen.getByText(label)).toHaveClass("whitespace-nowrap");
+  });
+
+  it("ends in two lines of the foot: the address, and then the note on the numbers", () => {
+    render(collector("page"));
+    const foot = screen.getByTestId("summary-foot");
+    expect([...foot.children].map((line) => line.textContent)).toEqual(["timeline.oshi.tw/recap/2026/mina?month=11", "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月"]);
+    expect(foot.lastElementChild).toBe(screen.getByTestId("summary-note"));
+    expect(screen.getByTestId("summary-note")).toHaveClass("text-balance");
+    expect(screen.getByTestId("summary-url")).toHaveClass("break-words");
+    // It is the last of the card's face, under the numbers.
+    expect(screen.getByTestId("summary-body").lastElementChild).toBe(foot);
+  });
+
+  it("keeps the 「統計方式」 and 「數字不對？」 links under the card, on the page only", () => {
+    render(collector("page"));
+    const about = screen.getByRole("link", { name: "統計方式" });
+    const report = screen.getByRole("link", { name: "數字不對？" });
+    expect(about).toHaveAttribute("href", "/recap/about");
+    expect(report).toHaveAttribute("href", "/recap/about#report");
+    for (const link of [about, report]) {
+      expect(link).toHaveClass("py-3", "-my-3");
+      expect(link.closest("[data-testid='summary-frame']")).toBeNull();
+    }
+    expect(screen.getByTestId("summary-frame").compareDocumentPosition(about) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each(["story", "post"] as const)("draws the %s image with the same words and nothing to press", (mode) => {
+    const { container } = render(collector(mode));
+    expect(container.querySelectorAll("a, button, input, select, textarea, [tabindex]")).toHaveLength(0);
+    expect(screen.queryByText("統計方式")).toBeNull();
+    expect(screen.queryByText("數字不對？")).toBeNull();
+    expect(screen.getByTestId("summary-pill")).toHaveTextContent("500 場紀念");
+    expect(statsOf()).toHaveLength(3);
+    expect(screen.getByTestId("summary-note")).toBeInTheDocument();
+  });
+
+  // Spec §12 and R22: the page and the story keep to the sizes of the spec (nothing under 11 px), and the post, which is smaller, to the least that an
+  // image may have (10 px, 30 px in the picture). The title is the card's big word, in the range of the headline for a short one.
+  it.each([["page", 11], ["story", 11], ["post", 10]] as const)("sets no word of the %s card under %d px", (mode, least) => {
+    for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(untitledMonthDocument())]) {
+      const { container, unmount } = render(collector(mode, ctx));
+      for (const size of sizesIn(container)) expect(size, `${mode}`).toBeGreaterThanOrEqual(least);
+      unmount();
+    }
+  });
+
+  it("sets the title in the size of a headline on the page and in the story, and every part of the post smaller than the story's", () => {
+    const sizes = (mode: CardMode) => {
+      const { unmount } = render(collector(mode));
+      const parts = {
+        title: sizeOf(screen.getByTestId("summary-pill")),
+        name: sizeOf(screen.getByTestId("summary-name")),
+        number: sizeOf(screen.getAllByTestId("summary-stat")[0]!.firstElementChild!),
+        reason: sizeOf(screen.getByTestId("summary-reason")),
+      };
+      unmount();
+      return parts;
+    };
+    const [page, story, post] = [sizes("page"), sizes("story"), sizes("post")];
+    expect(page).toEqual(story);
+    expect(page.title).toBeGreaterThanOrEqual(30);
+    expect(page.title).toBeLessThanOrEqual(40);
+    expect(page.reason).toBeLessThanOrEqual(14);
+    for (const part of ["title", "name", "number", "reason"] as const) expect(post[part], part).toBeLessThan(story[part]);
+  });
+
+  // The title steps down a size for a name too wide for the pill at the headline's size, and never below the size of a lead.
+  it("sets the longest title a size smaller, so that it keeps to the width of the card", () => {
+    const doc = monthDocument();
+    doc.summary.highlight = { type: "crossed", kind: "hours", value: 2000, date: "2026-11-03", stream: doc.summary.longest! };
+    render(collector("page", recapContext(doc)));
+    const pill = screen.getByTestId("summary-pill");
+    expect(pill).toHaveTextContent("2,000 小時紀念");
+    expect(sizeOf(pill)).toBeLessThan(30);
+    expect(sizeOf(pill)).toBeGreaterThanOrEqual(18);
+    expect(pill).toHaveClass("max-w-full");
+  });
+
+  // R15: every colour is a role of the palette, through its token, but the sticker yellow of the pill; the face is white. No bold, no shadow.
+  it.each(MODES)("is painted in the palette's roles and the fixed colours alone, in the %s card", (mode) => {
+    for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
+      const { container, unmount } = render(collector(mode, ctx));
+      expectOnlyRolesAndFixedColours(container);
+      expect(container.innerHTML).not.toMatch(/shadow|ring-|outline-/);
+      unmount();
+    }
+  });
+
+  it("paints the plate behind the frame in the base, and the frame in the holographic gradient of the cover's photo card", () => {
+    render(collector("page"));
+    expect(screen.getByTestId("summary-plate")).toHaveClass("absolute", "bg-recap-base", "rounded-[22px]");
+    const frame = screen.getByTestId("summary-frame");
+    expect(frame).toHaveClass("rounded-[22px]");
+    expect(frame.className).toContain("linear-gradient(140deg,var(--recap-line)_0%,var(--recap-accent)_28%,var(--recap-light)_52%,#FDE68A_74%,var(--recap-line)_100%)");
+    expect(screen.getByTestId("summary-face")).toHaveClass("bg-white", "rounded-[15px]", "overflow-hidden");
+  });
+
+  it("puts one star of the accent by the top left of the card, and no more than three in all", () => {
+    const { container } = render(collector("page"));
+    const stars = [...container.querySelectorAll("[data-sparkle]")];
+    expect(stars.length).toBeGreaterThanOrEqual(1);
+    expect(stars.length).toBeLessThanOrEqual(3);
+    const outside = stars.filter((star) => !star.closest("[data-testid='summary-pill']"));
+    expect(outside).toHaveLength(1);
+    expect(outside[0]!.getAttribute("style")).toMatch(/fill:\s*var\(--recap-accent\)/);
+  });
+
+  // What is only for the eye and out of the flow lets a click through: it is positioned, so it paints over what is not, and a link is one of those.
+  it.each(MODES)("lets a click through every star and the plate, which are only for the eye, in the %s card", (mode) => {
+    const { container } = render(collector(mode));
+    const decorations = [...container.querySelectorAll("[data-sparkle], [data-testid='summary-plate']")];
+    expect(decorations.length).toBeGreaterThanOrEqual(3);
+    for (const decoration of decorations) expect(decoration, decoration.outerHTML).toHaveClass("pointer-events-none");
+    expect(screen.getByTestId("summary-plate")).toHaveAttribute("aria-hidden", "true");
+    for (const star of container.querySelectorAll("[data-sparkle]")) expect(star).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each(MODES)("holds nothing that moves in the %s card: no stamp, no pop, no count-up", (mode) => {
+    const { container } = render(collector(mode));
+    expect(container.querySelector("[data-motion]")).toBeNull();
+    expect(container.querySelector(".recap-stamp, .recap-pop")).toBeNull();
+    expect(container.innerHTML).not.toMatch(/animate-|transition|duration-/);
+  });
+
+  // The photo is the avatar in the card's own colours, and its initial where there is none (the share panel swaps in the picture it fetched).
+  it("draws the avatar as the photo, late on the page and at once in an image, and the channel's initial when there is none", () => {
+    for (const mode of MODES) {
+      const { unmount } = render(collector(mode));
+      const picture = screen.getByTestId("summary-photo").querySelector("img")!;
+      expect(picture).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+      if (mode === "page") expect(picture).toHaveAttribute("loading", "lazy");
+      else expect(picture).not.toHaveAttribute("loading");
+      unmount();
+    }
+    const doc = monthDocument();
+    doc.channel.avatar = null;
+    render(collector("page", recapContext(doc)));
+    expect(screen.getByTestId("summary-photo").querySelector("img")).toBeNull();
+    expect(within(screen.getByTestId("summary-photo")).getByText("汐")).toBeInTheDocument();
+  });
+
+  // A photo that shows its subject's head: the crop leans a little to the top, as the mockup's does.
+  it("crops the picture a little toward its top, as the mockup does", () => {
+    render(collector("page"));
+    expect(screen.getByTestId("palette-avatar").className).toContain("[&_img]:object-[50%_40%]");
+  });
+
+  // The review of Task 12: the card cut its foot off on a short screen. It held itself to the height that the deck leaves it (a most), with boxes that
+  // could be shorter than their content and a face that hides its overflow, so once the photo had given what it could, the face clipped the body
+  // and the area, which never overflowed, never scrolled. jsdom has no layout, so these hold the classes that make the floor: no box around the photo
+  // shrinks or has a most height, the photo grows from its least, and the root has only a least height. That the card is as tall as its content
+  // with the room short, whole, inside its frame and its plate, and that the area scrolls, only the browser shows (the report of the fix).
+  describe("the room of the card", () => {
+    const classesOf = (id: string) => screen.getByTestId(id).className.split(/\s+/);
+    /** Any class that sets a height or a bound on one: `h-`, `min-h-` and `max-h-`, whatever their value. */
+    const heights = (classes: string[]) => classes.filter((name) => /^(?:min-|max-)?h-/.test(name));
+
+    it.each(MODES)("lets the photo grow from its least height and no box around it shrink or hold a most, in the %s card", (mode) => {
+      render(collector(mode));
+      const photo = classesOf("summary-photo");
+      expect(photo).toEqual(expect.arrayContaining(["grow", "shrink-0"]));
+      expect(photo.filter((name) => /^basis-\[\d+px\]$/.test(name)), "the least height is the basis").toHaveLength(1);
+      expect(heights(photo), "the photo has no height of its own").toEqual([]);
+      expect(photo.filter((name) => name.startsWith("flex-")), "the photo does not shrink from a basis").toEqual([]);
+      for (const id of ["summary-card", "summary-frame", "summary-face"]) {
+        const classes = classesOf(id);
+        expect(classes, id).toEqual(expect.arrayContaining(["grow", "shrink-0"]));
+        expect(heights(classes), `${id} is no shorter than what is in it, and has no most`).toEqual([]);
+      }
+      // What is under the photo is its own height, and only the face hides what is outside its rounded corners.
+      expect(classesOf("summary-body")).toContain("flex-none");
+    });
+
+    it.each(MODES)("gives the root a least height and no other, in the %s card", (mode) => {
+      const { container } = render(collector(mode));
+      const classes = classesOf("summary");
+      expect(classes.filter((name) => /^(?:max-)?h-/.test(name)), "no height and no most").toEqual([]);
+      const least = classes.filter((name) => name.startsWith("min-h-"));
+      expect(least).toHaveLength(1);
+      if (mode === "page") {
+        // The height of the screen less what the deck keeps, up to the height that the card is drawn at.
+        expect(least[0]).toMatch(/^min-h-\[min\(calc\(100dvh-168px\),\d+px\)\]$/);
+      } else {
+        expect(least[0]).toMatch(/^min-h-\[\d+px\]$/);
+        // A picture is of fixed size: it is held by its frame, and no class of it is in the units of the screen.
+        expect(container.innerHTML).not.toMatch(/dvh|vh|vw|rem\]/);
+      }
+    });
+
+    it("draws a frame's card at a height that the body of the frame has room for, the post's shorter than the story's", () => {
+      const leastOf = (mode: CardMode) => {
+        const { unmount } = render(collector(mode));
+        const least = Number(/(?:^|\s)min-h-\[(\d+)px\](?:\s|$)/.exec(screen.getByTestId("summary").className)?.[1]);
+        unmount();
+        return least;
+      };
+      const [story, post] = [leastOf("story"), leastOf("post")];
+      // A story's body is 614 px (640 less its 26), and a post's 424 (450 less its 26).
+      expect(story).toBeLessThan(614);
+      expect(post).toBeLessThan(424);
+      expect(post).toBeLessThan(story);
+    });
+  });
+
+  it("has a heading that reads the month's whole headline, as the other cards' do", () => {
+    render(collector("page"));
+    expect(screen.getByRole("heading", { level: 2 })).toHaveAccessibleName("汐月ミナ的 2026 年 11 月");
+    expect(screen.getAllByRole("heading")).toHaveLength(1);
+  });
+
+  it("draws the same words in every mode, with the links of the page the only difference", () => {
+    const words = (mode: CardMode) => {
+      const { container, unmount } = render(collector(mode));
+      const texts = textsOf(container);
+      unmount();
+      return texts;
+    };
+    const [page, story, post] = [words("page"), words("story"), words("post")];
+    expect(story).toEqual(page.filter((text) => text !== "統計方式" && text !== "數字不對？" && text !== "·"));
+    expect(post).toEqual(story);
   });
 });
 

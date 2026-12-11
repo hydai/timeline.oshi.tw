@@ -189,9 +189,9 @@ function recapUrl(origin, slug, periodId) {
 }
 
 /**
- * What the script prints once the mirror is served: where it is, the command that starts the site against it, and
- * one URL per recap, with nothing else on the line, so that a script can read the list. A channel with no slug has
- * no page, and is named by its id.
+ * What the script prints once the mirror is served: where it is, the command that computes the palettes and starts the
+ * site against it, where the sheet of the palettes is, and one URL per recap, with nothing else on the line, so that a
+ * script can read the list. A channel with no slug has no page, and is named by its id.
  * @param {{ dir: string, port: number, periods: { id: string, channels: ListedChannel[] }[], aliases: Record<string, { slug: string }>, devOrigin?: string }} options
  * @returns {string[]}
  */
@@ -201,7 +201,9 @@ export function previewLines({ dir, port, periods, aliases, devOrigin = DEV_ORIG
     "recap preview: press Ctrl-C to stop it, which deletes the mirror",
     "",
     "Start the site against it with:",
-    `NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:${port}/streams/v1/snapshot.json npm --prefix web run dev`,
+    // The pages take each channel's colours from web/.recap-data/palettes.json, which `next dev` does not make: a channel with none gets the default pink.
+    `npm --prefix web run recap:palettes && NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:${port}/streams/v1/snapshot.json npm --prefix web run dev`,
+    "Every channel's colours: web/.recap-data/palettes.html (written by recap:palettes)",
   ];
   for (const { id, channels } of periods) {
     lines.push("", channels.length === 0 ? `${id}: no recaps to show` : `${id}: ${countRecaps(channels.length)}`);
