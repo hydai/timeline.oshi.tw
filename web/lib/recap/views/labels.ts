@@ -9,7 +9,10 @@ import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
 import { crossedOn, highlightText } from "./highlight";
-import { calendarView, recordsView, rhythmView, stampsView, type CalendarView, type RecordsView, type RhythmView, type StampsView } from "./time";
+import {
+  calendarView, longestView, nightView, rhythmView, stampsView,
+  type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
+} from "./time";
 
 /** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
 export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
@@ -253,8 +256,8 @@ export function summaryView(ctx: RecapContext): SummaryView {
 }
 
 export type CardView =
-  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | RecordsView | BookendsView | SeriesView | PlatformsView
-  | MilestonesView | ArchetypeView | BadgesView | SummaryView;
+  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | LongestView | NightView | BookendsView | SeriesView
+  | PlatformsView | MilestonesView | ArchetypeView | BadgesView | SummaryView;
 
 /** A card of the document that the deck draws: all of them but the two of phase 2. */
 type BuiltCardId = Exclude<CardId, "songs" | "growth">;
@@ -263,14 +266,25 @@ type BuiltCardId = Exclude<CardId, "songs" | "growth">;
 const single = (build: (ctx: RecapContext) => CardView) => (ctx: RecapContext): CardView[] => [build(ctx)];
 
 /**
+ * The views of the records card (spec §7.1): the longest stream, and after it the late night when the latest sign-off was past midnight. A
+ * period with no records block has neither. The Worker leaves the card out of the list for a month with fewer than five sessions, and a
+ * document that lists it all the same has nothing for it to draw: the deck has no such card, and that is not a document it cannot draw.
+ */
+function recordsViews(ctx: RecapContext): CardView[] {
+  if (ctx.doc.records === null) return [];
+  const night = nightView(ctx);
+  return night ? [longestView(ctx), night] : [longestView(ctx)];
+}
+
+/**
  * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
- * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), and every other card is its own view; a later
- * card of the redesign changes one entry (`records` becomes the longest stream and perhaps the night, `summary` the highlight and the
- * summary). The compiler refuses an id of the document that has no entry.
+ * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), the records card is the longest stream and
+ * perhaps the late night, and every other card is its own view; a later card of the redesign changes one entry (`summary` becomes the
+ * highlight and the summary). The compiler refuses an id of the document that has no entry.
  */
 const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
   cover: (ctx) => [coverView(ctx), teaseView(ctx)],
-  totals: single(totalsView), rhythm: single(rhythmView), records: single(recordsView),
+  totals: single(totalsView), rhythm: single(rhythmView), records: recordsViews,
   calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : calendarView(ctx))),
   bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
   archetype: single(archetypeView), badges: single(badgesView), summary: single(summaryView),
@@ -287,7 +301,8 @@ const EXPAND_OF = new Map<string, (ctx: RecapContext) => CardView[]>(Object.entr
  * cover and then the tease). The cards of phase 2 and any id this page does not know are skipped, so the page counts only the cards it
  * shows. So is the badges card of a document whose badges are all of kinds the page has no words for: it has nothing to show, and one
  * card must not take the others down with it. A card the document lists whose block is null throws: the Worker never lists a card it
- * has no data for, so such a document is not one the page can draw.
+ * has no data for, so such a document is not one the page can draw. The records card is the one that does not: it is not drawn when
+ * there is no block (`recordsViews`), since the redesign has a month with no records draw the rest of its deck.
  */
 export function cardViews(ctx: RecapContext): CardView[] {
   return ctx.doc.cards.flatMap((id) => {

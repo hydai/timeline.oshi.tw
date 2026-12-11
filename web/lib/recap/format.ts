@@ -123,6 +123,35 @@ export function spokenSignOff(ref: StreamRef): string {
   return nextDay ? `隔天${time}` : time;
 }
 
+/**
+ * The two halves of how a stream signed off, which the late-night card sets apart: the part of the day on a pill, and the clock in big
+ * figures (P4). The part is what `spokenSignOff` opens with: 「隔天」 when the Taipei date of the end is the day after the start's, and the
+ * part of the day that the end falls in, 「隔天半夜」. The clock is the end on the 12-hour clock with its minutes always written, 「4:00」,
+ * 「1:38」, and 「12:42」 for a quarter to one at night. Both are empty for a stream with no usable times.
+ */
+export function signOffParts(ref: StreamRef): { day: string; clock: string } {
+  const clock = parseClock(taipeiClock(ref.end));
+  if (!clock) return { day: "", clock: "" };
+  const [hour, minute] = clock;
+  const nextDay = taipeiDate(ref.end) === shiftDayKey(taipeiDate(ref.start), 1);
+  return { day: `${nextDay ? "隔天" : ""}${dayPart(hour)}`, clock: `${clock12(hour)}:${String(minute).padStart(2, "0")}` };
+}
+
+/**
+ * Until when a stream ran, as a ticket says it (P5): 「播到 23:10」 on the day it began, 「播到隔天 00:42」 on the next, and from the day
+ * after that on the date as well, 「播到 11/24 03:00」. The days are Taipei's, and the clock is the end's on 24 hours. Empty for a stream
+ * whose end is not a time.
+ */
+export function untilPhrase(ref: StreamRef): string {
+  const clock = taipeiClock(ref.end);
+  if (clock === "") return "";
+  const endDate = taipeiDate(ref.end);
+  const startDate = taipeiDate(ref.start);
+  if (endDate === startDate) return `播到 ${clock}`;
+  if (endDate === shiftDayKey(startDate, 1)) return `播到隔天 ${clock}`;
+  return `播到 ${monthDay(endDate)} ${clock}`;
+}
+
 const HOUR_MS = 3_600_000;
 
 /**

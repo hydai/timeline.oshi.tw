@@ -11,23 +11,26 @@ interface Rule {
   declarations: string;
 }
 
-/** The selectors in the head of a rule: one for each comma that is not inside brackets, so that `.a :is(b, c), .d` is two. */
-function selectorsOf(head: string): string[] {
-  const selectors: string[] = [];
+/** The items of a list that is written with commas: one for each comma that is not inside brackets, so that `a(b, c), d` is two. */
+export function commaList(text: string): string[] {
+  const items: string[] = [];
   let depth = 0;
   let start = 0;
-  for (let at = 0; at < head.length; at++) {
-    const char = head[at];
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
     if (char === "(" || char === "[") depth++;
     else if (char === ")" || char === "]") depth--;
     else if (char === "," && depth === 0) {
-      selectors.push(head.slice(start, at));
+      items.push(text.slice(start, at));
       start = at + 1;
     }
   }
-  selectors.push(head.slice(start));
-  return selectors.map((selector) => selector.replace(/\s+/g, " ").trim()).filter((selector) => selector !== "");
+  items.push(text.slice(start));
+  return items.map((item) => item.replace(/\s+/g, " ").trim()).filter((item) => item !== "");
 }
+
+/** The selectors in the head of a rule: one for each comma that is not inside brackets, so that `.a :is(b, c), .d` is two. */
+const selectorsOf = commaList;
 
 /**
  * Every rule of the stylesheet, in the order of the file. A rule inside an at-rule is read on its own, as if it stood outside it, and
@@ -48,6 +51,20 @@ export function declarationsOf(selector: string): string {
   const [first] = allDeclarationsOf(selector);
   if (first === undefined) throw new Error(`No rule for ${selector} in globals.css`);
   return first;
+}
+
+/**
+ * What `selector` ends up with for `property`, from every rule that names it exactly: where two set it, the later rule's value is the one, as
+ * in the cascade for rules of one weight. `undefined` when no rule sets it.
+ */
+export function propertyOf(selector: string, property: string): string | undefined {
+  let value: string | undefined;
+  for (const declarations of allDeclarationsOf(selector)) {
+    for (const [, name, written] of declarations.matchAll(/(?:^|\s)([\w-]+):\s*([^;]+);/g)) {
+      if (name === property) value = written!.trim();
+    }
+  }
+  return value;
 }
 
 /** The custom properties that `selector` ends up with, from every rule that names it: where two set one, the later rule's value is the one. */

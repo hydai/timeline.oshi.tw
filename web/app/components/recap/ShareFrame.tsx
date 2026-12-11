@@ -167,7 +167,11 @@ function Landscape({ summary }: { summary: SummaryView }) {
 export function ShareFrame({ ctx, size, view, children }: { ctx: RecapContext; size: ShareSize; view: CardView; children?: ReactNode }) {
   const summary = summaryView(ctx);
   return (
-    <Paper surface={surfaceOf(view)} style={CONTENT_STYLE} className={`recap-share-frame relative overflow-hidden ${FRAME_SIZE[size]}`}>
+    <Paper
+      surface={surfaceOf(view)}
+      style={CONTENT_STYLE}
+      className={`recap-share-frame recap-share-${size} relative overflow-hidden ${FRAME_SIZE[size]}`}
+    >
       {size === "landscape" ? (
         <Landscape summary={summary} />
       ) : (

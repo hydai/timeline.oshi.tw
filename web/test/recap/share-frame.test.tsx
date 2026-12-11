@@ -42,15 +42,15 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
   return container.firstElementChild as HTMLElement;
 }
 
-/** A view of a card that has none yet (Tasks 9 to 11 add them): all the frame reads of a view is its id. */
+/** A view of a card that has none yet (Task 11 adds the highlight's): all the frame reads of a view is its id. */
 const viewWithId = (id: DeckCardId): CardView => ({ ...viewOf("rhythm"), id }) as unknown as CardView;
 
-/** The cards that Task 8 redrew: they lie on their own surface (spec §7.1) with nothing taken off the list of the ones that are not. */
-const REDRAWN = ["cover", "tease", "totals"] as const;
+/** The cards that Tasks 8 and 10 redrew: they lie on their own surface (spec §7.1) with nothing taken off the list of the ones that are not. */
+const REDRAWN = ["cover", "tease", "totals", "longest", "night"] as const;
 
 /** The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand. The year's calendar has no `variant`, so it stays on the night. */
 const OWN_SURFACE: Record<string, string> = {
-  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "night", records: "soft", bookends: "light",
+  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "night", longest: "soft", night: "sky", bookends: "light",
   series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
 };
 
@@ -67,6 +67,19 @@ describe("the size of a frame", () => {
     expect(height * 3).toBe(SHARE_SIZES[size].height);
   });
 
+  // R26: the sky's city stands on the bottom of the paper, so how high it is depends on what is under the late night's window, and that is not
+  // the same in a story (the foot) and in a post (the foot and one row of windows). The frame says which it is in a class of its own, which the
+  // stylesheet sizes the city by (surfaces.test.ts), and it says it on the root, which is the element that the surface paints.
+  it.each(["story", "post", "landscape"] as const)("names its size in a class of its own, which no other size has, in a %s", (size) => {
+    const root = frame(size, "summary");
+    expect(root).toHaveClass("recap-share-frame", `recap-share-${size}`);
+    for (const other of (Object.keys(SHARE_SIZES) as ShareSize[]).filter((name) => name !== size)) expect(root).not.toHaveClass(`recap-share-${other}`);
+  });
+
+  it.each(["story", "post"] as const)("carries that class on the very element that the sky paints, in a %s", (size) => {
+    expect(frame(size, "night")).toHaveClass("recap-surface-sky", `recap-share-${size}`);
+  });
+
   it("draws no link, button or tab stop: an image has nothing to press", () => {
     for (const size of ["story", "post", "landscape"] as const) {
       const node = frame(size, "summary");
@@ -79,7 +92,7 @@ describe("the size of a frame", () => {
 describe("the surface of a frame", () => {
   it.each(["story", "post"] as const)("is the night for each card that is not redrawn yet, in a %s", (size) => {
     const notRedrawn = cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id));
-    expect(notRedrawn).toHaveLength(10);
+    expect(notRedrawn).toHaveLength(9);
     for (const view of notRedrawn) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
       expect(container.firstElementChild, view.id).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
@@ -87,8 +100,9 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // Task 8: the cover, the tease and the totals are drawn the new way, so their frames are their own paper, with the list as it is.
-  it.each(["story", "post"] as const)("is the own surface of the cover, the tease and the totals, which are redrawn, in a %s", (size) => {
+  // Tasks 8 and 10: the cover, the tease, the totals, the longest stream and the late night are drawn the new way, so their frames are their
+  // own paper, with the list as it is.
+  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the longest stream and the late night, which are redrawn, in a %s", (size) => {
     for (const id of REDRAWN) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
       const root = container.firstElementChild!;
@@ -119,6 +133,36 @@ describe("the surface of a frame", () => {
     expect(year.container.firstElementChild).toHaveClass("recap-surface-night", "recap-night");
   });
 
+  // Task 10: the frame of the longest stream is the soft paper and the late night's the sky, each with its card drawn whole in it. A frame is a
+  // picture, so nothing in it can be pressed, and a picture that the card draws is asked for at once (a late one is never asked for there).
+  it.each(["story", "post"] as const)("is the soft paper of the longest stream and the sky of the late night, each card drawn whole and nothing to press, in a %s", (size) => {
+    for (const [id, surface] of [["longest", "soft"], ["night", "sky"]] as const) {
+      for (const context of [ctx, monthCtx]) {
+        const view = viewOf(id, context);
+        const { container } = render(<ShareFrame ctx={context} size={size} view={view}><CardBody view={view} mode={size} ctx={context} /></ShareFrame>);
+        const root = container.firstElementChild!;
+        expect(root, id).toHaveClass(`recap-surface-${surface}`, "overflow-hidden");
+        expect(root.classList.contains("recap-night"), id).toBe(false);
+        expect(root.querySelector("[data-testid='share-identity']"), id).not.toBeNull();
+        expect(root.querySelector("[data-testid='share-footer']"), id).not.toBeNull();
+        expect(root.querySelectorAll("a, button, [tabindex]"), id).toHaveLength(0);
+        for (const image of root.querySelectorAll("img")) expect(image, id).not.toHaveAttribute("loading");
+        expect(root.querySelector("[data-motion]"), id).toBeNull();
+        cleanup();
+      }
+    }
+  });
+
+  it("draws the thumbnail of the longest stream in the frame, and the avatar of a Twitch stream, which the identity row has too", () => {
+    const year = viewOf("longest");
+    const youtube = render(<ShareFrame ctx={ctx} size="story" view={year}><CardBody view={year} mode="story" ctx={ctx} /></ShareFrame>);
+    expect(within(youtube.container).getByTestId("longest-picture").querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/minaLong001/hqdefault.jpg");
+    cleanup();
+    const month = viewOf("longest", monthCtx);
+    const twitch = render(<ShareFrame ctx={monthCtx} size="story" view={month}><CardBody view={month} mode="story" ctx={monthCtx} /></ShareFrame>);
+    expect(within(twitch.container).getByTestId("longest-picture").querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+  });
+
   // Task 5's way: take the cards off the list of the ones that are not redrawn, and each lies on its own surface.
   it.each(["story", "post"] as const)("is the card's own surface once it is redrawn, in a %s", (size) => {
     vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
@@ -136,10 +180,8 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // The three cards that the redesign adds have no view yet; their surfaces are the table's, and the sky is the late-night card's.
+  // The card that the redesign adds and no task has drawn yet (the highlight) has no view; its surface is the table's.
   it.each([
-    ["longest", "soft"],
-    ["night", "sky"],
     ["highlight", "base"],
   ] as const)("is the %s card's %s, whatever size it is drawn in", (card, surface) => {
     for (const size of ["story", "post"] as const) {
@@ -365,7 +407,7 @@ describe("what the card already says for itself (Ruling R30)", () => {
     expect(within(summary).queryByTestId("share-footer")).toBeNull();
   });
 
-  it.each(["tease", "totals", "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges"] as const)(
+  it.each(["tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges"] as const)(
     "has the identity row and the foot for the %s card",
     (card) => {
       const node = frame("post", card);
@@ -374,7 +416,7 @@ describe("what the card already says for itself (Ruling R30)", () => {
     },
   );
 
-  it.each(["longest", "night", "highlight"] as const)("has the identity row and the foot for the %s card, which the redesign adds", (card) => {
+  it.each(["highlight"] as const)("has the identity row and the foot for the %s card, which the redesign adds", (card) => {
     const { container } = render(<ShareFrame ctx={ctx} size="story" view={viewWithId(card)}><p>本文</p></ShareFrame>);
     expect(within(container).getByTestId("share-identity")).toBeInTheDocument();
     expect(within(container).getByTestId("share-footer")).toBeInTheDocument();

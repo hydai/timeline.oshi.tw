@@ -6,7 +6,7 @@ import {
   CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView,
   type CardView,
 } from "@/lib/recap/views/labels";
-import { RULES, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { RULES, monthDocument, recapContext, recapIndex, twitch, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.12 to §6.14, §7.2 and §12 and from plan decision 11, so a test never
@@ -16,9 +16,9 @@ import { BANNED_WORDS, wordsOf } from "./copy-guard";
 const YEAR_URL = "https://timeline.oshi.tw/recap/2026/mina";
 const MONTH_URL = "https://timeline.oshi.tw/recap/2026/mina?month=11";
 
-/** The cards of the year's deck, in order: the document's twelve, and the tease right after the cover (spec §8.1). */
+/** The cards of the year's deck, in order: the document's twelve, the tease right after the cover (spec §8.1), and the records card as the longest stream and the late night (Task 10). */
 const YEAR_DECK = [
-  "cover", "tease", "totals", "rhythm", "calendar", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
+  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
 ];
 
 /** The badge as the Worker writes it, with these fields changed, named under these rules for a year. */
@@ -496,8 +496,8 @@ describe("the list of cards", () => {
   it("follows the document's list, the views of each card in its place", () => {
     const views = cardViews(recapContext());
     expect(views.map((v) => v.id)).toEqual(YEAR_DECK);
-    expect(views).toHaveLength(13);
-    expect(cardViews(recapContext(monthDocument())).map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "records", "bookends", "summary"]);
+    expect(views).toHaveLength(14);
+    expect(cardViews(recapContext(monthDocument())).map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "longest", "night", "bookends", "summary"]);
     const reordered = yearDocument(); reordered.cards = ["summary", "cover", "badges"];
     expect(cardViews(recapContext(reordered)).map((v) => v.id)).toEqual(["summary", "cover", "tease", "badges"]);
     const none = yearDocument(); none.cards = [];
@@ -531,7 +531,6 @@ describe("the list of cards", () => {
   it.each([
     ["rhythm", (doc: RecapDocument) => { doc.rhythm = null; }],
     ["calendar", (doc: RecapDocument) => { doc.calendar = null; }],
-    ["records", (doc: RecapDocument) => { doc.records = null; }],
     ["bookends", (doc: RecapDocument) => { doc.first = null; }],
     ["series", (doc: RecapDocument) => { doc.content = null; }],
     ["platforms", (doc: RecapDocument) => { doc.platforms = null; }],
@@ -541,6 +540,35 @@ describe("the list of cards", () => {
   ])("throws when the %s card is listed and its block is null", (id, clear) => {
     const broken = yearDocument(); clear(broken);
     expect(() => cardViews(recapContext(broken))).toThrow(`recap card ${id} has no data`);
+  });
+
+  // Task 10: the records card of the document is two cards of the deck, the longest stream and the late night (spec §7.1).
+  it("turns the records card into the longest stream and the late night, in its place", () => {
+    const views = cardViews(recapContext(monthDocument()));
+    expect(views.map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "longest", "night", "bookends", "summary"]);
+    expect(views.find((v) => v.id === "longest")).toMatchObject({ label: "最長的一場", headline: "8.0 小時" });
+    expect(views.find((v) => v.id === "night")).toMatchObject({ label: "深夜", headline: "隔天半夜 4 點" });
+    expect(cardViews(recapContext()).map((v) => v.id).slice(4, 8)).toEqual(["calendar", "longest", "night", "bookends"]);
+  });
+
+  it("leaves the late night out of a deck whose latest sign-off was before midnight, or that has none, and keeps the longest stream", () => {
+    const early = monthDocument(); early.records!.latestSignOff = twitch("twitch:1201", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:30:00Z");
+    expect(cardViews(recapContext(early)).map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "longest", "bookends", "summary"]);
+    const none = yearDocument(); none.records!.latestSignOff = null;
+    expect(cardViews(recapContext(none)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "night"));
+  });
+
+  // Review Focus 4: a month with fewer than five sessions has no `records`. The Worker leaves the card out of the list then, and a deck
+  // that was handed the card with no data anyway draws neither of its two, and does not throw.
+  it("has no longest stream and no late night when there is no records block, even if the document still lists the card", () => {
+    const few = monthDocument(); few.records = null;
+    expect(few.cards).toContain("records");
+    expect(() => cardViews(recapContext(few))).not.toThrow();
+    expect(cardViews(recapContext(few)).map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "bookends", "summary"]);
+    const year = yearDocument(); year.records = null;
+    expect(cardViews(recapContext(year)).map((v) => v.id)).toEqual(YEAR_DECK.filter((id) => id !== "longest" && id !== "night"));
+    few.cards = few.cards.filter((id) => id !== "records");
+    expect(cardViews(recapContext(few)).map((v) => v.id)).toEqual(["cover", "tease", "totals", "calendar", "bookends", "summary"]);
   });
 
   it("reads the block of a card only when the document lists the card", () => {
@@ -569,11 +597,19 @@ describe("the share text", () => {
 
   it("names the month, and still ends with the hashtag of its year", () => {
     const ctx = recapContext(monthDocument());
-    const [cover, , , , , bookends] = cardViews(ctx);
+    const [cover, , , , , , bookends] = cardViews(ctx);
     expect(bookends!.id).toBe("bookends");
     expect(shareText(ctx, bookends!, `${MONTH_URL}#bookends`))
       .toBe(`汐月ミナ的 2026 年 11 月直播回顧：從 11/1 一路播到 11/30 ${MONTH_URL}#bookends #2026直播回顧`);
     expect(shareText(ctx, cover!, MONTH_URL)).toBe(`汐月ミナ的 2026 年 11 月直播回顧 ${MONTH_URL} #2026直播回顧`);
+  });
+
+  it("says the hours of the longest stream and when the latest sign-off was", () => {
+    const ctx = recapContext(monthDocument());
+    const longest = cardViews(ctx).find((v) => v.id === "longest")!;
+    const night = cardViews(ctx).find((v) => v.id === "night")!;
+    expect(shareText(ctx, longest, `${MONTH_URL}#longest`)).toBe(`汐月ミナ的 2026 年 11 月直播回顧：最長的一場播了 8.0 小時 ${MONTH_URL}#longest #2026直播回顧`);
+    expect(shareText(ctx, night, `${MONTH_URL}#night`)).toBe(`汐月ミナ的 2026 年 11 月直播回顧：最晚播到隔天半夜 4 點 ${MONTH_URL}#night #2026直播回顧`);
   });
 
   // 「每張卡都要能分享」: shared, the tease is a teaser, and its text asks the question and tells no answer.
@@ -632,7 +668,8 @@ describe("the views as one union", () => {
       case "rhythm": return view.peakHour;
       // The calendar card has two views, a year's calendar and a month's stamp card, which only the stamp card gives a `variant`.
       case "calendar": return "variant" in view ? view.weeks.length : view.months.length;
-      case "records": return view.rows.length;
+      case "longest": return view.ticket.no;
+      case "night": return view.clock;
       case "bookends": return view.between;
       case "series": return view.series.length;
       case "platforms": return view.segments.length;
@@ -649,14 +686,14 @@ describe("the views as one union", () => {
 
   it("is told apart by the id, so each case reads its own view's fields", () => {
     expect(cardViews(recapContext()).map(ownField)).toEqual([
-      "https://yt3.ggpht.com/mina-fictional=s800", ["2026 年，汐月ミナ", "一共播了多久？"], 512, 22, 12, 3, "中間還有 180 場", 3, 2, 2,
+      "https://yt3.ggpht.com/mina-fictional=s800", ["2026 年，汐月ミナ", "一共播了多久？"], 512, 22, 12, "No.2026-08-15", "6:20", "中間還有 180 場", 3, 2, 2,
       "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 2, "512",
     ]);
   });
 
   it("gives every view the id of its card, and the card's own label", () => {
     expect(cardViews(recapContext()).map((v) => [v.id, v.label])).toEqual([
-      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["records", "紀錄"], ["bookends", "第一場和最後一場"],
+      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
       ["series", "招牌節目"], ["platforms", "YouTube 和 Twitch"], ["milestones", "里程碑"], ["archetype", "型態"], ["badges", "成就"], ["summary", "總結"],
     ]);
   });
@@ -665,7 +702,7 @@ describe("the views as one union", () => {
   it("gives the calendar of a month the stamp card, and the calendar of a year its own", () => {
     const month = cardViews(recapContext(monthDocument()));
     expect(month.map((v) => [v.id, v.label])).toEqual([
-      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["calendar", "集點卡"], ["records", "紀錄"], ["bookends", "第一場和最後一場"],
+      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["calendar", "集點卡"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
       ["summary", "總結"],
     ]);
     const stamps = month.find((v) => v.id === "calendar")!;

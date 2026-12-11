@@ -4,7 +4,7 @@ import { DEFAULT_PALETTE, PALETTE_ROLES, checkPalette, contrastRatio, paletteOf,
 import type { DeckCardId } from "@/lib/recap/views/context";
 import { cardViews, type CardView } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
-import { GLOBALS_CSS, allDeclarationsOf, customPropertiesOf } from "./css";
+import { GLOBALS_CSS, allDeclarationsOf, commaList, customPropertiesOf, propertyOf } from "./css";
 
 // The frame of the recap deck (spec §6): which surface each card is painted on, and how the palette reaches the page as CSS variables.
 // Every expected value is written out by hand from the spec's tables.
@@ -23,38 +23,43 @@ describe("the surface of each card", () => {
 
   it("paints each card on the surface of spec §7.1 and §8.1", () => {
     expect(SURFACE_OF).toEqual({
-      cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", records: "soft", longest: "soft", night: "sky",
+      cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", longest: "soft", night: "sky",
       bookends: "light", series: "base", platforms: "soft", milestones: "deep", highlight: "base", archetype: "light", badges: "base", summary: "light",
     });
   });
 
-  // `tsc` holds the type to its list: the document's cards without the two of phase 2, and the four that the redesign adds.
-  it("has a surface for none of the cards of phase 2", () => {
+  // `tsc` holds the type to its list: the document's cards without the two of phase 2 and the records card, which is two cards of the deck
+  // now (Task 10), and the four that the redesign adds.
+  it("has a surface for none of the cards of phase 2, nor for the records card, which is the longest stream and the late night", () => {
     const tease: DeckCardId = "tease";
     // @ts-expect-error `songs` is a card of phase 2, which the deck does not draw
     const songs: DeckCardId = "songs";
     // @ts-expect-error nor is `growth`
     const growth: DeckCardId = "growth";
-    expect([tease, songs, growth]).toHaveLength(3);
+    // @ts-expect-error `records` is the document's card, and the deck draws it as two of its own
+    const records: DeckCardId = "records";
+    expect([tease, songs, growth, records]).toHaveLength(4);
     expect(SURFACE_OF).not.toHaveProperty("songs");
     expect(SURFACE_OF).not.toHaveProperty("growth");
+    expect(SURFACE_OF).not.toHaveProperty("records");
   });
 
   it("keeps a card on the night until it is redrawn, and the year calendar always in this release", () => {
     // Task 8 took the cover and the totals off the list: they are on their own surfaces, and the tease never was on it. Task 9 took the
     // calendar off it, for a month's calendar is the stamp card, which is redrawn: the calendar of a year has no `variant`, and is on the night.
+    // Task 10 took the records card off it, which is the longest stream and the late night now, and those two never were on it.
     expect([...LEGACY_CARDS].sort()).toEqual([
-      "archetype", "badges", "bookends", "milestones", "platforms", "records", "rhythm", "series", "summary",
+      "archetype", "badges", "bookends", "milestones", "platforms", "rhythm", "series", "summary",
     ]);
     expect(surfaceOf(viewOf("calendar"))).toBe("night");
     expect(surfaceOf(viewOf("rhythm"))).toBe("night");
-    // The year's twelve cards and the tease: the three that are redrawn are on their own surfaces, and the ten that are not are on the night
-    // (the calendar of a year is not redrawn, though its id is off the list).
-    expect(yearViews).toHaveLength(13);
+    // The year's twelve cards, the tease, and the records card as two: the five that are redrawn are on their own surfaces, and the nine that
+    // are not are on the night (the calendar of a year is not redrawn, though its id is off the list).
+    expect(yearViews).toHaveLength(14);
     expect(yearViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
-      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "night"], ["calendar", "night"], ["records", "night"],
-      ["bookends", "night"], ["series", "night"], ["platforms", "night"], ["milestones", "night"], ["archetype", "night"], ["badges", "night"],
-      ["summary", "night"],
+      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "night"], ["calendar", "night"], ["longest", "soft"],
+      ["night", "sky"], ["bookends", "night"], ["series", "night"], ["platforms", "night"], ["milestones", "night"], ["archetype", "night"],
+      ["badges", "night"], ["summary", "night"],
     ]);
   });
 
@@ -70,6 +75,17 @@ describe("the surface of each card", () => {
     expect(month.slice(0, 3).map((view) => surfaceOf(view))).toEqual(["light", "soft", "base"]);
   });
 
+  // Task 10 splits the records card: the longest stream is on the soft surface and the late night in the sky (spec §7.1, §5.6), a year's too.
+  it("leaves the longest stream and the late night off the night, on the soft surface and in the sky", () => {
+    expect(LEGACY_CARDS.has("longest")).toBe(false);
+    expect(LEGACY_CARDS.has("night")).toBe(false);
+    expect([...LEGACY_CARDS]).not.toContain("records");
+    expect(surfaceOf(viewOf("longest"))).toBe("soft");
+    expect(surfaceOf(viewOf("night"))).toBe("sky");
+    const month = cardViews(recapContext(monthDocument()));
+    expect(month.filter((view) => view.id === "longest" || view.id === "night").map((view) => [view.id, surfaceOf(view)])).toEqual([["longest", "soft"], ["night", "sky"]]);
+  });
+
   // Task 9 redraws the calendar of a month as the stamp card, on the light surface of spec §7.1, and leaves a year's on the night.
   it("lays a month's stamp card on the light surface, and a year's calendar on the night", () => {
     expect(LEGACY_CARDS.has("calendar")).toBe(false);
@@ -79,8 +95,8 @@ describe("the surface of each card", () => {
     expect(surfaceOf(calendar)).toBe("light");
     expect(surfaceOf(viewOf("calendar"))).toBe("night");
     expect(month.map((view) => [view.id, surfaceOf(view)])).toEqual([
-      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["calendar", "light"], ["records", "night"], ["bookends", "night"],
-      ["summary", "night"],
+      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["calendar", "light"], ["longest", "soft"], ["night", "sky"],
+      ["bookends", "night"], ["summary", "night"],
     ]);
   });
 
@@ -246,6 +262,73 @@ describe.each(SURFACES)("the %s surface, in globals.css", (surface) => {
       expect(paint).toContain("background-image: radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px);");
       expect(paint).toContain("background-size: 18px 18px;");
     }
+  });
+});
+
+// The city of the late night (spec §5.6, R26) is the sky's own paper: two blocks of black that stand on its bottom edge and run to its sides,
+// under the lit window of the card and over the dots. A card's content is cut off at the edge of its area, so only the paper reaches the edge
+// of the page or of an image. How high each block is depends on what the card has under its window (NightCard stands it on the bottom of its
+// area), which is not the same on the page, in a story and in a post. jsdom lays nothing out, so the numbers are written here as the
+// stylesheet has them, worked out in its comment from the card's sizes and measured in a browser (Task 10's report), and what is checked on
+// top of them is how the layers are drawn and how the heights compare.
+describe("the city that the sky paints, in globals.css", () => {
+  const PAGE = ".recap-surface-sky";
+  const STORY = ".recap-surface-sky.recap-share-story";
+  const POST = ".recap-surface-sky.recap-share-post";
+  const DOTS = "radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px)";
+  /** The three layers of the background, the left block, the right block and the dots, each at the size that the rule of `selector` gives it. */
+  const sizesOf = (selector: string) => commaList(propertyOf(selector, "background-size")!);
+  /** A block's share of the paper's width, and its height in px (the first of them for the right block of the page, which a short screen holds lower). */
+  const widthOf = (size: string) => Number(/^(\d+)%/.exec(size)![1]);
+  const heightOf = (size: string) => Number(/(\d+)px/.exec(size)![1]);
+
+  it("is two blocks of black, 40% on the left and 25% on the right, over the dots, drawn once each, on the bottom edge from each side", () => {
+    expect(commaList(propertyOf(PAGE, "background-image")!)).toEqual([
+      "linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4))", "linear-gradient(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.25))", DOTS,
+    ]);
+    expect(commaList(propertyOf(PAGE, "background-position")!)).toEqual(["left bottom", "right bottom", "0 0"]);
+    expect(commaList(propertyOf(PAGE, "background-repeat")!)).toEqual(["no-repeat", "no-repeat", "repeat"]);
+    // Under the three layers the paper is still the colour of the surface.
+    expect(propertyOf(PAGE, "background-color")).toBe("var(--surface-bg)");
+  });
+
+  it("is 241 and 359 px high on the page, 169 and 287 in a story and 110 and 160 in a post, 28% and 72% of the width", () => {
+    // The tall block of the page keeps 12 px under the digits of the clock on a screen with little room: 100% - 262px when there is none to
+    // spare, and 50% + 32px when there is. The others are the heights that the card's window needs, which the stylesheet's comment works out.
+    expect(sizesOf(PAGE)).toEqual(["28% 241px", "72% min(359px, calc(50% + 32px), calc(100% - 262px))", "18px 18px"]);
+    expect(sizesOf(STORY)).toEqual(["28% 169px", "72% 287px", "18px 18px"]);
+    expect(sizesOf(POST)).toEqual(["28% 110px", "72% 160px", "18px 18px"]);
+  });
+
+  it("runs from one side of the paper to the other, a short block on the left and a tall one on the right, on the page, in a story and in a post", () => {
+    for (const selector of [PAGE, STORY, POST]) {
+      const [left, right, dots] = sizesOf(selector);
+      expect(widthOf(left!) + widthOf(right!), selector).toBe(100);
+      expect(widthOf(left!), selector).toBeLessThan(widthOf(right!));
+      expect(heightOf(right!), selector).toBeGreaterThan(heightOf(left!));
+      expect(dots, selector).toBe("18px 18px");
+    }
+  });
+
+  it("is lower in a post than in a story, and in a story than on the page: the post has one row of windows, and the page a link", () => {
+    const [page, story, post] = [PAGE, STORY, POST].map((selector) => sizesOf(selector).slice(0, 2).map(heightOf));
+    expect(post![0]).toBeLessThan(story![0]!);
+    expect(post![1]).toBeLessThan(story![1]!);
+    expect(story![0]).toBeLessThan(page![0]!);
+    expect(story![1]).toBeLessThan(page![1]!);
+  });
+
+  it("is sized with no custom property of its own: the sky's are the deep surface's, as they were", () => {
+    for (const selector of [PAGE, STORY, POST]) expect(allDeclarationsOf(selector).at(-1), selector).not.toMatch(/(?:^|\s)--[\w-]+:/);
+  });
+
+  it("is the sky's alone: no other surface has the blocks, and only the sky has a rule for a story and for a post", () => {
+    for (const surface of SURFACES.filter((name) => name !== "sky")) {
+      expect(propertyOf(`.recap-surface-${surface}`, "background-position"), surface).toBeUndefined();
+      expect(propertyOf(`.recap-surface-${surface}`, "background-repeat"), surface).toBeUndefined();
+    }
+    const sized = GLOBALS_CSS.match(/\.recap-surface-[\w-]+\.recap-share-[\w-]+/g) ?? [];
+    expect([...new Set(sized)].sort()).toEqual([POST, STORY]);
   });
 });
 

@@ -17,7 +17,6 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
   totals: "base",
   rhythm: "soft",
   calendar: "light",
-  records: "soft",
   longest: "soft",
   night: "sky",
   bookends: "light",
@@ -32,12 +31,12 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
 
 /**
  * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign, but for the ones
- * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list) and the calendar, which
- * a month draws as the stamp card (Task 9). A card lies on the night, inside the light deck, until its task has redrawn it and taken its id
- * off this list (Tasks 10 to 12).
+ * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list), the calendar, which
+ * a month draws as the stamp card (Task 9), and the records, which is the longest stream and the late night now (Task 10; the two never were
+ * on the list). A card lies on the night, inside the light deck, until its task has redrawn it and taken its id off this list (Tasks 11 and 12).
  */
 export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>([
-  "rhythm", "records", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
+  "rhythm", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
 ]);
 
 /**

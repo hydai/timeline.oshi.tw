@@ -29,8 +29,12 @@ const FADE_STYLE: CSSProperties = { maskImage: FADE, WebkitMaskImage: FADE };
  * bottom it is 32 px, the fade and the ring with 4 px to spare, so that such a control is left above the fade and not dimmed by it.
  * (Scroll padding only decides where the browser leaves a control it scrolls: the size of the area and where it ends do not move.)
  * The area's own ring is drawn inside its edge instead (globals.css): the fade is a mask, and a mask clips an outline outside the box.
+ *
+ * A card is in the middle of the area. A card that stands on something at the bottom of its paper, the late night on the city of the sky
+ * (R26), is given the whole area with `fill` instead, and puts its parts at the top and the bottom of it itself; the area scrolls for it
+ * as for any other when it is taller than that.
  */
-export default function CardContent({ children }: { children: ReactNode }) {
+export default function CardContent({ children, fill = false }: { children: ReactNode; fill?: boolean }) {
   const areaRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ scrollable: false, more: false });
 
@@ -68,7 +72,7 @@ export default function CardContent({ children }: { children: ReactNode }) {
         style={scroll.more ? FADE_STYLE : undefined}
         className="flex h-full flex-col overflow-x-hidden overflow-y-auto p-1 scroll-p-1 scroll-pb-8"
       >
-        <div className="my-auto">{children}</div>
+        <div className={fill ? "flex flex-1 flex-col" : "my-auto"}>{children}</div>
       </div>
     </div>
   );

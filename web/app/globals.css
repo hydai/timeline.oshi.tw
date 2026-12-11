@@ -551,3 +551,32 @@ body {
   background-image: radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px);
   background-size: 18px 18px;
 }
+
+/* The city of the late night (spec §5.6, R26): two blocks that stand on the bottom edge of the sky and run to its sides, behind the bar of
+   the page and the foot of an image, over the dots and under the card. They are black at 40% on the left, over 28% of the width, and at 25%
+   on the right, over the other 72%, so that they show on the sky of every palette; the right one is the tall one. The card (NightCard)
+   stands its lit window on the bottom of its area, so the blocks are as high as that window needs, counted from the bottom of the paper.
+   The window's panel ends 207 px over the bottom of the page (76 to the bottom of the card, 12 for the room of the link, 21 for the link,
+   12 between it and the windows, 12 under the windows, 50 for them and 24 over them), 135 px over that of a story (49 for the foot and its
+   gap, then the same 12, 50 and 24) and 95 px over that of a post (the same 49 and 12, one row of windows, 14, and 20). The tall block is 10 px
+   over the glow, which is 14 px over the panel, of the tallest panel the card has (128 px: a title of two lines, when it began, and the word
+   on the longest; a post's is 42 px, always one line), and the short one 34 px over the foot of the panel (15 in a post), behind its lower
+   corner. On the page the tall block also keeps 12 px under the digits of the clock, which end 250 px under the top of the page when the
+   screen has no room to spare and 1 px lower for each 2 px that it has, so it is held to 100% - 262px and to 50% + 32px, whichever is less. */
+.recap-surface-sky {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)),
+    linear-gradient(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.25)),
+    radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px);
+  background-position: left bottom, right bottom, 0 0;
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: 28% 241px, 72% min(359px, calc(50% + 32px), calc(100% - 262px)), 18px 18px;
+}
+
+.recap-surface-sky.recap-share-story {
+  background-size: 28% 169px, 72% 287px, 18px 18px;
+}
+
+.recap-surface-sky.recap-share-post {
+  background-size: 28% 110px, 72% 160px, 18px 18px;
+}

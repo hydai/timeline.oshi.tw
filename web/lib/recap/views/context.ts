@@ -56,10 +56,11 @@ export function periodWords(period: Period): PeriodWords {
 
 /**
  * The cards of the deck, by the id that is their address (`#tease`) and their share image's name. These are the document's cards, but
- * for the two of phase 2 that have no card in the deck (`songs`, `growth`), and the four that the redesign adds to a month: `tease`,
- * `longest`, `night` and `highlight` (spec §7.1). `records` stays until Task 10 turns it into `longest`.
+ * for the two of phase 2 that have no card in the deck (`songs`, `growth`), the records card, which the deck draws as two cards of its own
+ * (`longest` and `night`), and the four that the redesign adds to a month: `tease`, `longest`, `night` and `highlight` (spec §7.1). An address
+ * that names `records`, which a card was shared under before the redesign, is the longest stream's (RecapDeck).
  */
-export type DeckCardId = Exclude<CardId, "songs" | "growth"> | "tease" | "longest" | "night" | "highlight";
+export type DeckCardId = Exclude<CardId, "songs" | "growth" | "records"> | "tease" | "longest" | "night" | "highlight";
 
 /**
  * The page of a recap and, when it is given, the card to open it on (UI §5.1). A month is `?month=` on its year's page,
@@ -109,7 +110,7 @@ export function streamItem(ref: StreamRef, twitchUrl: string | null): StreamItem
 /**
  * What every card view has. `label` is the card's small heading and the name of its `<section>`; `headline` is its big line.
  * `shareLine` is what the share text puts after the colon (UI §7.2): the headline, except on the cover, which has none, and
- * on the total hours and the records, whose headlines read badly there (decision 11).
+ * on the total hours and the longest stream, whose headlines read badly there (decision 11).
  */
 export interface CardBase { id: DeckCardId; label: string; headline: string; shareLine: string | null }
 

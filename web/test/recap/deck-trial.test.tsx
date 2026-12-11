@@ -10,8 +10,8 @@ import DeckTrial from "@/app/recap/trial/deck/DeckTrial";
 // The fonts of the page come from next/font, whose loaders only the build can run.
 vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-variable nunito-variable" }));
 
-const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "紀錄", "第一場和最後一場", "總結"];
-const YEAR_COUNT = 13;
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "總結"];
+const YEAR_COUNT = 14;
 
 beforeEach(() => {
   vi.spyOn(console, "error");
@@ -37,7 +37,7 @@ describe("the fixture deck", () => {
   it("is a month of the fictional 汐月ミナ by default, in the viewer's own root: the fonts, the type and the palette", () => {
     const root = renderTrial();
     expect(labelsOf()).toEqual(MONTH_LABELS);
-    expect(screen.getByText("1 / 7")).toBeInTheDocument();
+    expect(screen.getByText("1 / 8")).toBeInTheDocument();
     expect(root).toHaveClass("recap-type", "huninn-variable", "nunito-variable");
     expect(root).toContainElement(screen.getByRole("main"));
     expect(screen.getByRole("main").closest(".recap-surface-light")).not.toBeNull();
@@ -46,7 +46,7 @@ describe("the fixture deck", () => {
   it("is her year with ?doc=year", () => {
     renderTrial("?doc=year");
     expect(labelsOf()).toHaveLength(YEAR_COUNT);
-    expect(screen.getByText("1 / 13")).toBeInTheDocument();
+    expect(screen.getByText("1 / 14")).toBeInTheDocument();
   });
 
   it("is a month for any other ?doc=", () => {
@@ -91,7 +91,7 @@ describe("the fixture deck", () => {
     const root = renderTrial("?palette=bright&doc=year");
     act(() => window.history.replaceState(null, "", "/recap/2026/mina#totals"));
     expect(labelsOf()).toHaveLength(YEAR_COUNT);
-    expect(screen.getByText("1 / 13")).toBeInTheDocument();
+    expect(screen.getByText("1 / 14")).toBeInTheDocument();
     expect(root.style.getPropertyValue("--recap-base")).toBe("#EAC93E");
   });
 

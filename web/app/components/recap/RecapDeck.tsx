@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDown, Share2, X } from "lucide-react";
 import { useShareLink } from "@/app/components/useShareLink";
-import { periodWords, recapPath, type RecapContext } from "@/lib/recap/views/context";
+import { periodWords, recapPath, type DeckCardId, type RecapContext } from "@/lib/recap/views/context";
 import type { CardView } from "@/lib/recap/views/labels";
 import { CardBody } from "./cards/CardBody";
 import { PaletteAvatar } from "./cards/PaletteAvatar";
@@ -17,6 +17,13 @@ const OWN_KEYS = "input, textarea, select, [contenteditable=''], [contenteditabl
 
 /** Space presses what holds the focus when it is one of these. */
 const PRESSABLE = "button, a[href], summary, [role='button']";
+
+/**
+ * The cards that an address from before the redesign names, with the card that stands where each was. The records card was shared as
+ * `#records`, and the redesign made it two (the longest stream and the late night): the link opens on the longest stream, the card that
+ * the old one began with, and the address becomes that card's own. A Map, so that an address like `#constructor` is not a key of it.
+ */
+const LEGACY_HASHES: ReadonlyMap<string, DeckCardId> = new Map<string, DeckCardId>([["records", "longest"]]);
 
 const clamp = (value: number, last: number) => Math.min(Math.max(value, 0), last);
 
@@ -104,14 +111,19 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
   const link = useShareLink(views[current]?.id ?? "");
 
   // Opens on the card the address names, and on the cover when it names none of this recap's cards. The address names the card
-  // already, so there is nothing to write. Only the first screen is the address's: after that the scroll is.
+  // already, so there is nothing to write, unless it is one from before the redesign (LEGACY_HASHES): that opens on the card that stands
+  // where its card was, if this recap has it, and the address is rewritten to the card's own. Only the first screen is the address's:
+  // after that the scroll is.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
-    const start = views.findIndex((view) => view.id === window.location.hash.slice(1));
+    const named = window.location.hash.slice(1);
+    const renamed = LEGACY_HASHES.get(named);
+    const start = views.findIndex((view) => view.id === (renamed ?? named));
     if (!scroller || start <= 0) return;
     scroller.scrollTop = start * scroller.clientHeight;
     shown.current = start;
     setCurrent(start);
+    if (renamed) window.history.replaceState(null, "", recapPath(ctx.slug, doc.period.id, renamed));
   }, []);
 
   useEffect(() => {
@@ -235,7 +247,8 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
               className="relative h-dvh snap-start snap-always md:h-[min(100dvh,900px)]"
             >
               <Paper surface={surfaceOf(view)} className="absolute inset-0">
-                <CardContent>
+                {/* A card on the sky stands on the city that the sky paints at its bottom, so it has the whole area (CardContent). */}
+                <CardContent fill={surfaceOf(view) === "sky"}>
                   <CardBody view={view} mode="page" ctx={ctx} />
                 </CardContent>
               </Paper>

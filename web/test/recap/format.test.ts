@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   coverageText, daysAndHours, displayUrl, formatCount, formatHours1, fullDate, hoursPhrase, largestRemainder,
-  monthDay, monthDayWeekday, shownTenths, signOffLateness, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
-  taipeiDate, tenthsWords, weekdayName, wholeHours,
+  monthDay, monthDayWeekday, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
+  taipeiDate, tenthsWords, untilPhrase, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
-import { twitch } from "../fixtures/recap";
+import { twitch, youtube } from "../fixtures/recap";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 9 and 10, so a test never
 // repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8). Every instant below is written in UTC, so
@@ -387,6 +387,67 @@ describe("spokenSignOff", () => {
 
   it("reads a stream without usable times as empty", () => {
     expect(signOff("not-a-date", "not-a-date")).toBe("");
+  });
+});
+
+describe("signOffParts", () => {
+  // Task 10 (P4): the night card sets the part of the day in a pill and the clock under it, in big figures. The part is what
+  // `spokenSignOff` opens with, 「隔天」 and the day part, and the clock is the 12-hour H:MM of the end, 「4:00」, with the minutes always.
+  it("splits the clock of a sign-off from the part of the day it falls in", () => {
+    expect(signOffParts(twitch("a", "x", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z"))).toEqual({ day: "隔天半夜", clock: "4:00" });
+    expect(signOffParts(twitch("b", "x", "2026-11-21T13:00:00Z", "2026-11-21T17:38:00Z"))).toEqual({ day: "隔天半夜", clock: "1:38" });
+    expect(signOffParts(twitch("c", "x", "2026-11-22T17:00:00Z", "2026-11-22T19:00:00Z"))).toEqual({ day: "半夜", clock: "3:00" });
+  });
+
+  it("says 隔天 only for the very next Taipei date, as spokenSignOff does", () => {
+    expect(signOffParts(twitch("a", "x", "2026-05-02T13:00:00Z", "2026-05-02T22:20:00Z"))).toEqual({ day: "隔天清晨", clock: "6:20" }); // 5/2 21:00 to 5/3 06:20
+    expect(signOffParts(twitch("b", "x", "2026-05-02T17:00:00Z", "2026-05-02T22:20:00Z"))).toEqual({ day: "清晨", clock: "6:20" });   // 5/3 01:00 to 5/3 06:20
+    expect(signOffParts(twitch("c", "x", "2026-05-02T13:00:00Z", "2026-05-03T22:20:00Z"))).toEqual({ day: "清晨", clock: "6:20" });   // 5/2 21:00 to 5/4 06:20
+  });
+
+  it("writes midnight and noon as 12, and keeps the minutes of an hour on the hour", () => {
+    expect(signOffParts(twitch("a", "x", "2026-05-02T13:00:00Z", "2026-05-02T16:42:00Z"))).toEqual({ day: "隔天半夜", clock: "12:42" }); // 00:42
+    expect(signOffParts(twitch("b", "x", "2026-05-02T13:00:00Z", "2026-05-02T16:00:00Z"))).toEqual({ day: "隔天半夜", clock: "12:00" }); // 00:00
+    expect(signOffParts(twitch("c", "x", "2026-05-02T01:00:00Z", "2026-05-02T04:05:00Z"))).toEqual({ day: "中午", clock: "12:05" });     // 12:05
+    expect(signOffParts(twitch("d", "x", "2026-05-02T13:00:00Z", "2026-05-02T15:59:00Z"))).toEqual({ day: "晚上", clock: "11:59" });     // 23:59
+  });
+
+  it("is the words of spokenSignOff, cut in two, for every hour of the day", () => {
+    for (let hour = 0; hour < 24; hour++) {
+      const end = new Date(Date.UTC(2026, 4, 3, hour - 8, 20)).toISOString();   // 5/3 at `hour`:20 Taipei
+      const stream = twitch("a", "x", "2026-05-02T13:00:00Z", end);
+      const { day, clock } = signOffParts(stream);
+      expect(`${day} ${clock}`).toBe(spokenSignOff(stream));
+    }
+  });
+
+  it("reads a stream without usable times as nothing", () => {
+    expect(signOffParts(twitch("a", "x", "not-a-date", "not-a-date"))).toEqual({ day: "", clock: "" });
+  });
+});
+
+describe("untilPhrase", () => {
+  // Task 10 (P5): where a ticket says when the stream stopped, by the Taipei date: the same day, the next, or a later one.
+  it("says until when a stream ran: the same day, the next, or a later date", () => {
+    expect(untilPhrase(youtube("a", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:10:00Z"))).toBe("播到 23:10");
+    expect(untilPhrase(youtube("b", "x", "2026-11-14T11:30:00Z", "2026-11-14T16:42:00Z"))).toBe("播到隔天 00:42");
+    expect(untilPhrase(youtube("c", "x", "2026-11-22T11:00:00Z", "2026-11-23T19:00:00Z"))).toBe("播到 11/24 03:00");
+  });
+
+  it("counts the Taipei date, not the hours between, and not the UTC date", () => {
+    expect(untilPhrase(twitch("a", "x", "2026-11-14T15:59:00Z", "2026-11-14T16:01:00Z"))).toBe("播到隔天 00:01"); // 23:59 to 00:01
+    expect(untilPhrase(twitch("b", "x", "2026-11-14T16:30:00Z", "2026-11-14T17:30:00Z"))).toBe("播到 01:30");    // 00:30 to 01:30, one date
+    expect(untilPhrase(twitch("c", "x", "2026-11-14T00:00:00Z", "2026-11-14T15:59:00Z"))).toBe("播到 23:59");    // 08:00 to 23:59
+  });
+
+  it("writes the later date without a leading zero, across a month and a year", () => {
+    expect(untilPhrase(twitch("a", "x", "2026-11-29T11:00:00Z", "2026-12-01T19:00:00Z"))).toBe("播到 12/2 03:00");
+    expect(untilPhrase(twitch("b", "x", "2026-12-30T11:00:00Z", "2027-01-01T19:00:00Z"))).toBe("播到 1/2 03:00");
+    expect(untilPhrase(twitch("c", "x", "2026-12-31T14:00:00Z", "2026-12-31T22:20:00Z"))).toBe("播到隔天 06:20");
+  });
+
+  it("reads a stream without usable times as nothing", () => {
+    expect(untilPhrase(twitch("a", "x", "not-a-date", "not-a-date"))).toBe("");
   });
 });
 

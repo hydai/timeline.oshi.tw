@@ -71,11 +71,11 @@ describe("the deck's card bodies", () => {
     expect(draws).toEqual({ totals: 1, rhythm: 1 });
     scrollToCard(2);
     // The deck did move (its counter is state of its own), and still no card's body was drawn again.
-    expect(screen.getByText("3 / 13")).toBeInTheDocument();
+    expect(screen.getByText("3 / 14")).toBeInTheDocument();
     scrollToCard(1);
-    expect(screen.getByText("2 / 13")).toBeInTheDocument();
+    expect(screen.getByText("2 / 14")).toBeInTheDocument();
     scrollToCard(3);
-    expect(screen.getByText("4 / 13")).toBeInTheDocument();
+    expect(screen.getByText("4 / 14")).toBeInTheDocument();
     expect(draws).toEqual({ totals: 1, rhythm: 1 });
   });
 
