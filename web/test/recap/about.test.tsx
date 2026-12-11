@@ -277,13 +277,49 @@ describe("the page", () => {
     expect(colours?.querySelector("a")).toBeNull();
   });
 
-  it("balances the lines of the text it adds, so that none ends on one or two characters, and of nothing older", async () => {
+  // L340 (hydai, 2026-12-11): the text of the page that is older than the redesign breaks its lines as the redesign's does. Every paragraph
+  // and every list of the page is balanced, 型態 and 成就, which RecapRules draws, with the rest: a list hands `text-wrap` down to its items.
+  // Chromium balances a block of six lines or fewer and leaves a longer one as it is. The first line of 型態 runs to 8 lines at 360 px (7 at
+  // 390), the one block of the page that runs past six, and it is `text-pretty` instead: the item takes its own `text-wrap` over the list's.
+  it("balances the lines of every paragraph and list of the page, so that none ends on one or two characters, and makes the one block of more than six lines pretty", async () => {
     await openAbout();
-    // The section's four paragraphs, its list (which hands `text-wrap` down to its items) and the sentence about the colours, which is the
-    // second paragraph of the report. Every other element of the page, the report's first paragraph included, breaks its lines as it did.
-    const balanced = [...screen.getByRole("main").querySelectorAll(".text-balance")];
-    expect(balanced.map((element) => element.tagName)).toEqual(["P", "OL", "P", "P", "P", "P"]);
-    expect(balanced.map((element) => element.textContent)).toEqual([TITLES_LEAD, TITLES.join(""), SIGN_OFF, YEAR_TITLE, NO_TITLE, COLOURS]);
+    const main = screen.getByRole("main");
+    const balanced = [...main.querySelectorAll(".text-balance")];
+    expect(balanced.map((element) => element.tagName)).toEqual(["P", "P", "UL", "P", "UL", "UL", "P", "UL", "P", "OL", "P", "P", "P", "P", "P", "P", "P"]);
+    expect(balanced.map((element) => element.textContent)).toEqual([
+      WHAT, COVERAGE_LEAD, COVERAGE_PILLS.join(""), COVERAGE_TAIL, NUMBERS.join(""), ARCHETYPE.join(""), BADGES_LEAD, BADGES.join(""),
+      TITLES_LEAD, TITLES.join(""), SIGN_OFF, YEAR_TITLE, NO_TITLE, SOURCES, REPORT, COLOURS, OPT_OUT,
+    ]);
+    // And nothing that is a paragraph or a list is left out of them.
+    expect([...main.querySelectorAll("p, ul, ol")].filter((element) => !element.classList.contains("text-balance"))).toEqual([]);
+    // The pretty one is the first line of 型態, an item of a list that balances; the other three lines of it balance, as the list does.
+    const pretty = [...main.querySelectorAll(".text-pretty")];
+    expect(pretty.map((element) => element.tagName)).toEqual(["LI"]);
+    expect(pretty.map((element) => element.textContent)).toEqual([ARCHETYPE[0]]);
+    expect(pretty[0]!.parentElement).toBe(within(region("型態")).getByRole("list"));
+    expect(pretty[0]!.parentElement).toHaveClass("text-balance");
+    expect(within(region("型態")).getAllByRole("listitem").map((item) => item.classList.contains("text-pretty"))).toEqual([true, false, false, false]);
+    // No element is both: the one that came last in the stylesheet would win, whatever the page meant.
+    expect(main.querySelectorAll(".text-balance.text-pretty")).toHaveLength(0);
+  });
+
+  // L340: a number of the older text is held to its unit, as every number the redesign writes is: no line ends on 「24」 with 「小時」 at the start
+  // of the next. 「30 分鐘」 is held as 「30 分」, since a unit of one character is all that a pair has (NoBreakUnits).
+  it("holds every number of the older text to its unit", async () => {
+    await openAbout();
+    const glued = (name: string) => [...region(name).querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+    expect(glued("算了哪些直播")).toEqual(["10/1 起", "3/2 起"]);
+    expect(glued("每個數字怎麼算")).toEqual(["1 小時", "24 小時", "12 點", "5 點", "30 分", "10 分", "24 小時"]);
+    expect(glued("型態")).toEqual(["5 點", "12 點", "12 點", "18 點", "18 點", "23 點", "23 點", "5 點", "5 場", "3 場", "8 週", "20 場"]);
+    expect(glued("成就")).toEqual([
+      "500 小時", "1,000 小時", "150 天", "200 天", "7 天", "14 天", "21 天", "12 小時", "50 場", "100 場", "20 場",
+      "100 場", "200 場", "300 場", "500 場", "1,000 場", "500 小時", "1,000 小時", "2,000 小時", "3,000 小時", "5,000 小時",
+    ]);
+    // The words are as they were.
+    expect(items("算了哪些直播")).toEqual(COVERAGE_PILLS);
+    expect(items("每個數字怎麼算")).toEqual(NUMBERS);
+    expect(items("型態")).toEqual(ARCHETYPE);
+    expect(items("成就")).toEqual(BADGES);
   });
 
   it("asks the VTuber to write to a moderator, not in a public channel, to be left out", async () => {
@@ -457,7 +493,14 @@ describe("the thresholds that the build knows", () => {
   it("has them in the page's own HTML, so that a link to #badges lands on the list and not on bars", () => {
     build.data = built(recapIndex());
     const html = renderToString(<RecapAboutPage />);
-    for (const line of [BADGES_LEAD, ...ARCHETYPE, ...BADGES]) expect(html).toContain(line);
+    // The words without the tags: a number of the lines is held to its unit by a span of its own.
+    const words = html.replace(/<[^>]*>/g, "");
+    for (const line of [BADGES_LEAD, ...ARCHETYPE, ...BADGES]) expect(words).toContain(line);
+    expect(html).toContain('<span class="whitespace-pre">1,000 小時</span>');
+    expect(html).toContain('<span class="whitespace-pre">12 點</span>');
+    // The first line of 型態 runs past six lines, which Chromium does not balance: the exported HTML says it is pretty, and it says so of that line alone.
+    expect(html.match(/<li class="text-pretty">/g)).toHaveLength(1);
+    expect(html).toContain('<li class="text-pretty">時段：');
     expect(html).not.toContain("載入中");
   });
 
@@ -565,6 +608,11 @@ describe("while the thresholds load, and in the exported page", () => {
     // The thresholds are the one thing the page does not know until the index is read.
     expect(html).not.toContain("15%");
     expect(html).not.toContain("500 小時");
+    // L340: the older text is balanced and its numbers are held to their units in the HTML that is exported, as the redesign's are.
+    for (const held of ["1 小時", "24 小時", "12 點", "5 點", "30 分", "10 分", "10/1 起", "3/2 起"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
+    const texts = [...html.matchAll(/<(p|ul|ol) class="([^"]*)"/g)].filter(([, , classes]) => !classes!.includes("sr-only"));
+    expect(texts).toHaveLength(14);
+    expect(texts.filter(([, , classes]) => !classes!.includes("text-balance"))).toEqual([]);
   });
 });
 
