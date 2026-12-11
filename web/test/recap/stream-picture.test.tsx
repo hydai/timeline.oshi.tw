@@ -6,7 +6,7 @@ import { StreamPicture } from "@/app/components/recap/cards/StreamPicture";
 // A stream's picture (Task 11, fix round 1): the one component that the first and last streams' polaroids, the highlight's panel and the longest
 // stream's ticket draw their picture with. What it does for all three is tested here, once: the thumbnail and how it is asked for, the avatar where
 // there is no thumbnail, the initial where there is no avatar, and what happens when a picture does not load. Each card tests that it gives the
-// picture the right source for its stream, and the box's own classes (cards-basics and cards-time).
+// picture the right source for its stream, and the box's own classes (cards-basics and cards-records).
 
 const THUMBNAIL = "https://i.ytimg.com/vi/minaPic0001/hqdefault.jpg";
 const OTHER = "https://i.ytimg.com/vi/minaPic0002/hqdefault.jpg";
