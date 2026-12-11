@@ -2,16 +2,17 @@
 
 import { useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent } from "react";
 import type { RhythmView } from "@/lib/recap/views/time";
-import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
+import { NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import { AlarmClock } from "./AlarmClock";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
+import { NameLead, type NameLeadSizes } from "./NameLead";
 import { nameTier } from "./nameWidth";
 
 interface Sizes {
-  /** The lead for a name of up to 7 full-width characters (nameTier), and for a wider one. */
-  lead: { full: string; long: string };
+  /** The lead (NameLead): its size for a name of up to 7 full-width characters and for a wider one, and its lines for a name beyond the longest. */
+  lead: NameLeadSizes;
   /** The time that the card sets large. */
   big: string;
   /** The clock's box and the room over it; the moon or the sun beside the clock, its box and where it stands off the clock's corner; the star. */
@@ -26,8 +27,8 @@ interface Sizes {
   chart: string;
   /** The weekday sentence, or null where the mode has none (a post). */
   weekday: string | null;
-  /** For a name beyond the longest that is published (nameTier): the lines the lead is cut to, and the room over the clock and over the panel. */
-  beyond: { clamp: string; clockAt: string; panelAt: string };
+  /** For a name beyond the longest that is published (nameTier), where the mode needs room for it: the room over the clock and over the panel. */
+  beyond?: { clockAt?: string; panelAt?: string };
 }
 
 /**
@@ -47,22 +48,20 @@ interface Sizes {
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: {
-    lead: { full: "text-[18px]", long: "text-[18px]" }, big: "text-[40px]",
+    lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" }, big: "text-[40px]",
     clock: "h-[140px] w-[132px]", clockAt: "mt-3", sky: "top-[10px] -right-[37px] h-[30px] w-[30px]", star: 22, starAt: "top-[84px] -left-[73px]",
     panelAt: "mt-1", panel: "px-3.5 py-3", chart: "h-[80px]", weekday: "mt-3 text-[15px]",
-    beyond: { clamp: "line-clamp-2", clockAt: "mt-3", panelAt: "mt-1" },
   },
   story: {
-    lead: { full: "text-[18px]", long: "text-[18px]" }, big: "text-[40px]",
+    lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" }, big: "text-[40px]",
     clock: "h-[140px] w-[132px]", clockAt: "mt-3", sky: "top-[10px] -right-[37px] h-[30px] w-[30px]", star: 22, starAt: "top-[84px] -left-[73px]",
     panelAt: "mt-3.5", panel: "px-3.5 py-3", chart: "h-[80px]", weekday: "mt-3 text-[15px]",
-    beyond: { clamp: "line-clamp-2", clockAt: "mt-3", panelAt: "mt-3.5" },
   },
   post: {
-    lead: { full: "text-[15px]", long: "text-[14px]" }, big: "text-[30px] whitespace-nowrap",
+    lead: { full: "text-[15px]", long: "text-[14px]", clamp: "line-clamp-1" }, big: "text-[30px] whitespace-nowrap",
     clock: "h-[102px] w-[96px]", clockAt: "mt-2", sky: "top-[7px] -right-[27px] h-[22px] w-[22px]", star: 16, starAt: "top-[61px] -left-[53px]",
     panelAt: "mt-2.5", panel: "px-3 py-2.5", chart: "h-[56px]", weekday: null,
-    beyond: { clamp: "line-clamp-1", clockAt: "mt-0.5", panelAt: "mt-1.5" },
+    beyond: { clockAt: "mt-0.5", panelAt: "mt-1.5" },
   },
 };
 
@@ -132,21 +131,18 @@ function Sun({ className }: { className: string }) {
  * without the line, the table, the hint to tap and the focus, and the post with the time on one line, a smaller clock, a shorter chart and no
  * weekday sentence.
  *
- * The lead carries the VTuber's name and the time is a headline, so both break as a headline does (HEADLINE): only between words, balanced. The
- * lead is whole for every name that is published, up to the longest (R19); a name beyond that cuts it (SIZES), and the cut lead is nothing but
- * text, since an image draws the 「…」 of a clamp only on an element with no element inside it (R39), with its numbers held to their units in the
- * text itself (glueUnits) and the whole of it in `title`. The heading is named by the headline, the sentence that a share says. The colours are
- * the palette's roles, through the surface's own tokens, and the fixed ones: the sticker yellow of the bells and the moon, the gold of the sun,
- * and white. What is only for the eye and out of the flow (the moon, the sun and the star) lets a click through. Nothing on the card moves.
+ * The lead carries the VTuber's name (NameLead): it is whole for every name that is published, up to the longest, and a name beyond that
+ * cuts it (SIZES). It and the time break as a headline does (HEADLINE): only between words, balanced. The heading is named by the headline, the
+ * sentence that a share says. The colours are the palette's roles, through the surface's own tokens, and the fixed ones: the sticker yellow of
+ * the bells and the moon, the gold of the sun, and white. What is only for the eye and out of the flow (the moon, the sun and the star) lets a
+ * click through. Nothing on the card moves.
  */
 export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode }) {
   const page = mode === "page";
   const sizes = SIZES[mode];
-  const tier = nameTier(view.name);
-  const lead = sizes.lead[tier === "full" ? "full" : "long"];
-  const beyond = tier === "beyond";
-  const clockAt = beyond ? sizes.beyond.clockAt : sizes.clockAt;
-  const panelAt = beyond ? sizes.beyond.panelAt : sizes.panelAt;
+  const beyond = nameTier(view.name) === "beyond" ? sizes.beyond : undefined;
+  const clockAt = beyond?.clockAt ?? sizes.clockAt;
+  const panelAt = beyond?.panelAt ?? sizes.panelAt;
   const [tip, setTip] = useState<string | null>(null);
   const busiest = Math.max(0, ...view.bars.map((bar) => bar.minutes));
   const placement = notePlacement(view.peakHour);
@@ -177,13 +173,7 @@ export function RhythmCard({ view, mode }: { view: RhythmView; mode: CardMode })
     : {};
   return (
     <div data-testid="rhythm" className="flex flex-col text-surface-fg">
-      {beyond ? (
-        <p data-testid="rhythm-lead" title={view.lead} className={`${lead} leading-[1.4] ${HEADLINE} ${sizes.beyond.clamp}`}>
-          {glueUnits(view.lead)}
-        </p>
-      ) : (
-        <p data-testid="rhythm-lead" className={`${lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} /></p>
-      )}
+      <NameLead text={view.lead} name={view.name} sizes={sizes.lead} testid="rhythm-lead" />
       <h2 aria-label={view.headline} className={`${sizes.big} leading-[1.25] ${HEADLINE}`}><NoBreakUnits text={view.big} /></h2>
       <div className={`relative mx-auto w-fit ${clockAt}`}>
         <AlarmClock hour={view.clock.hour} minute={view.clock.minute} ariaLabel={view.clock.ariaLabel} className={`block ${sizes.clock}`} />
