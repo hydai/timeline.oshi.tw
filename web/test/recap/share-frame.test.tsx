@@ -63,6 +63,12 @@ const OWN_SURFACE: Record<string, string> = {
   series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
 };
 
+/**
+ * The cards of a year whose share images the guard at the end of this file holds to what snapdom can draw (Review Focus 4). A card joins the list when its
+ * task redraws it, and the task that retires the night replaces the list with every card of every year.
+ */
+const YEAR_GUARDED: readonly DeckCardId[] = ["cover", "tease", "totals", "longest", "night", "bookends", "summary"];
+
 describe("the size of a frame", () => {
   // A frame is laid out at a third of its image and exported at 3x (plan decision 2): 360 x 640 CSS px for the story, 360 x 450 for
   // the post and 400 x 210 for the landscape.
@@ -981,5 +987,25 @@ describe("the share images of a month", () => {
     expect(() => expectNoTextUnder(container, 9)).not.toThrow();
     // A frame that names no size is one that the guard has not read, and it fails.
     expect(() => expectNoTextUnder(render(<p>no size named</p>).container, 10)).toThrow();
+  });
+});
+
+// Review Focus 4: the share images of a year, held to what a month's are. Each card of YEAR_GUARDED is drawn in a story and in a post as the share panel's stage
+// draws it, with its body, and is held to what snapdom can draw and to the smallest type that an image has; its page has one to three stars.
+describe("the share images of a year", () => {
+  it.each(YEAR_GUARDED)("holds the %s card's story and post to what an image can have, and its page to one to three sparkles", (id) => {
+    const view = viewOf(id);
+    for (const size of ["story", "post"] as const) {
+      const { container, unmount } = render(
+        <ShareFrame ctx={ctx} size={size} view={view}>
+          <CardBody view={view} mode={size} ctx={ctx} />
+        </ShareFrame>,
+      );
+      expectImageSafe(container, `${id} ${size}`);
+      expectNoTextUnder(container, 10, `${id} ${size}`);
+      unmount();
+    }
+    const page = render(<CardBody view={view} mode="page" ctx={ctx} />);
+    expectSparkles(page.container, 1, 3, `${id} page`);
   });
 });
