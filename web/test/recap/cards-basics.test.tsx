@@ -7,7 +7,7 @@ import { CoverCard } from "@/app/components/recap/cards/CoverCard";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { HighlightCard } from "@/app/components/recap/cards/HighlightCard";
 import { Medal } from "@/app/components/recap/cards/Medal";
-import { FULL_SIZE_UNITS, LONGEST_UNITS, nameTier, nameUnits } from "@/app/components/recap/cards/nameWidth";
+import { ASCII_ADVANCES, FULL_SIZE_UNITS, LONGEST_UNITS, advanceOf, nameTier, nameUnits, widthEm } from "@/app/components/recap/cards/nameWidth";
 import { PaletteAvatar } from "@/app/components/recap/cards/PaletteAvatar";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
 import { TeaseCard } from "@/app/components/recap/cards/TeaseCard";
@@ -184,6 +184,22 @@ describe("the cover card", () => {
       expect(Array.from(NAME_22)).toHaveLength(22);
       expect(nameUnits(NAME_22)).toBeCloseTo(14.35);
       expect(nameUnits(NAME_BEYOND)).toBeCloseTo(23.8);
+    });
+
+    // A name's count is no measure of it. Huninn draws its digits 0.613 em wide and its capitals 0.678 on average, M 0.943 and W
+    // 0.987, so the count's 0.55 under-reads them, and 「MONSTER HUNTER」 counts 7.7 but is 9.5 em. A card that fits text to a line or a spine
+    // measures it in Huninn's own advances instead (widthEm), and the tiers keep the count, which the names that are published calibrate.
+    it("measures text in Huninn's own advances, which a name's count under-reads in capitals and digits", () => {
+      expect(ASCII_ADVANCES).toHaveLength(95);
+      expect(["M", "W", "0", "a", "i", " "].map(advanceOf)).toEqual([0.943, 0.987, 0.613, 0.549, 0.243, 0.293]);
+      expect(widthEm("")).toBe(0);
+      expect(widthEm("MONSTER HUNTER")).toBeCloseTo(9.502, 3);
+      expect(nameUnits("MONSTER HUNTER")).toBeCloseTo(7.7);
+      expect(widthEm("2026")).toBeCloseTo(2.452, 3);
+      expect(nameUnits("2026")).toBeCloseTo(2.2);
+      // An em for a full-width character and for 「…」, which Huninn draws an em long, and 1.2 em for any other, which a fallback font may draw.
+      expect(widthEm("〈深夜〉…")).toBe(5);
+      expect(advanceOf("♪")).toBe(1.2);
     });
 
     it("decides the tier by the width of the name: full up to 7, long up to 15, beyond that longer than any that is published", () => {
