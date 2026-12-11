@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { formatHours1 } from "@/lib/recap/format";
 import type { Calendar, RecapDocument, Records } from "@/lib/recap/types";
-import { MONTH_TITLES, monthTitle, titleOf } from "@/lib/recap/views/title";
-import { monthDocument, recapContext, twitch, yearDocument, youtube } from "../fixtures/recap";
+import { platformsView } from "@/lib/recap/views/content";
+import type { Archetype } from "@/lib/recap/types";
+import { MONTH_TITLES, bandPercents, bandsStreamed, monthTitle, titleOf, yearTitle } from "@/lib/recap/views/title";
+import { monthDocument, recapContext, twitch, yearDebutDocument, yearDocument, yearEdgeDocument, youtube } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from spec §9.1, so a test never repeats the code it checks. Dates and clocks are
@@ -318,6 +320,235 @@ describe("the full weeks of a month that is made of them", () => {
   });
 });
 
+// Spec §9.2: a year's title is its archetype, and its reason says how much of the time was in the band that decided it, or which bands a channel that no
+// band decided has streams in (「每個時段都有播」 for all four, 「午後、黃金時段和深夜都有播」 for some, 「只在深夜播」 for one), and how many sessions a week.
+// The archetype is judged on a window, and one that starts after 1/1 starts the reason with where it starts, as the platform card writes it. A karaoke
+// channel's title carries the 歌回系 sticker. A year with no archetype is 初登場 when it is the year of the debut, and has no title otherwise (Review
+// Focus 1). The fixture year's window is 10/1 to 12/31, with 57% of it in prime time.
+describe("the title of a year", () => {
+  const ARCHETYPE = { name: "黃金時段 × 穩定", reason: "10 月起，六成的時間在黃金時段播，平均每週 4.1 場" };
+
+  /** The fixture year with its archetype judged on a window that starts on `from`. */
+  const windowFrom = (from: string) => {
+    const doc = yearDocument();
+    doc.archetype!.window.from = from;
+    return doc;
+  };
+
+  it("titles a year with its archetype and says why, starting from the month its window starts", () => {
+    // No sticker: the fixture year's archetype has no flavour, and the title has no key for one.
+    expect(yearTitle(yearDocument())).toStrictEqual(ARCHETYPE);
+    // The band is the archetype's own, with its own share: 42% at night is 四成, and 2.5 sessions a week is written with its decimal.
+    const night = yearDocument();
+    night.archetype = {
+      ...night.archetype!, time: "night", cadence: "casual",
+      evidence: { shares: { morning: 0.08, afternoon: 0.2, prime: 0.3, night: 0.42 }, sessions: 30, sessionsPerWeek: 2.5 },
+    };
+    expect(yearTitle(night)).toStrictEqual({ name: "深夜 × 隨性", reason: "10 月起，四成的時間在深夜播，平均每週 2.5 場" });
+  });
+
+  it("leaves the start out of a window from 1/1, and writes a later day as the platform card does", () => {
+    expect(yearTitle(windowFrom("2026-01-01"))).toStrictEqual({ name: "黃金時段 × 穩定", reason: "六成的時間在黃金時段播，平均每週 4.1 場" });
+    // A window from the 1st of a month is 「M 月起」, and from any other day 「M/D 起」, 1/15 as well: the platform card's headline starts
+    // with the same words for a window of its own that starts on that day.
+    for (const [from, start] of [["2026-01-15", "1/15 起"], ["2026-03-15", "3/15 起"], ["2026-10-01", "10 月起"], ["2026-12-01", "12 月起"]] as const) {
+      expect(yearTitle(windowFrom(from))?.reason, from).toBe(`${start}，六成的時間在黃金時段播，平均每週 4.1 場`);
+      const compared = yearDocument();
+      compared.platforms!.window.from = from;
+      expect(platformsView(recapContext(compared)).headline, from).toBe(`${start}，四成的時間在 Twitch`);
+    }
+  });
+
+  it("titles an allday channel by its cadence and sticks 歌回系 on a karaoke one", () => {
+    expect(yearTitle(yearEdgeDocument())).toStrictEqual({ name: "全天候 × 高頻", reason: "3/15 起，每個時段都有播，平均每週 6.3 場", sticker: "歌回系" });
+    // The sticker is the flavour's, whatever the band: an allday channel that does not sing has none, and a prime-time one that does has it.
+    const quiet = yearEdgeDocument();
+    quiet.archetype!.flavor = null;
+    expect(yearTitle(quiet)).toStrictEqual({ name: "全天候 × 高頻", reason: "3/15 起，每個時段都有播，平均每週 6.3 場" });
+    const singing = yearDocument();
+    singing.archetype!.flavor = "karaoke";
+    expect(yearTitle(singing)).toStrictEqual({ ...ARCHETYPE, sticker: "歌回系" });
+  });
+
+  // 全天候 is what a channel is called when no band reaches its threshold (morning 0.15, night 0.35, afternoon 0.35, prime 0.5). That does not say that it
+  // has streams in all four: a channel can have none in a band (morning 0, afternoon 0.30, prime 0.40, night 0.30), and an operator's override sets 全天候
+  // whatever the shares are. The reason names the bands that have streams, in the order of the day, 晨間, 午後, 黃金時段 and 深夜. Of the Worker's own rule
+  // only a morning with no stream makes a 全天候 (the thresholds of the other three leave no room for one of them to be empty), so the tables with another band
+  // empty, and those of two bands or of one, are an override's.
+  describe("of a channel that no band decided", () => {
+    type Shares = [morning: number, afternoon: number, prime: number, night: number];
+
+    /** The edge year, 全天候 from 3/15 at 6.3 sessions a week, with these shares of the day, and its window from `from`. */
+    const edgeWith = ([morning, afternoon, prime, night]: Shares, from = "2026-03-15") => {
+      const doc = yearEdgeDocument();
+      doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
+      doc.archetype!.window.from = from;
+      return doc;
+    };
+    /** The edge year's reason with these shares: with its window's start, or from the year's first day. */
+    const reasonOf = (shares: Shares, from?: string) => yearTitle(edgeWith(shares, from))?.reason;
+
+    it("says 「每個時段都有播」 of a channel that has streams in all four bands", () => {
+      expect(reasonOf([0.12, 0.3, 0.33, 0.25])).toBe("3/15 起，每個時段都有播，平均每週 6.3 場");
+      expect(reasonOf([0.12, 0.3, 0.33, 0.25], "2026-01-01")).toBe("每個時段都有播，平均每週 6.3 場");
+      // A band of 0.004 is 1% when the spare point goes to it, as it does here, beside three of about a third: it has streams.
+      expect(reasonOf([0.004, 0.333, 0.333, 0.33])).toBe("3/15 起，每個時段都有播，平均每週 6.3 場");
+    });
+
+    it("names the three bands that have streams, with the start of its window when it has one", () => {
+      expect(reasonOf([0, 0.3, 0.4, 0.3])).toBe("3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場");
+      expect(reasonOf([0, 0.3, 0.4, 0.3], "2026-01-01")).toBe("午後、黃金時段和深夜都有播，平均每週 6.3 場");
+      // A window that starts on the 1st of a month is 「M 月起」, as for any other title.
+      expect(reasonOf([0, 0.3, 0.4, 0.3], "2026-10-01")).toBe("10 月起，午後、黃金時段和深夜都有播，平均每週 6.3 場");
+      // The fixture year's own 4.1 sessions a week, judged 全天候 over the whole year.
+      const whole = yearDocument();
+      whole.archetype = { ...whole.archetype!, time: "allday", window: { from: "2026-01-01", to: "2026-12-31" } };
+      whole.archetype.evidence.shares = { morning: 0, afternoon: 0.3, prime: 0.4, night: 0.3 };
+      expect(yearTitle(whole)).toStrictEqual({ name: "全天候 × 穩定", reason: "午後、黃金時段和深夜都有播，平均每週 4.1 場" });
+    });
+
+    it.each<[which: string, shares: Shares, bands: string]>([
+      ["the morning", [0, 0.3, 0.4, 0.3], "午後、黃金時段和深夜"],
+      ["the afternoon", [0.3, 0, 0.4, 0.3], "晨間、黃金時段和深夜"],
+      ["the prime time", [0.3, 0.4, 0, 0.3], "晨間、午後和深夜"],
+      ["the night", [0.2, 0.4, 0.4, 0], "晨間、午後和黃金時段"],
+    ])("names the other three bands of a channel with no stream in %s, in the order of the day", (_which, shares, bands) => {
+      expect(reasonOf(shares)).toBe(`3/15 起，${bands}都有播，平均每週 6.3 場`);
+      expect(reasonOf(shares, "2026-01-01")).toBe(`${bands}都有播，平均每週 6.3 場`);
+    });
+
+    // Only an operator's override can make a channel with streams in two bands, or in one, 全天候: with so few bands no share can stay under its threshold.
+    it.each<[shares: Shares, bands: string]>([
+      [[0, 0.5, 0, 0.5], "午後和深夜"],
+      [[0.5, 0, 0.5, 0], "晨間和黃金時段"],
+      [[0.3, 0.7, 0, 0], "晨間和午後"],
+      [[0, 0, 0.4, 0.6], "黃金時段和深夜"],
+    ])("names the two bands that have streams of %j with 「和」 between them", (shares, bands) => {
+      expect(reasonOf(shares)).toBe(`3/15 起，${bands}都有播，平均每週 6.3 場`);
+      expect(reasonOf(shares, "2026-01-01")).toBe(`${bands}都有播，平均每週 6.3 場`);
+    });
+
+    it.each<[shares: Shares, band: string]>([
+      [[1, 0, 0, 0], "晨間"],
+      [[0, 1, 0, 0], "午後"],
+      [[0, 0, 1, 0], "黃金時段"],
+      [[0, 0, 0, 1], "深夜"],
+    ])("says that a channel with streams in one band only streams there: %j", (shares, band) => {
+      expect(reasonOf(shares)).toBe(`3/15 起，只在${band}播，平均每週 6.3 場`);
+      expect(reasonOf(shares, "2026-01-01")).toBe(`只在${band}播，平均每週 6.3 場`);
+    });
+
+    // The sentence goes by the whole percents that the member card prints beside it, which the largest remainder method gives (the platform bar's way), and not
+    // by each share rounded on its own: 0.004 beside 0.333 and 0.663 is 1%, since the spare point goes to its remainder, and 0.005 beside 0.497 and 0.498 is
+    // 0%, since the two spare points go to theirs, where rounded alone 0.005 would be 1%.
+    it("names a band that the card shows above 0% and leaves out one it shows at 0%, as the largest remainder decides", () => {
+      expect(reasonOf([0, 0.004, 0.333, 0.663])).toBe("3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場");
+      expect(reasonOf([0, 0.004, 0.498, 0.498])).toBe("3/15 起，黃金時段和深夜都有播，平均每週 6.3 場");
+      expect(reasonOf([0, 0.005, 0.497, 0.498])).toBe("3/15 起，黃金時段和深夜都有播，平均每週 6.3 場");
+    });
+
+    it("gives the cadence in the name, the sticker, and the window's start, along with the bands", () => {
+      const title = yearTitle(edgeWith([0, 0.3, 0.4, 0.3]));
+      expect(title).toStrictEqual({ name: "全天候 × 高頻", reason: "3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場", sticker: "歌回系" });
+    });
+  });
+
+  it("titles a debut year 初登場 from its milestones, or from its badge when that card is hidden", () => {
+    const DEBUT = { name: "初登場", reason: "8/20 出道" };
+    expect(yearTitle(yearDebutDocument())).toStrictEqual(DEBUT);
+    // The VTuber hid the milestones card: its block is null, and the debut badge still has the day.
+    const hidden = yearDebutDocument();
+    hidden.cards = hidden.cards.filter((id) => id !== "milestones");
+    hidden.milestones = null;
+    expect(yearTitle(hidden)).toStrictEqual(DEBUT);
+    // The milestone has the day by itself: with the badges hidden as well, it is still the title.
+    const noBadges = yearDebutDocument();
+    noBadges.cards = noBadges.cards.filter((id) => id !== "badges");
+    noBadges.badges = null;
+    expect(yearTitle(noBadges)).toStrictEqual(DEBUT);
+    // A debut year that has an archetype is titled by it, as every year with one is.
+    const typed = yearDebutDocument();
+    typed.archetype = yearDocument().archetype;
+    expect(yearTitle(typed)).toStrictEqual(ARCHETYPE);
+  });
+
+  // The day of the debut is the milestone's, and the debut badge's only where the milestones card is hidden: a document whose two days differ is
+  // titled by the milestone's day, and by the badge's once the milestones are gone.
+  it("takes the day of the debut from its milestone when its badge gives another day", () => {
+    const apart = yearDebutDocument();
+    const badge = apart.badges?.find((entry) => entry.id === "debut");
+    expect(badge).toBeDefined();
+    badge!.from = "2026-08-21";
+    badge!.to = "2026-08-21";
+    expect(apart.milestones?.find((entry) => entry.type === "debut")?.date).toBe("2026-08-20");
+    expect(yearTitle(apart)).toStrictEqual({ name: "初登場", reason: "8/20 出道" });
+    apart.cards = apart.cards.filter((id) => id !== "milestones");
+    apart.milestones = null;
+    expect(yearTitle(apart)).toStrictEqual({ name: "初登場", reason: "8/21 出道" });
+  });
+
+  it("has no title for a year with neither an archetype nor a debut", () => {
+    // The fixture year without its archetype: its milestone is an anniversary and it has no debut badge.
+    const plainYear = yearDocument();
+    plainYear.archetype = null;
+    expect(yearTitle(plainYear)).toBeNull();
+    // The debut year with both the milestones and the badges hidden has nothing that says it debuted.
+    const hidden = yearDebutDocument();
+    hidden.milestones = null;
+    hidden.badges = null;
+    expect(yearTitle(hidden)).toBeNull();
+  });
+});
+
+// The bands of the day that a channel has streams in, which the year's reason and the member card's note both say (`bandsStreamed`). A band has streams when the
+// whole percent that the member card prints for it is above 0: the percents of the thousandths that the Worker wrote, by the largest remainder method.
+describe("the bands a channel has streams in", () => {
+  /** The fixture year's archetype, 全天候, with these shares of the day. */
+  const archetypeOf = (morning: number, afternoon: number, prime: number, night: number): Archetype => {
+    const archetype = yearDocument().archetype!;
+    return { ...archetype, time: "allday", evidence: { ...archetype.evidence, shares: { morning, afternoon, prime, night } } };
+  };
+
+  it("gives the whole percent of each band in the order of the day, which add up to 100", () => {
+    expect(bandPercents(yearDocument().archetype!)).toEqual([
+      { band: "morning", percent: 3 }, { band: "afternoon", percent: 15 }, { band: "prime", percent: 57 }, { band: "night", percent: 25 },
+    ]);
+    // Rounding each one alone would give 13, 13, 38 and 38, which is 102. The spare points go by the largest fractions, the earlier one first.
+    expect(bandPercents(archetypeOf(0.125, 0.125, 0.375, 0.375)).map(({ percent }) => percent)).toEqual([13, 13, 37, 37]);
+    // The shares that the Worker writes are rounded to thousandths, so they can add up to a little under 1 or over it.
+    expect(bandPercents(archetypeOf(0.1, 0.2, 0.3, 0.399)).map(({ percent }) => percent)).toEqual([10, 20, 30, 40]);
+    expect(bandPercents(archetypeOf(0.334, 0.334, 0.167, 0.167)).map(({ percent }) => percent)).toEqual([33, 33, 17, 17]);
+  });
+
+  it("says 「每個時段都有播」 of four bands, and names three or two, with 「和」 before the last", () => {
+    expect(bandsStreamed(archetypeOf(0.12, 0.3, 0.33, 0.25))).toEqual({ clause: "每個時段都有播", several: true });
+    expect(bandsStreamed(archetypeOf(0, 0.3, 0.4, 0.3))).toEqual({ clause: "午後、黃金時段和深夜都有播", several: true });
+    expect(bandsStreamed(archetypeOf(0.2, 0.4, 0.4, 0))).toEqual({ clause: "晨間、午後和黃金時段都有播", several: true });
+    expect(bandsStreamed(archetypeOf(0, 0.5, 0, 0.5))).toEqual({ clause: "午後和深夜都有播", several: true });
+  });
+
+  it("says of one band alone that the channel streams only there, and that it is not several", () => {
+    expect(bandsStreamed(archetypeOf(0, 0, 0, 1))).toEqual({ clause: "只在深夜播", several: false });
+    expect(bandsStreamed(archetypeOf(0, 0, 1, 0))).toEqual({ clause: "只在黃金時段播", several: false });
+  });
+
+  // A share that the Worker writes is a thousandth or more, and the percent that the card prints can still be 0, as a band of 0.004 is beside two of 0.498.
+  it("counts a band by its percent on the card, and not by its share", () => {
+    expect(bandPercents(archetypeOf(0, 0.004, 0.498, 0.498)).map(({ percent }) => percent)).toEqual([0, 0, 50, 50]);
+    expect(bandsStreamed(archetypeOf(0, 0.004, 0.498, 0.498)).clause).toBe("黃金時段和深夜都有播");
+    expect(bandPercents(archetypeOf(0, 0.004, 0.333, 0.663)).map(({ percent }) => percent)).toEqual([0, 1, 33, 66]);
+    expect(bandsStreamed(archetypeOf(0, 0.004, 0.333, 0.663)).clause).toBe("午後、黃金時段和深夜都有播");
+    // A tie in the remainders gives the spare point to the earlier band: 0.005 and 0.495 are 1% and 49% beside a band of 0.5.
+    expect(bandPercents(archetypeOf(0, 0.005, 0.495, 0.5)).map(({ percent }) => percent)).toEqual([0, 1, 49, 50]);
+    expect(bandsStreamed(archetypeOf(0, 0.005, 0.495, 0.5)).clause).toBe("午後、黃金時段和深夜都有播");
+  });
+
+  // The Worker never writes shares of nothing, since a stream has some time. A document that does has no band to name, so the clause is 「每個時段都有播」.
+  it("says 「每個時段都有播」 of a document whose shares are all 0, which has no band to name", () => {
+    expect(bandsStreamed(archetypeOf(0, 0, 0, 0))).toEqual({ clause: "每個時段都有播", several: true });
+  });
+});
+
 describe("titleOf", () => {
   it("is a month's title", () => {
     expect(titleOf(recapContext(monthDocument()))).toEqual({ name: "500 場紀念", reason: "11/24 是 timeline 上的第 500 場" });
@@ -326,8 +557,11 @@ describe("titleOf", () => {
     expect(titleOf(recapContext(doc))).toEqual({ name: "天天見", reason: "11/3 到 11/16 天天開台" });
   });
 
-  it("gives a year no title in this release", () => {
-    expect(titleOf(recapContext(yearDocument()))).toBeNull();
+  it("is a year's title", () => {
+    for (const doc of [yearDocument(), yearEdgeDocument(), yearDebutDocument()]) {
+      expect(titleOf(recapContext(doc))).not.toBeNull();
+      expect(titleOf(recapContext(doc))).toStrictEqual(yearTitle(doc));
+    }
   });
 });
 
@@ -393,11 +627,18 @@ describe("the list of titles", () => {
 
 describe("the words of the titles", () => {
   it("keep to the third person and to words that are fair to the VTuber, with no no-break spaces", () => {
-    const earned = [...CASES, ...EDGES].map(([, change]) => {
+    const months = [...CASES, ...EDGES].map(([, change]) => {
       const doc = plain();
       change(doc);
       return monthTitle(doc);
     });
+    // The reasons of a 全天候 year that names the bands it streams in: three, two and one.
+    const allday = ([[0, 0.3, 0.4, 0.3], [0, 0.5, 0, 0.5], [0, 0, 0, 1]] as const).map(([morning, afternoon, prime, night]) => {
+      const doc = yearEdgeDocument();
+      doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
+      return yearTitle(doc);
+    });
+    const earned = [...months, ...[yearDocument(), yearEdgeDocument(), yearDebutDocument()].map(yearTitle), ...allday];
     const words = [...MONTH_TITLES.flatMap(wordsOf), ...earned.flatMap(wordsOf)];
     expect(earned.every((title) => title !== null && title.name !== "" && title.reason !== "")).toBe(true);
     expect(words.length).toBeGreaterThan(100);

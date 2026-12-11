@@ -189,7 +189,7 @@ export function badgesView(ctx: RecapContext): BadgesView {
 
 /**
  * The collector's card (spec §7.10), which closes the deck of a month and of a year, and is the share image of the period in three sizes (spec §11).
- * It has the number of the card and its period, the VTuber's name, the title that the month earned and what earned it, the three numbers, and the
+ * It has the number of the card and its period, the VTuber's name, the title of the period and what earned it, the three numbers, and the
  * address and the note on them. The photo is the avatar.
  *
  * `hours`, `boxes`, `archetype`, `coverage` and `footnote` are not the card's. They are what the link preview of the year reads (OgImages.tsx,
@@ -207,7 +207,10 @@ export interface SummaryView extends CardBase {
   period: string;
   /** What the title is the title of, and so what leads into it: 「11 月的稱號」, 「2026 年的稱號」. A card with no title does not draw it. */
   titleLabel: string;
-  /** The title of the month and what earned it (spec §9.1), or null: a month that earns none, and a year, which has no title until release 2. */
+  /**
+   * The title of the period and what earned it (spec §9.1, §9.2), or null: a month that earns none, and a year with no archetype that is not
+   * the year of the debut.
+   */
   title: RecapTitle | null;
   /**
    * The numbers of the card, in the order it draws them: the hours, the streams, and the longest stream where there is one. The longest stream is
@@ -227,7 +230,7 @@ export interface SummaryView extends CardBase {
 
 /**
  * The period in one card, which is also the share image (UI §6.14, spec §7.10). The hours come first, then the streams and the longest of them,
- * and the card gives a month its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
+ * and the card gives the period its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
  * The hours of the card and of its share line are the totals card's (`totalHours`): whole, or with one decimal where whole hours would print 0 or
  * less than the longest stream beside them. The link preview's fields are written as they were: the whole hours, two boxes under them and a third
  * for a year's longest stream, and the archetype.

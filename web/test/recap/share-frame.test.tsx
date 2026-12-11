@@ -7,7 +7,7 @@ import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import type { DeckCardId, RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView, type CardView } from "@/lib/recap/views/labels";
-import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import {
   RING_UTILITY,
   expectImageSafe,
@@ -554,13 +554,29 @@ describe("the landscape image", () => {
     expect(within(root).getByTestId("share-landscape")).toHaveClass("text-surface-fg");
   });
 
-  it("counts a year as it counts a month, and has no title for the left", () => {
+  // Spec §9.2: a year is counted as a month is, and titled by its archetype. The 歌回系 sticker of a channel that sings follows the title, as on
+  // the card, and sits over the avatar's bottom-right: out of the flow, against the column, whose first child is the avatar of 96 px, from the lower
+  // half of the avatar down, and at the column's right, which is 14 px past the avatar's. jsdom lays nothing out, so these are the classes that put it there.
+  it("titles a year's landscape with its archetype and its sticker", () => {
     const node = landscape(ctx);
     expect(within(node).getByTestId("landscape-hours")).toHaveTextContent("512小時");
     expect(within(node).getByTestId("landscape-more")).toHaveTextContent("182 場直播 · 最長 11.6 小時");
-    expect(within(node).queryByTestId("landscape-title")).toBeNull();
-    expect(testIds(within(node).getByTestId("landscape-identity"))).toEqual(["palette-avatar", "landscape-name"]);
     expect(within(node).getByTestId("landscape-url")).toHaveTextContent("timeline.oshi.tw/recap/2026/mina");
+    expect(within(node).getByTestId("landscape-title").textContent).toBe("黃金時段 × 穩定");
+    expect(testIds(within(node).getByTestId("landscape-identity"))).toEqual(["palette-avatar", "landscape-name", "landscape-title"]);
+    cleanup();
+    const left = within(landscape(recapContext(yearEdgeDocument()))).getByTestId("landscape-identity");
+    expect(testIds(left)).toEqual(["palette-avatar", "landscape-name", "landscape-title", "landscape-sticker"]);
+    expect(within(left).getByTestId("landscape-title").textContent).toBe("全天候 × 高頻");
+    const sticker = within(left).getByTestId("landscape-sticker");
+    expect(sticker.textContent).toBe("歌回系");
+    expect(sticker).toHaveClass("rounded-full", "bg-[#FDE68A]", "text-recap-ink", "rotate-[6deg]", "whitespace-nowrap", "text-[11px]", "absolute");
+    expect(left).toHaveClass("relative");
+    expect(left.firstElementChild).toHaveClass("h-[96px]", "w-[96px]");
+    const top = Number(/(?:^|\s)top-\[(\d+)px\](?:\s|$)/.exec(sticker.className)?.[1]);
+    expect(top).toBeGreaterThanOrEqual(48);
+    expect(top).toBeLessThanOrEqual(78);
+    expect(sticker.className).toMatch(/(^|\s)right-(\d|\[)/);
   });
 
   // Review Focus 4: a month that earns no title has no line for it, and no placeholder in its place.
@@ -632,7 +648,7 @@ describe("the landscape image", () => {
 
   // R17: the picture is drawn in the tokens of its surface and the roles of its palette, as the card is, and not in the night's fixed colours.
   it("is painted in the surface's tokens and the palette's roles, with none of the night's colours, no gradient text and no bold", () => {
-    for (const context of [ctx, monthCtx, recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
+    for (const context of [ctx, monthCtx, recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
       const node = landscape(context);
       expectOnlyRolesAndFixedColours(node);
       expect(node.outerHTML).not.toMatch(/#(?:F8FAFC|CBD5E1|A5B4CB|E2E8F0)|recap-gradient-text|font-(?:bold|black)|landscape-pill/i);
@@ -649,7 +665,7 @@ describe("the landscape image", () => {
 
   // R22: a picture scales down but keeps to 10 px, which is 30 px of the image.
   it("sets nothing under 10 px", () => {
-    for (const context of [ctx, monthCtx, recapContext(untitledMonthDocument()), named(NAME_22)]) {
+    for (const context of [ctx, monthCtx, recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_22)]) {
       const sizes = sizesIn(landscape(context));
       expect(sizes.length).toBeGreaterThan(5);
       for (const size of sizes) expect(size).toBeGreaterThanOrEqual(10);

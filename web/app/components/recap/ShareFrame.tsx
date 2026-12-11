@@ -88,7 +88,9 @@ function Foot({ summary }: { summary: SummaryView }) {
 
 /**
  * The summary's landscape image (spec §11): the collector's card as a picture of 400 x 210, on its light paper. On the left, the avatar in a circle
- * of 96 px, the name and the title the month earned, in the palette's base (a month that earns none has no line for it, and nothing in its place).
+ * of 96 px, the name and the title of the period, in the palette's base (a period with no title has no line for it, and nothing in its place). A
+ * year whose archetype has the karaoke flavour has the card's 歌回系 sticker as well, at 11 px and tilted as on the card, over the avatar's
+ * bottom-right: the column is its containing block, and the avatar is the column's first 96 px.
  * On the right, the period, 「2026 年 11 月」, the hours at 44 px with 「小時」, the other two numbers on one line, 「18 場直播 · 最長 8.0 小時」, and the
  * address and the note on the numbers. The period is the cover's period line scaled down, 13 px for 16, on one line and with its numbers held to their
  * units, and heads the column: the picture names its month. It is drawn from the stats of the summary view, so it says what the card says; the link
@@ -101,15 +103,17 @@ function Foot({ summary }: { summary: SummaryView }) {
  *
  * The name is two lines at most and never cut up to the longest that is published (R19): it breaks as a headline does (HEADLINE, R25) in the 124 px
  * of the column, and only a name beyond that is cut to two lines, with the 「…」 of a clamp on an element that holds nothing but text (R39). The
- * whole of it is in `title`. The title does not wrap: the longest the rules write, 「2,000 小時紀念」, is 88 px at 12 px, with 20 px of padding.
+ * whole of it is in `title`. The title does not wrap: the longest of all, a year's 「黃金時段 × 穩定」, is 107 px at 12 px with its 20 px of padding,
+ * and a month's longest, 「2,000 小時紀念」, 88 (measured in Chromium).
  */
 function Landscape({ summary }: { summary: SummaryView }) {
   const [hours, sessions, longest] = summary.stats;
   const more = [sessions && `${sessions.value} ${sessions.label}`, longest && `最長 ${longest.value} 小時`].filter(Boolean).join(" · ");
   const tier = nameTier(summary.name);
+  const sticker = summary.title?.sticker;
   return (
     <div data-testid="share-landscape" className="relative flex h-full items-center gap-4 px-3.5 py-3.5 text-surface-fg">
-      <div data-testid="landscape-identity" className="flex w-[124px] flex-none flex-col items-center gap-1.5 text-center">
+      <div data-testid="landscape-identity" className="relative flex w-[124px] flex-none flex-col items-center gap-1.5 text-center">
         <PaletteAvatar
           src={summary.avatar}
           name={summary.name}
@@ -130,6 +134,14 @@ function Landscape({ summary }: { summary: SummaryView }) {
             className="max-w-full rounded-full bg-recap-base px-2.5 py-0.5 text-[12px] leading-[1.3] whitespace-nowrap text-recap-on-base"
           >
             {summary.title.name}
+          </p>
+        )}
+        {sticker !== undefined && (
+          <p
+            data-testid="landscape-sticker"
+            className="absolute top-[70px] right-0 rotate-[6deg] rounded-full bg-[#FDE68A] px-2 py-0.5 text-[11px] leading-[1.3] whitespace-nowrap text-recap-ink"
+          >
+            {sticker}
           </p>
         )}
       </div>

@@ -389,11 +389,11 @@ describe("the summary card, which is the collector's card", () => {
     expect(sum.stats).toEqual([{ value: "60", label: "小時" }, { value: "18", label: "場直播" }, { value: "8.0", label: "小時的最長一場" }]);
   });
 
-  it("is the year's the same way: its own number and label, the three numbers, and no title yet", () => {
+  it("is the year's the same way: its own number and label, the three numbers, and the title of its archetype", () => {
     const sum = summaryView(recapContext());
     expect(sum).toMatchObject({
       id: "summary", label: "收藏卡", headline: "汐月ミナ的 2026", shareLine: "播了 512 小時、開了 182 場",
-      no: "No.2026", titleLabel: "2026 年的稱號", title: null,
+      no: "No.2026", titleLabel: "2026 年的稱號", title: { name: "黃金時段 × 穩定", reason: "10 月起，六成的時間在黃金時段播，平均每週 4.1 場" },
       url: "timeline.oshi.tw/recap/2026/mina", note: "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
     });
     expect(sum.stats).toEqual([{ value: "512", label: "小時" }, { value: "182", label: "場直播" }, { value: "11.6", label: "小時的最長一場" }]);

@@ -4,7 +4,7 @@
 import { BOTH_SEGMENT_MIN_SHARE } from "../config";
 import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, wholeHours } from "../format";
 import type { Crossed, MilestoneEntry, Period, PlatformCount, StreamRef } from "../types";
-import { periodWords, streamLink, type CardBase, type RecapContext, type StreamLink } from "./context";
+import { periodWords, streamLink, windowStart, type CardBase, type RecapContext, type StreamLink } from "./context";
 
 /** One row of a bar list: its name, the number written at its right, and how long its bar runs, from 0 to 1. */
 export interface Bar { label: string; value: string; ratio: number }
@@ -112,11 +112,10 @@ export function platformsView(ctx: RecapContext): PlatformsView {
   const twitchRow = platformRow("Twitch", twitch, percentOf("twitch") + percentOf("both"));
   const legendOf = (row: PlatformRow) => `${row.platform} · ${row.sessions} · ${row.hours}`;
 
-  // A window that starts with the period is the period. Otherwise it starts on the 1st of a month or on some other day.
-  const startsLate = compared.from > doc.period.from;
-  let start: string = words.span;
-  if (startsLate) start = compared.from.slice(8) === "01" ? `${Number(compared.from.slice(5, 7))} 月起` : `${monthDay(compared.from)} 起`;
-  const headline = `${start}，${tenthsWords(twitch.minutes / union)}的時間在 Twitch`;
+  // A window that starts with the period is the period, 「這一年」. Otherwise it is named by where it starts (windowStart).
+  const start = windowStart(compared.from, doc.period);
+  const startsLate = start !== null;
+  const headline = `${start ?? words.span}，${tenthsWords(twitch.minutes / union)}的時間在 Twitch`;
 
   const hours = formatCount(wholeHours(union));
   // Twitch's note is for a window that starts where Twitch's data does. One that starts later, with the channel's first stream, is not Twitch's doing.

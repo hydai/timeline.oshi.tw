@@ -15,7 +15,7 @@ import type { Badge } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { milestonesView, platformsView, seriesView } from "@/lib/recap/views/content";
 import { archetypeView, badgesView, cardViews, summaryView, type ArchetypeView } from "@/lib/recap/views/labels";
-import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
@@ -1094,6 +1094,20 @@ describe("the collector's card", () => {
     expect([...reason.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
   });
 
+  // An allday channel with no stream in one band has the bands that it streams in named in its reason, in the order of the day, in the three sizes of the card.
+  it.each(MODES)("says in the reason of the %s card which bands an allday year has streams in", (mode) => {
+    const three = yearEdgeDocument();
+    three.archetype!.evidence.shares = { morning: 0, afternoon: 0.3, prime: 0.4, night: 0.3 };
+    const { unmount } = render(collector(mode, recapContext(three)));
+    const reason = screen.getByTestId("summary-reason");
+    expect(byWholeText("3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場")).toBe(reason);
+    expect([...reason.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["3/15 起", "6.3 場"]);
+    unmount();
+    // The same year with a stream in every band says 「每個時段都有播」.
+    render(collector(mode, recapContext(yearEdgeDocument())));
+    expect(byWholeText("3/15 起，每個時段都有播，平均每週 6.3 場")).toBe(screen.getByTestId("summary-reason"));
+  });
+
   // Review Focus 4: a channel added in the middle of the month, with no other title, has no title block at all; the photo takes its room, and no
   // line says that there is no title.
   it("leaves the title block out when the month has none, and the photo grows into its room", () => {
@@ -1114,12 +1128,69 @@ describe("the collector's card", () => {
     expect([...screen.getByTestId("summary-body").children].map((part) => part.getAttribute("data-testid"))).toEqual(["summary-heading", "summary-stats", "summary-foot"]);
   });
 
-  it.each(MODES)("leaves the title block out of a year, which has no title yet, in the %s card", (mode) => {
-    render(collector(mode, recapContext()));
-    expect(screen.queryByTestId("summary-title")).toBeNull();
-    expect(screen.queryByTestId("summary-label")).toBeNull();
-    expect(screen.getByTestId("summary-no")).toHaveTextContent("No.2026");
-    expect(statsOf()).toEqual([["512", "小時"], ["182", "場直播"], ["11.6", "小時的最長一場"]]);
+  // Spec §9.2 and Review Focus 1: a year with no archetype that is not the year of the debut has no title, and its card none of the title block.
+  it("gives a year with no archetype and no debut no title, and the card no title block", () => {
+    const plainYear = yearDocument();
+    plainYear.cards = plainYear.cards.filter((id) => id !== "archetype");
+    plainYear.archetype = null;
+    // The debut year with its milestones and its badges hidden: nothing says it debuted.
+    const hiddenDebut = yearDebutDocument();
+    hiddenDebut.cards = hiddenDebut.cards.filter((id) => id !== "milestones" && id !== "badges");
+    hiddenDebut.milestones = null;
+    hiddenDebut.badges = null;
+    for (const doc of [plainYear, hiddenDebut]) {
+      const ctx = recapContext(doc);
+      expect(summaryView(ctx).title).toBeNull();
+      for (const mode of MODES) {
+        const { container, unmount } = render(collector(mode, ctx));
+        for (const id of ["summary-label", "summary-title", "summary-pill", "summary-sticker", "summary-reason"]) expect(screen.queryByTestId(id), `${mode} ${id}`).toBeNull();
+        expect(container).not.toHaveTextContent(/稱號/);
+        expect(screen.getByTestId("summary-no")).toHaveTextContent("No.2026");
+        expect(statsOf(), mode).toEqual([["512", "小時"], ["182", "場直播"], ["11.6", "小時的最長一場"]]);
+        expect([...screen.getByTestId("summary-body").children].map((part) => part.getAttribute("data-testid"))).toEqual(["summary-heading", "summary-stats", "summary-foot"]);
+        unmount();
+      }
+    }
+  });
+
+  // The title pill takes the card's width, so the sticker of a channel that sings sits on the photo's bottom-right corner, tilted 6°. In the DOM it
+  // follows the pill, so a screen reader reads 「全天候 × 高頻」 and then 「歌回系」, and then the reason. jsdom lays nothing out, so this holds the classes that
+  // put it there: it is out of the flow, against the body, which begins where the photo ends, and its bottom is above the body's top edge, at the right.
+  it("puts the 歌回系 sticker over the photo, after the title in reading order, in every mode", () => {
+    const edge = recapContext(yearEdgeDocument());
+    for (const [mode, size] of [["page", 13], ["story", 13], ["post", 11]] as const) {
+      const { unmount } = render(collector(mode, edge));
+      const pill = screen.getByTestId("summary-pill");
+      const sticker = screen.getByTestId("summary-sticker");
+      expect(pill, mode).toHaveTextContent("全天候 × 高頻");
+      expect(sticker.textContent, mode).toBe("歌回系");
+      const order = [...screen.getByTestId("summary").querySelectorAll("[data-testid^='summary-']")].map((part) => part.getAttribute("data-testid"));
+      expect(order.filter((id) => ["summary-label", "summary-pill", "summary-sticker", "summary-reason"].includes(id!)), mode).toEqual(["summary-label", "summary-pill", "summary-sticker", "summary-reason"]);
+      expect(pill.nextElementSibling, mode).toBe(sticker);
+      expect(byWholeText("3/15 起，每個時段都有播，平均每週 6.3 場")).toBe(screen.getByTestId("summary-reason"));
+      // In ink on the sticker yellow, tilted 6°, on one line, at 13 px on the page and in the story and at 11 in the post. A word, not a decoration.
+      expect(sticker, mode).toHaveClass("rounded-full", "bg-[#FDE68A]", "text-recap-ink", "rotate-[6deg]", "whitespace-nowrap");
+      expect(sizeOf(sticker), mode).toBe(size);
+      expect(sticker, mode).not.toHaveAttribute("aria-hidden");
+      // Over the photo's bottom-right corner.
+      const body = screen.getByTestId("summary-body");
+      expect(sticker, mode).toHaveClass("absolute");
+      expect(body, mode).toHaveClass("relative");
+      expect(body.previousElementSibling, mode).toBe(screen.getByTestId("summary-photo"));
+      for (let between = sticker.parentElement!; between !== body; between = between.parentElement!) {
+        expect(between.className, `${mode}: nothing between the sticker and the body is positioned`).not.toMatch(/(^|\s)(relative|absolute|fixed|sticky)(\s|$)/);
+      }
+      expect(sticker.className, mode).toMatch(/(^|\s)bottom-\[calc\(100%\+\d+px\)\](\s|$)/);
+      expect(sticker.className, mode).toMatch(/(^|\s)right-(\d|\[)/);
+      unmount();
+    }
+    // A year whose archetype has no flavour, and a month, have no sticker.
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { unmount } = render(collector("page", ctx));
+      expect(screen.getByTestId("summary-pill")).toBeInTheDocument();
+      expect(screen.queryByTestId("summary-sticker")).toBeNull();
+      unmount();
+    }
   });
 
   // Review Focus 5 and R19: a long name is two lines at most, balanced. The longest that is published is never cut; a name beyond it is cut to two
@@ -1246,7 +1317,7 @@ describe("the collector's card", () => {
   // Spec §12 and R22: the page and the story keep to the sizes of the spec (nothing under 11 px), and the post, which is smaller, to the least that an
   // image may have (10 px, 30 px in the picture). The title is the card's big word, in the range of the headline for a short one.
   it.each([["page", 11], ["story", 11], ["post", 10]] as const)("sets no word of the %s card under %d px", (mode, least) => {
-    for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(untitledMonthDocument())]) {
+    for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument())]) {
       const { container, unmount } = render(collector(mode, ctx));
       for (const size of sizesIn(container)) expect(size, `${mode}`).toBeGreaterThanOrEqual(least);
       unmount();
@@ -1287,7 +1358,7 @@ describe("the collector's card", () => {
 
   // R15: every colour is a role of the palette, through its token, but the sticker yellow of the pill; the face is white. No bold, no shadow.
   it.each(MODES)("is painted in the palette's roles and the fixed colours alone, in the %s card", (mode) => {
-    for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
+    for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
       const { container, unmount } = render(collector(mode, ctx));
       expectOnlyRolesAndFixedColours(container);
       expect(container.innerHTML).not.toMatch(/shadow|ring-|outline-/);

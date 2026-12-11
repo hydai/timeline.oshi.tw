@@ -26,6 +26,8 @@ interface Look {
   title: { normal: string; long: string };
   /** The star in the pill of the title, in px. */
   star: number;
+  /** The 歌回系 sticker on the photo. */
+  sticker: string;
   reason: string;
   number: string;
   stat: string;
@@ -69,6 +71,7 @@ const LOOK: Record<CardMode, Look> = {
     label: "text-[13px]",
     title: { normal: "text-[30px]", long: "text-[26px]" },
     star: 24,
+    sticker: "text-[13px]",
     reason: "text-[14px]",
     number: "text-[30px]",
     stat: "text-[12px]",
@@ -84,6 +87,7 @@ const LOOK: Record<CardMode, Look> = {
     label: "text-[13px]",
     title: { normal: "text-[30px]", long: "text-[26px]" },
     star: 24,
+    sticker: "text-[13px]",
     reason: "text-[14px]",
     number: "text-[30px]",
     stat: "text-[12px]",
@@ -99,6 +103,7 @@ const LOOK: Record<CardMode, Look> = {
     label: "text-[11px]",
     title: { normal: "text-[24px]", long: "text-[22px]" },
     star: 20,
+    sticker: "text-[11px]",
     reason: "text-[12px]",
     number: "text-[24px]",
     stat: "text-[10px]",
@@ -109,8 +114,9 @@ const LOOK: Record<CardMode, Look> = {
 /**
  * How wide a title's name may be, in full-width characters (nameUnits), to stay on a line of the pill at the size of a headline. The pill has
  * the card's 252 px less its star, its gap and its padding, which leaves 192 px for the name at 30 px: 6.4 characters. 「1,000 場紀念」 (6.3)
- * fits, and 「2,000 小時紀念」 (7.3), the longest that the rules write, does not, so it is set a size smaller, in the mockup's own 26 px, and not
- * in two lines, which would leave 「紀念」 alone under it.
+ * fits, and 「2,000 小時紀念」 (7.3) does not, so it is set a size smaller, in the mockup's own 26 px, and not in two lines, which would leave
+ * 「紀念」 alone under it. So is a year's archetype of 「全天候」 (6.65) or 「黃金時段」 (7.65): 「黃金時段 × 穩定」, the longest title of all, is 186 px
+ * at 26.
  */
 const LONG_TITLE_UNITS = 6.4;
 
@@ -127,9 +133,11 @@ const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-recap-strong hover:text-rec
  * The collector's card (spec §7.10), which closes a month's deck and a year's, and is the share image of the period: a photo card in the cover's
  * frame, light, with a plate of the VTuber's own colour behind it. The photo is the avatar, with the number of the card on it. Under it the name
  * and what the title is the title of, the title in an ink pill with a star and what earned it, the three numbers over a dashed line, and the
- * address and the note on the numbers. A month that earns no title has none of the title block, and its photo is taller: no label, no pill, no
- * reason, and no line that says there is none. The page has the two links to how the numbers are counted under the card, not on it, as the card
- * is an image and a link would not be; the story and the post (UI §7.4) are the same face with nothing to press.
+ * address and the note on the numbers. The title is the one the month earned (spec §9.1) or the year's archetype (§9.2), and the 歌回系 sticker of a
+ * karaoke year is read right after it but drawn over the photo's bottom-right corner, tilted, placed against the body that starts where the
+ * photo ends. A period with no title has none of the title block, and its photo is taller: no label, no pill, no reason, and no line that says
+ * there is none. The page has the two links to how the numbers are counted under the card, not on it, as the card is an image and a link would
+ * not be; the story and the post (UI §7.4) are the same face with nothing to press.
  *
  * The name is never cut up to the longest that is published (Ruling R19): it is two lines at most, between its words and balanced (HEADLINE,
  * R25), the whole of it in `title`. Only a name beyond that, which no channel has today, is cut to two lines, with the 「…」 that a clamp draws,
@@ -162,7 +170,8 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                 {view.no}
               </p>
             </div>
-            <div data-testid="summary-body" className={`flex flex-none flex-col ${look.body} text-recap-ink`}>
+            {/* The body is positioned: the sticker of the title is placed against it, over the photo that ends where the body begins. */}
+            <div data-testid="summary-body" className={`relative flex flex-none flex-col ${look.body} text-recap-ink`}>
               {/* The label gives a screen reader the headline whole, and the name and the label are two blocks to a browser. */}
               <h2 data-testid="summary-heading" aria-label={view.headline} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span
@@ -189,6 +198,15 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                       <NoBreakUnits text={title.name} />
                     </span>
                   </p>
+                  {/* Read right after the title, and drawn over the photo's bottom-right corner, 10 px above the body's top edge. */}
+                  {title.sticker !== undefined && (
+                    <p
+                      data-testid="summary-sticker"
+                      className={`absolute right-3 bottom-[calc(100%+10px)] rotate-[6deg] rounded-full bg-[#FDE68A] px-2.5 py-1 ${look.sticker} leading-[1.3] whitespace-nowrap text-recap-ink`}
+                    >
+                      {title.sticker}
+                    </p>
+                  )}
                   <p data-testid="summary-reason" className={`${look.reason} leading-[1.45] text-balance text-recap-ink`}>
                     <NoBreakUnits text={title.reason} />
                   </p>

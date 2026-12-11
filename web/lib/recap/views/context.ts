@@ -55,6 +55,16 @@ export function periodWords(period: Period): PeriodWords {
 }
 
 /**
+ * Where a window of the period starts, at the head of a sentence: 「10 月起」 for a window from the 1st of a month, 「3/15 起」 from any
+ * other day, 1/15 included, and null for one that starts with the period, which is the period itself. The platform card and the year's
+ * title start their sentences with it, so the two say a start the same way.
+ */
+export function windowStart(from: string, period: Period): string | null {
+  if (from <= period.from) return null;
+  return from.slice(8) === "01" ? `${Number(from.slice(5, 7))} 月起` : `${monthDay(from)} 起`;
+}
+
+/**
  * The cards of the deck, by the id that is their address (`#tease`) and their share image's name. These are the document's cards, but
  * for the two of phase 2 that have no card in the deck (`songs`, `growth`), the records card, which the deck draws as two cards of its own
  * (`longest` and `night`), and the four that the redesign adds to a month: `tease`, `longest`, `night` and `highlight` (spec §7.1). An address
