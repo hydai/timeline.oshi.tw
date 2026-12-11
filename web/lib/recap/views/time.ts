@@ -5,8 +5,8 @@
 // views, which tell each other apart by the `variant` that only the stamp card has.
 import { STREAK_HEADLINE_MIN_DAYS, TITLE_RULES, TYPICAL_START_MIN_SHARE } from "../config";
 import {
-  formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot,
-  taipeiClock, taipeiDate, untilPhrase, weekdayName,
+  formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, parseClock, signOffLateness, signOffParts, spokenHour, spokenSignOff,
+  spokenSlot, taipeiClock, taipeiDate, untilPhrase, weekdayName,
 } from "../format";
 import type { Platform, RecapDocument } from "../types";
 import { shiftDayKey } from "../../time";
@@ -19,13 +19,31 @@ import { periodWords, streamLink, type CardBase, type RecapContext, type StreamL
 const totalHours = (minutes: number): string => (minutes > 0 ? hoursPhrase(minutes) : "0 小時");
 
 export interface RhythmView extends CardBase {
-  id: "rhythm"; weekday: string | null; bars: { hour: number; minutes: number; tip: string }[];
-  peakHour: number; peakNote: string; table: { hour: string; hours: string }[];
+  id: "rhythm";
+  /** 「2026 年，汐月ミナ最常在」: who, which the time finishes. */
+  lead: string;
+  /** The VTuber's name, which the lead carries: the card cuts the lead for a name beyond the longest that is published (nameTier). */
+  name: string;
+  /** The time the card sets large, 「晚上 9 點開台」, or 「晚上 10 點播」 when the starts are scattered. The headline is the sentence, 「最常在晚上 9 點開台」. */
+  big: string;
+  /** What the alarm clock shows: the time of the headline, whether it is night then (a moon beside the clock, or a sun), and its label. */
+  clock: { hour: number; minute: number; night: boolean; ariaLabel: string };
+  weekday: string | null;
+  bars: { hour: number; minutes: number; tip: string }[];
+  peakHour: number; peakNote: string;
+  /** What the chart shows, under its axis. */
+  caption: "每個小時播了多久（台北時間）";
+  /** What the page goes on with after the caption, where a tap on a bar shows its number (UI §6.3). An image has no tap, so it has the caption alone. */
+  hint: "，點長條看數字";
+  table: { hour: string; hours: string }[];
 }
 
 const HOURS_PER_DAY = 24;
 /** The Worker counts the day from 05:00 when two start times tie (data §6.2), so the busiest hour does too. */
 const DAY_STARTS_AT = 5;
+/** The alarm clock has a moon beside it from 18:00 until 05:00, and a sun the rest of the day (spec §8.2). */
+const NIGHT_FROM = 18;
+const NIGHT_UNTIL = 5;
 
 /** `22` → "22:00", and `24` → "24:00" for the end of the last hour. */
 const clockLabel = (hour: number): string => `${String(hour).padStart(2, "0")}:00`;
@@ -58,22 +76,34 @@ function weekdayLine(byWeekday: number[], span: string): string | null {
 
 /**
  * The headline is the typical start (UI §6.3) while it is the start of enough of the sessions, and the busiest hour of
- * `byHour` when the starts are too scattered for it to mean much (decision 8).
+ * `byHour` when the starts are too scattered for it to mean much (decision 8). The card sets it as a lead and the time
+ * (spec §8.2), and its alarm clock shows the same time: the typical start as the Worker wrote it, or the busiest hour
+ * on the hour.
  */
 export function rhythmView(ctx: RecapContext): RhythmView {
   const { doc } = ctx;
   const { rhythm } = doc;
   if (!rhythm) throw new Error("recap card rhythm has no data");
+  const words = periodWords(doc.period);
   const byHour = Array.from({ length: HOURS_PER_DAY }, (_, hour) => rhythm.byHour[hour] ?? 0);
   const peakHour = peakHourOf(byHour);
-  const typical = rhythm.typicalStart.share >= TYPICAL_START_MIN_SHARE ? spokenSlot(rhythm.typicalStart.time) : "";
-  const headline = typical === "" ? `最常在${spokenHour(peakHour)}播` : `最常在${typical}開台`;
+  const start = rhythm.typicalStart.share >= TYPICAL_START_MIN_SHARE ? parseClock(rhythm.typicalStart.time) : null;
+  const [clockHour, clockMinute] = start ?? [peakHour, 0];
+  const spoken = start ? spokenSlot(rhythm.typicalStart.time) : spokenHour(peakHour);
+  const big = start ? `${spoken}開台` : `${spoken}播`;
+  const headline = `最常在${big}`;
   return {
     id: "rhythm", label: "作息", headline, shareLine: headline,
-    weekday: weekdayLine(rhythm.byWeekday, periodWords(doc.period).span),
+    lead: `${words.when}，${doc.channel.displayName}最常在`, name: doc.channel.displayName, big,
+    clock: {
+      hour: clockHour, minute: clockMinute, night: clockHour >= NIGHT_FROM || clockHour < NIGHT_UNTIL, ariaLabel: `鬧鐘指著${spoken}`,
+    },
+    weekday: weekdayLine(rhythm.byWeekday, words.span),
     bars: byHour.map((minutes, hour) => ({ hour, minutes, tip: `${clockLabel(hour)}–${clockLabel(hour + 1)}：${totalHours(minutes)}` })),
     peakHour,
     peakNote: `${spokenHour(peakHour)}播最多`,
+    caption: "每個小時播了多久（台北時間）",
+    hint: "，點長條看數字",
     table: byHour.map((minutes, hour) => ({ hour: clockLabel(hour), hours: totalHours(minutes) })),
   };
 }

@@ -3,7 +3,7 @@ import {
   calendarView, dayLevel, longestView, nightView, rhythmView, stampsView,
   type CalendarMonth, type CalendarView, type LongestView, type NightView, type RhythmView, type StampDay, type StampsView,
 } from "@/lib/recap/views/time";
-import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
+import { monthDocument, recapContext, twitch, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.3 to §6.5, §10 and §12 and from plan decisions 7, 8 and 9, so a
@@ -36,6 +36,55 @@ describe("the rhythm card", () => {
   it("falls back to the busiest hour when the typical start is too thin", () => {
     const loose = yearDocument(); loose.rhythm!.typicalStart.share = 0.18;
     expect(rhythmView(recapContext(loose)).headline).toBe("最常在晚上 10 點播");
+  });
+
+  // Spec §8.2: the card sets who and when apart, the lead and the time large; the headline is still the sentence that a share says.
+  it("leads with who and sets the start time large, and keeps the sentence for sharing", () => {
+    expect(rhythmView(recapContext())).toMatchObject({
+      lead: "2026 年，汐月ミナ最常在", big: "晚上 9 點開台", headline: "最常在晚上 9 點開台", shareLine: "最常在晚上 9 點開台",
+      caption: "每個小時播了多久（台北時間）",
+      // What the page goes on with after the caption (UI §6.3), where a tap on a bar shows its number; an image has no tap.
+      hint: "，點長條看數字",
+      // The name that the lead carries, for the card to size the lead by (nameTier).
+      name: "汐月ミナ",
+    });
+    const half = yearDocument(); half.rhythm!.typicalStart.time = "00:30";
+    expect(rhythmView(recapContext(half))).toMatchObject({ big: "半夜 12 點半開台", headline: "最常在半夜 12 點半開台" });
+    const month = monthDocument(); month.rhythm = yearDocument().rhythm;
+    expect(rhythmView(recapContext(month)).lead).toBe("11 月，汐月ミナ最常在");
+  });
+
+  // Spec §8.2: the hands show the time the headline names, and the moon is beside the clock from 18:00 until 05:00, the sun the rest of the day.
+  it("sets the clock to the headline's time, with a moon from 6 pm to 5 am and a sun otherwise", () => {
+    const clockAt = (time: string) => {
+      const doc = yearDocument(); doc.rhythm!.typicalStart.time = time;
+      return rhythmView(recapContext(doc)).clock;
+    };
+    expect(rhythmView(recapContext()).clock).toEqual({ hour: 21, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 9 點" });
+    expect(clockAt("21:30")).toEqual({ hour: 21, minute: 30, night: true, ariaLabel: "鬧鐘指著晚上 9 點半" });
+    expect(clockAt("18:00")).toEqual({ hour: 18, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 6 點" });
+    expect(clockAt("17:30")).toEqual({ hour: 17, minute: 30, night: false, ariaLabel: "鬧鐘指著下午 5 點半" });
+    expect(clockAt("05:00")).toEqual({ hour: 5, minute: 0, night: false, ariaLabel: "鬧鐘指著清晨 5 點" });
+    expect(clockAt("04:30")).toEqual({ hour: 4, minute: 30, night: true, ariaLabel: "鬧鐘指著半夜 4 點半" });
+    expect(clockAt("00:30")).toEqual({ hour: 0, minute: 30, night: true, ariaLabel: "鬧鐘指著半夜 12 點半" });
+    expect(clockAt("12:00")).toEqual({ hour: 12, minute: 0, night: false, ariaLabel: "鬧鐘指著中午 12 點" });
+  });
+
+  // The edge year's typical start is the start of 12% of its sessions, under the 20% that the headline needs (decision 8).
+  it("falls back to the busiest hour, 「晚上 10 點播」, when the starts are scattered", () => {
+    expect(rhythmView(recapContext(yearEdgeDocument()))).toMatchObject({
+      lead: "2026 年，汐月ミナ最常在", big: "晚上 10 點播", headline: "最常在晚上 10 點播", shareLine: "最常在晚上 10 點播",
+      clock: { hour: 22, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 10 點" },
+      peakHour: 22, peakNote: "晚上 10 點播最多",
+    });
+    // The busiest hour stands on the hour, whatever the typical start's minutes were, and an hour of the day takes the sun.
+    const day = yearDocument(); day.rhythm!.typicalStart = { time: "13:30", sessions: 10, share: 0.05 }; day.rhythm!.byHour = hoursOf({ 13: 3000, 14: 600 });
+    expect(rhythmView(recapContext(day))).toMatchObject({
+      big: "下午 1 點播", clock: { hour: 13, minute: 0, night: false, ariaLabel: "鬧鐘指著下午 1 點" },
+    });
+    // A typical start that is not a time of day is no headline, and the clock falls back with it.
+    const broken = yearDocument(); broken.rhythm!.typicalStart.time = "";
+    expect(rhythmView(recapContext(broken))).toMatchObject({ big: "晚上 10 點播", clock: { hour: 22, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 10 點" } });
   });
 
   it("names two weekdays that tie, and none when three or more do", () => {

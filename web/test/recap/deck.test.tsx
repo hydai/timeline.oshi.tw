@@ -35,8 +35,8 @@ const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最�
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
 const MONTH_LAST = 8;
-/** The cards that Tasks 8, 10, 11 and 12 redrew, which lie on their own surfaces whatever the night's list says. */
-const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
+/** The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Task 4, which lie on their own surfaces whatever the night's list says. */
+const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "作息", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
 const immediateFrames = (callback: FrameRequestCallback) => { callback(0); return 1; };
@@ -168,10 +168,10 @@ describe("the deck's surfaces", () => {
   it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
     renderDeck();
     // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, the longest stream and the late
-    // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, and the collector's card,
-    // which Task 12 did, on the light: no night under them.
+    // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, the collector's card,
+    // which Task 12 did, on the light, and the rhythm, which release 2's Task 4 did, on the soft: no night under them.
     const own: Record<string, string> = {
-      封面: "light", 猜猜看: "soft", 直播時數: "base", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light", 收藏卡: "light",
+      封面: "light", 猜猜看: "soft", 直播時數: "base", 作息: "soft", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light", 收藏卡: "light",
     };
     expect(REDRAWN_LABELS).toEqual(Object.keys(own));
     for (const section of screen.getAllByRole("region")) {
@@ -375,10 +375,10 @@ describe("the deck's bars", () => {
   });
 
   it("themes the bars as the night while the card in view is one of the night's", () => {
-    // The cover is redrawn (Task 8), so the deck opens on the light; the rhythm, the first card that is still the night's, is the fourth.
+    // The cover is redrawn (Task 8), so the deck opens on the light; the year's calendar, the first card that is still the night's, is the fifth.
     const { scroller } = renderDeck();
     expect(screen.getByRole("main")).toHaveAttribute("data-surface", "light");
-    scrollToCard(scroller, 3);
+    scrollToCard(scroller, 4);
     expect(screen.getByRole("main")).toHaveAttribute("data-surface", "night");
     expect(screen.getByRole("main")).toHaveClass("recap-tokens-night");
   });

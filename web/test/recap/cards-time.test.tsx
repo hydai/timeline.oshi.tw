@@ -4,17 +4,21 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CalendarCard } from "@/app/components/recap/cards/CalendarCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
+import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { LongestCard } from "@/app/components/recap/cards/LongestCard";
 import { NightCard } from "@/app/components/recap/cards/NightCard";
 import { PANEL, PANEL_PILL } from "@/app/components/recap/cards/panel";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
+import { surfaceOf } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
+import { cardViews } from "@/lib/recap/views/labels";
 import { calendarView, longestView, nightView, rhythmView } from "@/lib/recap/views/time";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { expectOnlyRolesAndFixedColours } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
-// The rhythm and calendar cards (UI §6.3, §6.4, §13), and the time cards together, each in the three modes of UI §7.4: the page, and the story and post
+// The rhythm and calendar cards (spec §8.2, UI §6.3, §6.4, §13), and the time cards together, each in the three modes of UI §7.4: the page, and the story and post
 // images, which show no tip, no table and no link. Every expected string is written out by hand from the spec and the fixture, 汐月ミナ's 2026 and her
 // 2026-11. jsdom lays nothing out, so what a browser does with these classes (the bars, the balanced lines, the glued numbers) is shown in the task's
 // screenshots and measurements, not here. The stamp card's tests are in cards-stamps.test.tsx, the longest stream's and the late night's in
@@ -42,6 +46,10 @@ const calendarCard = (mode: CardMode, ctx = recapContext()) => <CalendarCard vie
 const longestCard = (mode: CardMode, ctx = recapContext()) => <LongestCard view={longestView(ctx)} mode={mode} />;
 const nightCard = (mode: CardMode, ctx = recapContext()) => <NightCard view={nightView(ctx)!} mode={mode} />;
 
+// The rhythm card (spec §8.2, §11, §13, §14) is the hour the VTuber goes live, set large under a lead that says who, an alarm clock whose hands
+// show that hour with a moon or a sun beside it, and a white panel with a bar for each hour of the day. It lies on the soft surface, in the roles
+// of the VTuber's palette, which a test can only read as the classes that name them: what the colours come to is shown in the task's
+// screenshots, with the palettes of the trial deck.
 describe("the rhythm card", () => {
   /** The year with `byHour` for the minutes of the 24 hours. */
   function withHours(byHour: number[]) {
@@ -51,125 +59,191 @@ describe("the rhythm card", () => {
   }
   /** The year whose busiest hour, by a long way, is `hour`. */
   const peakAt = (hour: number) => withHours(Array.from({ length: 24 }, (_, at) => (at === hour ? 6000 : 600)));
-
-  it("shows the headline, the busiest weekday, the note, and what an hour comes to when a bar is hovered", async () => {
-    render(rhythmCard("page"));
-    expect(screen.getByText("作息")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
-    expect(byWholeText("週四開得最勤，這一年開了 33 場。")).toBeInTheDocument();
-    await userEvent.hover(screen.getByTestId("hour-bar-22"));
-    expect(byWholeText("22:00–23:00：102 小時")).toBeInTheDocument();
-    expect(byWholeText("晚上 10 點播最多")).toBeInTheDocument();
-    expect(screen.getByText("每個小時播了多久（台北時間），點長條看數字")).toBeInTheDocument();
-    expect(within(screen.getByRole("table", { name: "每個小時播了多久" })).getAllByRole("row")).toHaveLength(25);
-    expect(screen.queryByTestId("hour-bar-5")).toBeNull();
-  });
-
-  it("names the busiest hour when the starts are too scattered for a typical one", () => {
+  /** The year whose typical start, which 29% of its sessions share, is `time`. */
+  function startingAt(time: string) {
     const doc = yearDocument();
-    doc.rhythm!.typicalStart.share = 0.1;
-    render(rhythmCard("page", recapContext(doc)));
-    expect(screen.getByRole("heading", { name: "最常在晚上 10 點播" })).toBeInTheDocument();
-  });
+    doc.rhythm!.typicalStart.time = time;
+    return recapContext(doc);
+  }
+  /** The hours of the year that have a stream, and so a bar. */
+  const DRAWN = [0, 1, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23];
+  const fillOf = (hour: number) => screen.getByTestId(`hour-bar-${hour}`).firstElementChild as HTMLElement;
+  const heightOf = (hour: number) => parseFloat(fillOf(hour).style.height);
 
-  it("leaves the weekday sentence out when three days or more are the busiest", () => {
-    const doc = yearDocument();
-    doc.rhythm!.byWeekday = [30, 30, 30, 10, 10, 10, 10];
-    render(rhythmCard("page", recapContext(doc)));
-    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
-    expect(screen.queryByText(/開得最勤/)).toBeNull();
-  });
-
-  it("draws a bar for each hour with a stream, and none for an hour with no minutes", () => {
+  // Spec §8.2, §12: the lead says who at 18 px, and the time is set large at 40 px, balanced; the heading is still named by the sentence that a
+  // share says, and the deck names the card, so the card does not print its label.
+  it("leads with who and sets the start time large, and keeps the sentence for sharing", () => {
     render(rhythmCard("page"));
-    expect(screen.getAllByTestId(/^hour-bar-/).map((bar) => bar.getAttribute("data-testid"))).toEqual(
-      [0, 1, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23].map((hour) => `hour-bar-${hour}`),
-    );
-    expect(screen.queryByTestId("hour-bar-2")).toBeNull();
+    const lead = byWholeText("2026 年，汐月ミナ最常在");
+    expect(lead).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
+    expect(gluedIn(lead)).toEqual(["2026 年"]);
+    const heading = screen.getByRole("heading", { level: 2, name: "最常在晚上 9 點開台" });
+    expect(heading.textContent).toBe("晚上 9 點開台");
+    expect(heading).toHaveClass("text-[40px]", ...HEADLINE.split(" "));
+    expect(gluedIn(heading)).toEqual(["9 點"]);
+    expect(lead.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const weekday = byWholeText("週四開得最勤，這一年開了 33 場。");
+    expect(weekday).toHaveClass("text-[15px]", "text-balance", "break-keep");
+    expect(gluedIn(weekday)).toEqual(["一年", "33 場"]);
+    expect(screen.queryByText("作息")).toBeNull();
   });
 
-  it("draws the bars #F472B6, 2 px apart, with a 4 px top radius, as tall as their minutes are to the busiest hour's", () => {
-    render(rhythmCard("page"));
-    const fill = (hour: number) => screen.getByTestId(`hour-bar-${hour}`).firstElementChild as HTMLElement;
-    const height = (hour: number) => parseFloat(fill(hour).style.height);
-    expect(screen.getByTestId("hour-bar-22").parentElement).toHaveClass("grid", "gap-x-0.5");
-    for (const hour of [0, 1, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23]) {
-      expect(fill(hour)).toHaveClass("bg-[#F472B6]", "rounded-t-[4px]");
-      expect(height(hour)).toBeLessThanOrEqual(height(22));
+  // Spec §8.2, §14: the hands point at the time of the headline, and the moon is beside the clock from 18:00 until 05:00, the sun the rest of the day.
+  it("sets the clock to the headline's time, with a moon from 6 pm to 5 am and a sun otherwise", () => {
+    const nine = render(rhythmCard("page"));
+    const clock = screen.getByRole("img", { name: "鬧鐘指著晚上 9 點" });
+    expect(clock).toHaveClass("h-[140px]", "w-[132px]");
+    // 21:00: the hour hand on the 9, three quarters of a turn from the 12, and the minute hand on the 12.
+    expect(within(clock).getByTestId("clock-hour-hand")).toHaveAttribute("transform", "rotate(270 66 74)");
+    expect(within(clock).getByTestId("clock-minute-hand")).toHaveAttribute("transform", "rotate(0 66 74)");
+    const moon = screen.getByTestId("rhythm-moon");
+    expect(moon).toHaveClass("fill-[#FDE68A]");
+    expect(moon).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByTestId("rhythm-sun")).toBeNull();
+    nine.unmount();
+    // 21:30: the hour hand halfway from the 9 to the 10, and the minute hand on the 6.
+    const half = render(rhythmCard("page", startingAt("21:30")));
+    const halfPast = screen.getByRole("img", { name: "鬧鐘指著晚上 9 點半" });
+    expect(within(halfPast).getByTestId("clock-hour-hand")).toHaveAttribute("transform", "rotate(285 66 74)");
+    expect(within(halfPast).getByTestId("clock-minute-hand")).toHaveAttribute("transform", "rotate(180 66 74)");
+    half.unmount();
+    // At the edges of the night: 18:00 and 04:30 are in it, 05:00 and 17:30 are not.
+    for (const [time, sky] of [["18:00", "moon"], ["04:30", "moon"], ["05:00", "sun"], ["17:30", "sun"]] as const) {
+      const { unmount } = render(rhythmCard("page", startingAt(time)));
+      expect(screen.getByTestId(`rhythm-${sky}`), time).toHaveAttribute("aria-hidden", "true");
+      expect(screen.queryByTestId(sky === "moon" ? "rhythm-sun" : "rhythm-moon"), time).toBeNull();
+      unmount();
     }
-    expect(height(21) / height(22)).toBeCloseTo(5400 / 6120, 1);
-    expect(height(1) / height(22)).toBeCloseTo(600 / 6120, 1);
+    render(rhythmCard("page", startingAt("17:30")));
+    expect(screen.getByTestId("rhythm-sun")).toHaveClass("fill-[#FBBF24]");
+    expect(within(screen.getByRole("img", { name: "鬧鐘指著下午 5 點半" })).getByTestId("clock-hour-hand")).toHaveAttribute("transform", "rotate(165 66 74)");
   });
 
-  it("puts each bar in the column of its hour, so the hours with no bar leave their place empty", () => {
+  // Spec §8.2, §14: the mockup's clock, in the palette's roles: the ring of the base round a white face with ticks of the line, the sticker yellow's
+  // bells outlined in the ink, and legs and hands of the ink round a centre of the accent.
+  it("draws the clock as the mockup does, in the palette's roles and the sticker yellow", () => {
     render(rhythmCard("page"));
+    const clock = screen.getByRole("img", { name: "鬧鐘指著晚上 9 點" });
+    expect(within(clock).getByTestId("clock-ring")).toHaveClass("fill-recap-base");
+    expect(within(clock).getByTestId("clock-face")).toHaveClass("fill-white");
+    const ticks = within(clock).getByTestId("clock-ticks");
+    expect(ticks).toHaveClass("stroke-recap-line");
+    expect(ticks.querySelectorAll("line")).toHaveLength(12);
+    const bells = within(clock).getAllByTestId("clock-bell");
+    expect(bells).toHaveLength(2);
+    for (const bell of bells) expect(bell).toHaveClass("fill-[#FDE68A]", "stroke-recap-ink");
+    const legs = within(clock).getAllByTestId("clock-leg");
+    expect(legs).toHaveLength(2);
+    for (const leg of legs) expect(leg).toHaveClass("stroke-recap-ink");
+    for (const hand of ["clock-hour-hand", "clock-minute-hand"]) expect(within(clock).getByTestId(hand)).toHaveClass("stroke-recap-ink");
+    expect(within(clock).getByTestId("clock-centre")).toHaveClass("fill-recap-accent", "stroke-recap-ink");
+  });
+
+  // The edge year's typical start is the start of 12% of its sessions, under the 20% that the headline needs (decision 8).
+  it("falls back to the busiest hour, 「晚上 10 點播」, when the starts are scattered", () => {
+    render(rhythmCard("page", recapContext(yearEdgeDocument())));
+    expect(byWholeText("2026 年，汐月ミナ最常在")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 2, name: "最常在晚上 10 點播" });
+    expect(heading.textContent).toBe("晚上 10 點播");
+    expect(gluedIn(heading)).toEqual(["10 點"]);
+    const clock = screen.getByRole("img", { name: "鬧鐘指著晚上 10 點" });
+    expect(within(clock).getByTestId("clock-hour-hand")).toHaveAttribute("transform", "rotate(300 66 74)");
+    expect(within(clock).getByTestId("clock-minute-hand")).toHaveAttribute("transform", "rotate(0 66 74)");
+    expect(screen.getByTestId("rhythm-moon")).toBeInTheDocument();
+  });
+
+  // Spec §8.2, §13: one bar for each hour, from one baseline, 4 px round at the top and 2 px apart, as tall as its minutes are to the busiest hour's.
+  it("draws the busiest hour in ink with its note, the rest in the bar colour, and nothing for an hour with no stream", () => {
+    render(rhythmCard("page"));
+    const panel = screen.getByTestId("rhythm-panel");
+    expect(panel).toHaveClass("rounded-[18px]", "border-2", "border-recap-line", "bg-white");
+    const note = within(panel).getByTestId("peak-label");
+    expect(note.textContent).toBe("晚上 10 點播最多");
+    expect(note).toHaveClass("rounded-full", "bg-recap-ink", "text-white", "text-[13px]", "whitespace-nowrap");
+    expect(gluedIn(note)).toEqual(["10 點"]);
+    // It says what the bars do not, so a screen reader reads it.
+    expect(note.closest("[aria-hidden='true']")).toBeNull();
+    expect(screen.getAllByTestId(/^hour-bar-/).map((bar) => bar.getAttribute("data-testid"))).toEqual(DRAWN.map((hour) => `hour-bar-${hour}`));
+    // Each bar is in the column of its hour, so an hour with no stream leaves its place empty.
     expect(screen.getByTestId("hour-bar-0").style.gridColumn).toMatch(/^1\b/);
     expect(screen.getByTestId("hour-bar-13").style.gridColumn).toMatch(/^14\b/);
     expect(screen.getByTestId("hour-bar-23").style.gridColumn).toMatch(/^24\b/);
-    expect(screen.getByTestId("hour-bar-22").parentElement).toHaveClass("grid-cols-[repeat(24,minmax(0,1fr))]");
+    expect(screen.getByTestId("hour-bar-22").parentElement).toHaveClass("grid", "grid-cols-[repeat(24,minmax(0,1fr))]", "items-end", "gap-x-0.5");
+    expect(screen.getByTestId("rhythm-chart")).toHaveClass("border-b-[1.5px]", "border-recap-line");
+    for (const hour of DRAWN) {
+      expect(fillOf(hour), String(hour)).toHaveClass("rounded-t-[4px]", hour === 22 ? "bg-recap-ink" : "bg-recap-bar");
+      expect(fillOf(hour), String(hour)).not.toHaveClass(hour === 22 ? "bg-recap-bar" : "bg-recap-ink");
+    }
+    expect(heightOf(22)).toBe(100);
+    expect(heightOf(21) / heightOf(22)).toBeCloseTo(5400 / 6120, 2);
+    expect(heightOf(1) / heightOf(22)).toBeCloseTo(600 / 6120, 2);
+    // The axis names the day's start, each quarter of it and its end in the number font, each under its hour, the ends at the chart's ends.
+    const ticks = [...screen.getByTestId("rhythm-axis").querySelectorAll<HTMLElement>("[data-tick]")];
+    expect(ticks.map((tick) => tick.textContent)).toEqual(["0", "6", "12", "18", "24"]);
+    expect(ticks.map((tick) => tick.style.left)).toEqual(["0%", "25%", "50%", "75%", "100%"]);
+    // Spec §12: a small number is a label, in the number font at 800 (`recap-num-label`), and only a big one is 900 (`recap-num`).
+    for (const tick of ticks) {
+      expect(tick).toHaveClass("recap-num-label", "text-[12px]", "text-recap-strong", "whitespace-nowrap");
+      expect(tick).not.toHaveClass("recap-num");
+    }
+    expect(ticks[0]).not.toHaveClass("-translate-x-1/2");
+    expect(ticks[0]).not.toHaveClass("-translate-x-full");
+    expect(ticks[2]).toHaveClass("-translate-x-1/2");
+    expect(ticks[4]).toHaveClass("-translate-x-full");
+    expect(screen.getByText(/^每個小時播了多久（台北時間）/)).toHaveClass("text-[12px]", "text-recap-strong", "text-balance", "break-keep");
   });
 
   it("never lets a very short hour vanish", () => {
     render(rhythmCard("page", withHours(Array.from({ length: 24 }, (_, hour) => (hour === 3 ? 1 : hour === 22 ? 6000 : 0)))));
-    expect((screen.getByTestId("hour-bar-3").firstElementChild as HTMLElement)).toHaveClass("min-h-[2px]");
+    expect(fillOf(3)).toHaveClass("min-h-[2px]");
   });
 
-  it("labels the tallest bar from above with the busiest hour, in the words of the headline", () => {
-    render(rhythmCard("page"));
-    const label = screen.getByTestId("peak-label");
-    expect(label).toHaveTextContent("晚上 10 點播最多");
-    expect(label).toHaveClass("absolute", "top-0", "whitespace-nowrap");
-    expect(gluedIn(label)).toEqual(["10 點"]);
-    // It says what the bars do not: the busiest hour is not the typical start of the headline.
-    expect(label.closest("[aria-hidden='true']")).toBeNull();
-  });
-
-  it.each([[4, "18.75%", "半夜 4 點"], [12, "52.08%", "中午 12 點"], [19, "81.25%", "晚上 7 點"]])(
-    "centers the label over a bar at hour %i, where it has room on both sides",
+  // The note is about 120 px wide. Over the six hours at either end of the chart it would stick out of the panel at 320 px, where the chart is
+  // 248 px wide, so there it is held to the nearer end of the chart, which still puts it over its bar.
+  it.each([[6, "27.08%", "清晨 6 點"], [12, "52.08%", "中午 12 點"], [17, "72.92%", "下午 5 點"]])(
+    "centers the note over the busiest bar at hour %i, where it has room on both sides",
     (hour, left, spoken) => {
       render(rhythmCard("page", peakAt(hour)));
-      const label = screen.getByTestId("peak-label");
-      expect(label).toHaveTextContent(`${spoken}播最多`);
-      expect(label.style.left).toBe(left);
-      expect(label).toHaveClass("-translate-x-1/2");
+      const note = screen.getByTestId("peak-label");
+      expect(note.textContent).toBe(`${spoken}播最多`);
+      expect(note.style.left).toBe(left);
+      expect(note).toHaveClass("-translate-x-1/2");
     },
   );
 
-  it.each([0, 1, 3])("holds the label to the left end of the chart for a bar at hour %i, so that it stays in the panel", (hour) => {
+  it.each([0, 3, 5])("holds the note to the left end of the chart for a busiest bar at hour %i, so that it stays in the panel", (hour) => {
     render(rhythmCard("page", peakAt(hour)));
-    const label = screen.getByTestId("peak-label");
-    expect(label).toHaveClass("left-0");
-    expect(label).not.toHaveClass("-translate-x-1/2");
+    const note = screen.getByTestId("peak-label");
+    expect(note).toHaveClass("left-0");
+    expect(note).not.toHaveClass("-translate-x-1/2");
   });
 
-  it.each([20, 22, 23])("holds the label to the right end of the chart for a bar at hour %i, so that it stays in the panel", (hour) => {
+  it.each([18, 20, 23])("holds the note to the right end of the chart for a busiest bar at hour %i, so that it stays in the panel", (hour) => {
     render(rhythmCard("page", peakAt(hour)));
-    const label = screen.getByTestId("peak-label");
-    expect(label).toHaveClass("right-0");
-    expect(label).not.toHaveClass("-translate-x-1/2");
+    const note = screen.getByTestId("peak-label");
+    expect(note).toHaveClass("right-0");
+    expect(note).not.toHaveClass("-translate-x-1/2");
   });
 
-  it("marks the axis 0:00, 6:00, 12:00, 18:00 and 24:00, each under its own hour", () => {
+  // Spec §8.2, §13, UI §6.3: the page keeps what a tap on a bar shows, and the numbers are in a table for a screen reader, in a block that
+  // `sr-only` can hold to 1 px, which a table cannot be.
+  it("keeps each hour's tip on the page and every hour in a wrapped table for a screen reader", () => {
     render(rhythmCard("page"));
-    const ticks = [...screen.getByTestId("rhythm-axis").querySelectorAll<HTMLElement>("[data-tick]")];
-    expect(ticks.map((tick) => tick.textContent)).toEqual(["0:00", "6:00", "12:00", "18:00", "24:00"]);
-    expect(ticks.map((tick) => tick.style.left)).toEqual(["0%", "25%", "50%", "75%", "100%"]);
-    // The ends hold to the ends of the chart, the rest are centered under their hours.
-    expect(ticks[0]).not.toHaveClass("-translate-x-1/2");
-    expect(ticks[0]).not.toHaveClass("-translate-x-full");
-    expect(ticks[1]).toHaveClass("-translate-x-1/2");
-    expect(ticks[4]).toHaveClass("-translate-x-full");
-    for (const tick of ticks) expect(tick).toHaveClass("whitespace-nowrap");
-  });
-
-  it("hides the drawing from a screen reader and gives it the numbers in a table instead", () => {
-    render(rhythmCard("page"));
-    for (const drawn of [screen.getByTestId("hour-bar-22"), screen.getByTestId("rhythm-axis"), screen.getByTestId("chart-tip")]) {
+    const tip = screen.getByTestId("chart-tip");
+    expect(tip).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByTestId("hour-bar-1"));
+    expect(tip).toHaveTextContent("01:00–02:00：10 小時");
+    fireEvent.click(screen.getByTestId("hour-bar-22"));
+    expect(tip).toHaveTextContent("22:00–23:00：102 小時");
+    expect(gluedIn(byWholeText("22:00–23:00：102 小時"))).toEqual(["102 小時"]);
+    expect(screen.getByText("每個小時播了多久（台北時間），點長條看數字")).toBeInTheDocument();
+    for (const drawn of [screen.getByTestId("hour-bar-22"), screen.getByTestId("rhythm-axis"), tip]) {
       expect(drawn.closest("[aria-hidden='true']")).not.toBeNull();
     }
     const table = screen.getByRole("table", { name: "每個小時播了多久" });
+    expect(table.parentElement).toHaveClass("sr-only");
     expect(table.closest("[aria-hidden='true']")).toBeNull();
-    expect(table).toHaveClass("sr-only");
+    expect(within(table).getAllByRole("row")).toHaveLength(25);
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["整點", "播了多久"]);
     const busiest = within(table).getByRole("row", { name: "22:00 102 小時" });
     expect(within(busiest).getByRole("rowheader")).toHaveTextContent("22:00");
@@ -181,21 +255,12 @@ describe("the rhythm card", () => {
   it("shows the number of the bar that is hovered, replaces it with the next, and clears it when the pointer leaves", async () => {
     render(rhythmCard("page"));
     const tip = screen.getByTestId("chart-tip");
-    expect(tip).toBeEmptyDOMElement();
     await userEvent.hover(screen.getByTestId("hour-bar-22"));
     expect(tip).toHaveTextContent("22:00–23:00：102 小時");
     await userEvent.hover(screen.getByTestId("hour-bar-21"));
     expect(tip).toHaveTextContent("21:00–22:00：90 小時");
     await userEvent.unhover(screen.getByTestId("hour-bar-21"));
     expect(tip).toBeEmptyDOMElement();
-  });
-
-  it("shows the number of a bar that is tapped, which has no pointer to leave", () => {
-    render(rhythmCard("page"));
-    fireEvent.click(screen.getByTestId("hour-bar-1"));
-    expect(screen.getByTestId("chart-tip")).toHaveTextContent("01:00–02:00：10 小時");
-    fireEvent.click(screen.getByTestId("hour-bar-22"));
-    expect(screen.getByTestId("chart-tip")).toHaveTextContent("22:00–23:00：102 小時");
   });
 
   it("lets the keyboard reach the numbers: the chart takes the focus once, shows the busiest hour, and the arrow keys walk the drawn bars", async () => {
@@ -240,79 +305,127 @@ describe("the rhythm card", () => {
     }
   });
 
-  it.each(["story", "post"] as const)("gives the chart of the %s image no focus and no keys", (mode) => {
-    render(rhythmCard(mode));
+  it("sets the tip above the panel, as a balanced line that keeps its place while it is empty", () => {
+    render(rhythmCard("page"));
+    const tip = screen.getByTestId("chart-tip");
+    expect(tip).toHaveClass("min-h-[18px]", "text-balance");
+    expect(tip.compareDocumentPosition(screen.getByTestId("rhythm-panel")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("leaves the weekday sentence out when three days or more are the busiest", () => {
+    const doc = yearDocument();
+    doc.rhythm!.byWeekday = [30, 30, 30, 10, 10, 10, 10];
+    render(rhythmCard("page", recapContext(doc)));
+    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
+    expect(screen.queryByText(/開得最勤/)).toBeNull();
+  });
+
+  // A name is set as release 1 sets it (CoverCard, StampsCard, SummaryCard, the frame's landscape). The lead carries the name, and every name that is
+  // published is set whole, up to the longest (NAME_22). A name of up to 7 full-width characters, the fixture's, is set as the mockup has it in
+  // every mode. A wider one is a step smaller in a post, 14 px for 15, as the cover's name is: at 15 px the lead of NAME_22 is 321 px on one line,
+  // and a post has 320 (measured in Chromium). Only a name beyond the longest cuts the lead: to two lines on the page and in a story, and to one in a
+  // post, whose frame gives such a name a second line as well. The cut lead holds nothing but text, which is what an image draws the 「…」 of a clamp
+  // on, and the whole lead is in its `title`, a plain string. To make room for the frame's second line, a post brings the clock and the panel a
+  // little closer, and keeps the size of both the clock and the chart.
+  it.each(MODES)("sets the lead a step smaller in a post for a long name, and cuts it only for a name beyond the longest that is published, in the %s", (mode) => {
+    const named = (name: string) => {
+      const doc = yearDocument();
+      doc.channel.displayName = name;
+      return recapContext(doc);
+    };
+    const clock = () => screen.getByRole("img", { name: "鬧鐘指著晚上 9 點" });
+    const sizes = { page: ["h-[140px]", "h-[80px]"], story: ["h-[140px]", "h-[80px]"], post: ["h-[102px]", "h-[56px]"] }[mode];
+    const room = { page: ["mt-3", "mt-1"], story: ["mt-3", "mt-3.5"], post: ["mt-2", "mt-2.5"] }[mode];
+    // The lead's size for the fixture's name, and for a wider one.
+    const [full, long] = { page: ["text-[18px]", "text-[18px]"], story: ["text-[18px]", "text-[18px]"], post: ["text-[15px]", "text-[14px]"] }[mode];
+    for (const [name, size] of [["汐月ミナ", full!], [NAME_22, long!]] as const) {
+      const { unmount } = render(rhythmCard(mode, named(name)));
+      const lead = screen.getByTestId("rhythm-lead");
+      expect(lead, name).toHaveClass(size);
+      expect(lead.className.match(/text-\[\d+px\]/g), name).toEqual([size]);
+      expect(lead.className, name).not.toMatch(/line-clamp/);
+      expect(lead, name).not.toHaveAttribute("title");
+      expect(lead.textContent, name).toBe(`2026 年，${name}最常在`);
+      expect(gluedIn(lead), name).toContain("2026 年");
+      expect(clock().parentElement, name).toHaveClass(room[0]!);
+      expect(screen.getByTestId("rhythm-panel"), name).toHaveClass(room[1]!);
+      unmount();
+    }
+    render(rhythmCard(mode, named(NAME_BEYOND)));
+    const lead = screen.getByTestId("rhythm-lead");
+    expect(lead).toHaveClass(long!, mode === "post" ? "line-clamp-1" : "line-clamp-2", ...HEADLINE.split(" "));
+    expect(lead.className.match(/text-\[\d+px\]/g)).toEqual([long]);
+    expect(lead).toHaveAttribute("title", `2026 年，${NAME_BEYOND}最常在`);
+    expect(lead.childElementCount).toBe(0);
+    // The number is held to its unit, and the space before the slash is a no-break space, in the text itself (glueUnits).
+    expect(lead.textContent).toBe(`2026\u00a0年，${NAME_BEYOND.replace(" /", "\u00a0/")}最常在`);
+    expect(clock()).toHaveClass(sizes[0]!);
+    expect(screen.getByTestId("rhythm-chart")).toHaveClass(sizes[1]!);
+    const closer = mode === "post" ? ["mt-0.5", "mt-1.5"] : room;
+    expect(clock().parentElement).toHaveClass(closer[0]!);
+    expect(screen.getByTestId("rhythm-panel")).toHaveClass(closer[1]!);
+  });
+
+  // UI §7.4: an image has no tip, no hint to tap, no table and nothing to focus or press; the story is the page's card otherwise.
+  it("draws the story as the page is, without the tip, the hint to tap, the table and the focus", async () => {
+    const { container } = render(rhythmCard("story"));
+    expect(byWholeText("2026 年，汐月ミナ最常在")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "最常在晚上 9 點開台" })).toHaveClass("text-[40px]");
+    expect(screen.getByRole("img", { name: "鬧鐘指著晚上 9 點" })).toHaveClass("h-[140px]", "w-[132px]");
+    expect(byWholeText("晚上 10 點播最多")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^hour-bar-/)).toHaveLength(12);
+    expect(screen.getByTestId("rhythm-chart")).toHaveClass("h-[80px]");
+    expect(screen.getByText("每個小時播了多久（台北時間）")).toBeInTheDocument();
+    expect(byWholeText("週四開得最勤，這一年開了 33 場。")).toBeInTheDocument();
+    expect(screen.queryByText(/點長條看數字/)).toBeNull();
+    expect(screen.queryByTestId("chart-tip")).toBeNull();
+    expect(container.querySelector("table, .sr-only")).toBeNull();
     const chart = screen.getByTestId("rhythm-chart");
     expect(chart).not.toHaveAttribute("tabindex");
     expect(chart).not.toHaveAttribute("role");
     expect(chart).not.toHaveAttribute("aria-label");
-  });
-
-  it("sets the tip above the chart, as a balanced line that keeps its place while it is empty", () => {
-    render(rhythmCard("page"));
-    const tip = screen.getByTestId("chart-tip");
-    expect(tip).toHaveClass("min-h-[18px]", "text-balance");
-    expect(tip.compareDocumentPosition(screen.getByTestId("rhythm-chart")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("balances the headline and the sentences, and keeps every number with its unit", () => {
-    render(rhythmCard("page"));
-    const headline = screen.getByRole("heading", { name: "最常在晚上 9 點開台" });
-    expect(headline).toHaveClass("text-balance", "font-black", "break-keep");
-    expect(gluedIn(headline)).toEqual(["9 點"]);
-    const weekday = byWholeText("週四開得最勤，這一年開了 33 場。");
-    expect(weekday).toHaveClass("text-balance");
-    expect(gluedIn(weekday)).toEqual(["一年", "33 場"]);
-    expect(screen.getByText("每個小時播了多久（台北時間），點長條看數字")).toHaveClass("text-balance");
-    expect(screen.getByText("作息")).toHaveClass("text-balance");
-  });
-
-  it("keeps the numbers of the tip with their units too", async () => {
-    render(rhythmCard("page"));
-    await userEvent.hover(screen.getByTestId("hour-bar-22"));
-    expect(gluedIn(byWholeText("22:00–23:00：102 小時"))).toEqual(["102 小時"]);
-  });
-
-  it("draws the panel of the chart and nothing darker or lighter than the night's panel", () => {
-    render(rhythmCard("page"));
-    const panel = screen.getByTestId("rhythm-chart").closest("figure")!;
-    expect(panel).toHaveClass("bg-[rgba(255,255,255,0.06)]", "border-[rgba(255,255,255,0.12)]", "rounded-[24px]");
-  });
-
-  it("draws the story image with the chart, the note without the hint to tap, and nothing to press", async () => {
-    const { container } = render(rhythmCard("story"));
-    // 38 px, not 40: the wording for starts that are scattered, 「最常在晚上 8 點播」, is 324 px at 40, 4 px more than the 320 px of the
-    // frame's body, and WebKit leaves it on one line, past the edge, where Chromium wraps it. At 38 it is 308 and goes on one line in
-    // both, and the wording that has 「開台」 (346 px) and the longest hour (「最常在半夜 12 點半開台」) still take two.
-    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toHaveClass("text-[38px]");
-    expect(byWholeText("週四開得最勤，這一年開了 33 場。")).toBeInTheDocument();
-    expect(byWholeText("晚上 10 點播最多")).toBeInTheDocument();
-    expect(screen.getAllByTestId(/^hour-bar-/)).toHaveLength(12);
-    expect(screen.getByText("每個小時播了多久（台北時間）")).toBeInTheDocument();
-    expect(screen.queryByText(/點長條看數字/)).toBeNull();
-    expect(screen.queryByTestId("chart-tip")).toBeNull();
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(container.querySelectorAll("a, button")).toHaveLength(0);
-    await userEvent.hover(screen.getByTestId("hour-bar-22"));
     await userEvent.click(screen.getByTestId("hour-bar-22"));
     expect(container.textContent).not.toContain("22:00–23:00");
   });
 
-  it("draws the post image with a headline of one line and a shorter chart", () => {
-    const post = render(rhythmCard("post"));
-    expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toHaveClass("whitespace-nowrap");
-    expect(byWholeText("週四開得最勤，這一年開了 33 場。")).toBeInTheDocument();
-    expect(screen.getByTestId("rhythm-chart")).toHaveClass("h-[100px]");
+  // Spec §11: a post has the headline on one line, a smaller clock and a shorter chart, and not the weekday sentence.
+  it("drops the weekday line and shortens the chart in a post", () => {
+    const page = render(rhythmCard("page"));
+    expect(screen.getByTestId("rhythm-chart")).toHaveClass("h-[80px]");
+    page.unmount();
+    const { container } = render(rhythmCard("post"));
+    expect(screen.queryByText(/開得最勤/)).toBeNull();
+    expect(screen.getByTestId("rhythm-chart")).toHaveClass("h-[56px]");
+    expect(screen.getByRole("img", { name: "鬧鐘指著晚上 9 點" })).toHaveClass("h-[102px]", "w-[96px]");
+    expect(screen.getByRole("heading", { level: 2, name: "最常在晚上 9 點開台" })).toHaveClass("text-[30px]", "whitespace-nowrap");
+    expect(byWholeText("2026 年，汐月ミナ最常在")).toBeInTheDocument();
+    expect(byWholeText("晚上 10 點播最多")).toBeInTheDocument();
     expect(screen.getByText("每個小時播了多久（台北時間）")).toBeInTheDocument();
-    expect(post.container.querySelectorAll("a, button")).toHaveLength(0);
-    post.unmount();
-    render(rhythmCard("story"));
-    expect(screen.getByTestId("rhythm-chart")).toHaveClass("h-[124px]");
+    expect(screen.getByTestId("rhythm-moon")).toBeInTheDocument();
+    expect(container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
+    // UI §7.4: as in a story, no hint to tap and no table for a screen reader.
+    expect(screen.queryByText(/點長條看數字/)).toBeNull();
+    expect(container.querySelector("table, .sr-only")).toBeNull();
   });
 
-  it("sets the chart of the page 130 px high", () => {
-    render(rhythmCard("page"));
-    expect(screen.getByTestId("rhythm-chart")).toHaveClass("h-[130px]");
+  // The colours of the card are the roles of the palette, whatever the palette. The only colours it writes itself are the fixed ones: the
+  // sticker yellow of the bells and the moon, and the gold of the sun. Spec §12: no bold, and a share image has no shadow, no backdrop, no blend and
+  // no clipped gradient.
+  it.each(MODES)("is made of the palette's roles and the fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), startingAt("12:00")]) {
+      const { container, unmount } = render(rhythmCard(mode, ctx));
+      expectOnlyRolesAndFixedColours(container);
+      unmount();
+    }
+  });
+
+  it("is the card the deck draws for the rhythm, on the soft surface", () => {
+    const ctx = recapContext();
+    const view = cardViews(ctx).find((candidate) => candidate.id === "rhythm")!;
+    expect(surfaceOf(view)).toBe("soft");
+    render(<CardBody view={view} mode="page" ctx={ctx} />);
+    expect(screen.getByTestId("rhythm")).toHaveClass("text-surface-fg");
+    expect(screen.getByTestId("rhythm-panel")).toBeInTheDocument();
   });
 });
 
@@ -724,10 +837,9 @@ describe("the panel classes", () => {
   });
 
   // The cover and the totals are drawn on their own surfaces now (Task 8), and so is the summary, which is the collector's card (Task 12), with the
-  // palette's colours: they have no panel of the night's.
+  // palette's colours: they have no panel of the night's. Nor has the rhythm (release 2's Task 4), whose chart is on a white panel of its own.
   it("are what every card that has a panel or a pill is made with", () => {
     const cards: [string, ReactElement][] = [
-      ["rhythm", rhythmCard("page")],
       ["calendar", calendarCard("page")],
     ];
     for (const [id, card] of cards) {

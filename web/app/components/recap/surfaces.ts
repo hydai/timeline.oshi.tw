@@ -35,10 +35,10 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
  * a month draws as the stamp card (Task 9), the records, which is the longest stream and the late night now (Task 10; the two never were
  * on the list), the first and last streams (Task 11; the highlight, which is new, was never on the list either) and the summary, which is the
  * collector's card (Task 12, the last card that release 1 redraws). A card lies on the night, inside the light deck, until its task has redrawn it
- * and taken its id off this list: the six that are left are the ones that release 2 redraws.
+ * and taken its id off this list: the six that were left are the ones that release 2 redraws, and its Task 4 has redrawn the rhythm.
  */
 export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>([
-  "rhythm", "series", "platforms", "milestones", "archetype", "badges",
+  "series", "platforms", "milestones", "archetype", "badges",
 ]);
 
 /**

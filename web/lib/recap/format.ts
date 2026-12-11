@@ -127,7 +127,7 @@ function spokenClock(hour: number, minute: number): string {
 }
 
 /** `HH:MM` as hour and minute, or null when it is not a time of day. */
-function parseClock(time: string): [number, number] | null {
+export function parseClock(time: string): [number, number] | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(time);
   if (!match) return null;
   const hour = Number(match[1]);

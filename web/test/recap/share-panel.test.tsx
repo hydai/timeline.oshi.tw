@@ -291,11 +291,11 @@ describe("the image", () => {
     expect(stage().querySelector<HTMLElement>("[data-share-size='post'] > *")).toHaveClass("h-[450px]", "w-[360px]");
   });
 
-  // Spec §11: a share image is the card itself, on the surface that the card lies on. Every card is still on the night in this release's
-  // first tasks, so the others are reached the way the deck's tests reach them: by taking the card off the list of the ones not redrawn.
+  // Spec §11: a share image is the card itself, on the surface that the card lies on. The series is one of the cards still on the night, and the
+  // others are reached the way the deck's tests reach them: by taking the card off the list of the ones not redrawn.
   it("is drawn on the night while the card is not redrawn, in each size", async () => {
     const user = userEvent.setup();
-    await renderPanel();
+    await renderPanel({ card: "series" });
     await user.click(screen.getByRole("radio", { name: "貼文" }));
     await drawn(2);
     for (const frame of stage().querySelectorAll<HTMLElement>("[data-share-size] > *")) {
@@ -339,7 +339,9 @@ describe("the image", () => {
     await renderPanel();
     const [node, size] = vi.mocked(renderToPng).mock.calls[0]!;
     expect(size).toEqual({ width: 1080, height: 1920 });
-    expect(node).toHaveClass("recap-surface-night", "recap-night", "h-[640px]");
+    // The rhythm is redrawn (release 2's Task 4), and lies on the soft paper.
+    expect(node).toHaveClass("recap-surface-soft", "h-[640px]");
+    expect(node).not.toHaveClass("recap-night");
   });
 
   it("waits for the fonts of the stage's words, and then for each of its pictures, before it draws", async () => {
