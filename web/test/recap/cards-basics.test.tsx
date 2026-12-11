@@ -20,86 +20,20 @@ import { bookendsView, coverView, teaseView, totalsView } from "@/lib/recap/view
 import { highlightView } from "@/lib/recap/views/highlight";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
+import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser, styleSizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
-// The cover, tease, total hours, first and last streams, highlight and summary cards (UI §6.1, §6.2, §6.14, spec §7.2 to §7.4, §7.8, §7.9), each in
+// The cover, tease, total hours, first and last streams and highlight cards (UI §6.1, §6.2, spec §7.2 to §7.4, §7.8, §7.9), each in
 // the three modes of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
 // is written out by hand from the spec and the fixture, 汐月ミナ's 2026 and her 2026-11. jsdom lays nothing out, so what a
-// browser does with these classes (the balanced lines, the glued numbers) is shown in the task's screenshots, not here.
+// browser does with these classes (the balanced lines, the glued numbers) is shown in the task's screenshots, not here. The summary, which is the
+// collector's card (spec §7.10), has its own tests in cards-more.test.tsx, and is drawn here only with the rest, in the tests of the cards together.
 
 const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 /** Beyond the longest name that is published (NAME_22 is of its shape): 4 kana and 36 other characters, 23.8 full-width characters wide. */
 const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 const MODES: CardMode[] = ["page", "story", "post"];
-
-/** The size in px that an element's `text-[Npx]` class gives its text. */
-const sizeOf = (element: Element) => Number(/text-\[(\d+(?:\.\d+)?)px\]/.exec(element.className)?.[1]);
-
-/** Every size in px that a class of an element of the render sets for its text. */
-const sizesIn = (container: HTMLElement) =>
-  [...container.querySelectorAll("[class]")].flatMap((element) =>
-    [...(element.getAttribute("class") ?? "").matchAll(/\btext-\[(\d+(?:\.\d+)?)px\]/g)].map((match) => Number(match[1])),
-  );
-
-/** Every size in px that the style of an element of the render sets for its text: the medal's words are sized by its own size, which no class can say. */
-const styleSizesIn = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLElement>("[style]")].flatMap((element) => (element.style.fontSize ? [Number.parseFloat(element.style.fontSize)] : []));
-
-/**
- * R15: the colours of a redrawn card are the roles of the palette, whatever the palette. The only colours it writes itself are the four that
- * every palette shares (the sticker yellow, the gold, the amber, white). Spec §12: no bold, and a share image has no shadow, no backdrop, no
- * blend and no clipped gradient.
- */
-function expectOnlyRolesAndFixedColours(container: HTMLElement) {
-  const written = [...container.querySelectorAll("[class], [style]")].map((element) => `${element.getAttribute("class") ?? ""} ${element.getAttribute("style") ?? ""}`).join(" ");
-  const hexes = [...written.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0].toUpperCase());
-  for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"]).toContain(hex);
-  const rgbs = [...written.matchAll(/rgba?\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
-  for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)"]).toContain(rgb);
-  expect(written).not.toMatch(/\b(?:bg|text|border|fill|stroke|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d/);
-  expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|\bshadow|backdrop|mix-blend|bg-clip|recap-gradient-text|text-shadow|filter|blur/);
-}
-
-const NO_PREFERENCE = "(prefers-reduced-motion: no-preference)";
-
-/** A browser that has not been asked for less motion, and a watcher of elements that the test tells what is in view. */
-function stubBrowser() {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query === NO_PREFERENCE,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }));
-  const watchers: Array<{ watched: Element[]; callback: IntersectionObserverCallback }> = [];
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      readonly watched: Element[] = [];
-      constructor(readonly callback: IntersectionObserverCallback) {
-        watchers.push(this);
-      }
-      observe(element: Element) {
-        this.watched.push(element);
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  return {
-    /** Puts the whole of every element that is watched in view. */
-    seeAll() {
-      act(() => {
-        for (const watcher of watchers) {
-          watcher.callback(
-            watcher.watched.map((target) => ({ target, intersectionRatio: 1, isIntersecting: true }) as IntersectionObserverEntry),
-            watcher as unknown as IntersectionObserver,
-          );
-        }
-      });
-    },
-  };
-}
 
 beforeEach(() => {
   vi.spyOn(console, "error");
@@ -697,6 +631,13 @@ describe("the total hours card", () => {
     expect(unit).toHaveClass("bg-recap-accent", "text-recap-ink", "whitespace-nowrap", "-rotate-7");
   });
 
+  // Found in the browser, which jsdom is not: the unit 「小時」 broke into two lines. The retired summary test held it for every mode, with this
+  // card's unit among its checks, and the review of Task 12 found the story and the post left unguarded when that test went.
+  it.each(MODES)("never lets the unit 「小時」 break, in the %s", (mode) => {
+    render(<TotalsCard view={totalsView(recapContext())} mode={mode} />);
+    expect(screen.getByText("小時")).toHaveClass("whitespace-nowrap");
+  });
+
   // R20 (fix round 1): the card lies on the base surface, and the base of a bright palette is yellow (#EAC93E in the bright palette of Task 2),
   // where the sticker yellow and the gold of a star vanish. A star on the base is the VTuber's own accent (gold on the violet palette, so the
   // look of the mockup stays) or white, whatever the palette. The light and the soft cards keep the yellows their mockups draw.
@@ -955,6 +896,85 @@ describe("the hours that count up", () => {
     const { container } = render(<CardBody view={totalsView(ctx)} mode="page" ctx={ctx} />);
     expect(container.querySelector("[data-testid='totals-sizer']")).toBeNull();
     expect(container.querySelector(".recap-num")!.childNodes).toHaveLength(1);
+  });
+
+  // R34: a month of one stream of 354 minutes is 5 h 54 min, and that stream is its longest, which the collector's card prints as 5.9 beside the
+  // total. Whole hours would print 5, less than it, so the total has one decimal: the count writes every step in that form, never past the total,
+  // and ends on it, and a reader, a still card and a share image have the total from the first frame. A month under an hour has one decimal too,
+  // where whole hours would print 0. A month with neither keeps whole hours, as the tests above count them.
+  /** A month of one stream of these minutes, which is its longest stream as well. */
+  function oneStream(minutes: number) {
+    const doc = monthDocument();
+    doc.totals.minutes = minutes;
+    doc.totals.sessions = 1;
+    doc.totals.activeDays = 1;
+    doc.summary.longest = { ...doc.summary.longest!, minutes };
+    return recapContext(doc);
+  }
+  const lessMotion = () =>
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+
+  it("counts a total of one decimal up to it in the same form, never past it, and has it for a reader from the first frame", () => {
+    const browser = stubBrowser();
+    const frames = stubFrames();
+    const ctx = oneStream(354);
+    const { container } = render(<CardBody view={totalsView(ctx)} mode="page" ctx={ctx} />);
+    const heading = container.querySelector("h2")!;
+    const counter = heading.querySelector("[aria-hidden='true']")!;
+    expect(screen.getByRole("heading", { name: "5.9 小時" })).toBe(heading);
+    expect(heading.querySelector(".sr-only")!.textContent).toBe("5.9");
+    expect(within(heading).getByTestId("totals-sizer").textContent).toBe("5.9");
+    expect(counter.textContent).toBe("0.0");
+    browser.seeAll();
+    frames.step(0);
+    const counted: string[] = [];
+    for (let elapsed = 0; elapsed < 800; elapsed += 80) {
+      frames.step(80);
+      counted.push(counter.textContent!);
+    }
+    for (const step of counted) expect(step).toMatch(/^\d\.\d$/);
+    expect(Math.max(...counted.map(Number))).toBe(5.9);
+    expect(counted.at(-1)).toBe("5.9");
+    expect(heading.querySelector(".sr-only")!.textContent).toBe("5.9");
+    expect(frames.waiting).toBe(0);
+  });
+
+  it("writes a total of one decimal as its text alone, for a reader who asked for less motion and in a share image", () => {
+    lessMotion();
+    const ctx = oneStream(354);
+    const view = totalsView(ctx);
+    const page = render(<CardBody view={view} mode="page" ctx={ctx} />);
+    const still = page.container.querySelector(".recap-num")!;
+    expect(still.textContent).toBe("5.9");
+    expect(still.childNodes).toHaveLength(1);
+    page.unmount();
+    const frame = render(
+      <ShareFrame ctx={ctx} size="story" view={view}>
+        <CardBody view={view} mode="story" ctx={ctx} />
+      </ShareFrame>,
+    );
+    expect(frame.container.querySelector(".recap-num")!.textContent).toBe("5.9");
+    expect(screen.getByRole("heading", { name: "5.9 小時" })).toBeInTheDocument();
+  });
+
+  it("writes a month under an hour with one decimal, where whole hours would write 0", () => {
+    lessMotion();
+    const ctx = oneStream(40);
+    const { container } = render(<CardBody view={totalsView(ctx)} mode="page" ctx={ctx} />);
+    expect(screen.getByRole("heading", { name: "0.7 小時" })).toBeInTheDocument();
+    expect(container.querySelector(".recap-num")!.textContent).toBe("0.7");
+    expect(container.querySelector("h2")!.textContent).toBe("0.7小時");
+  });
+
+  // A decimal is a character more, and the card's two sizes are for its characters: 「5.9」 keeps the big size, and 「23.9」, or the 「120.3」 of a
+  // marathon month, is set at the size of 「1,620」, which fits the narrowest screen with its pill.
+  it.each(MODES)("sets a total of one decimal at the size that its characters take, as a whole number is set, in the %s", (mode) => {
+    const [big, long] = mode === "post" ? ["text-[84px]", "text-[64px]"] : ["text-[120px]", "text-[88px]"];
+    for (const [minutes, text, size] of [[354, "5.9", big], [1434, "23.9", long], [7218, "120.3", long]] as const) {
+      const { unmount } = render(<TotalsCard view={totalsView(oneStream(minutes))} mode={mode} />);
+      expect(screen.getByText(text)).toHaveClass("recap-num", size);
+      unmount();
+    }
   });
 });
 
@@ -1803,279 +1823,6 @@ describe("the medal", () => {
     expectOnlyRolesAndFixedColours(container);
     cleanup();
     expectOnlyRolesAndFixedColours(draw({ ring: "line", ribbon: "yellow" }).container);
-  });
-});
-
-describe("the summary card", () => {
-  it("shows the identity, the hours, the boxes, the archetype, the badges, the address and the note, with its two links on the page", () => {
-    render(<SummaryCard view={summaryView(recapContext())} mode="page" />);
-    expect(screen.getByRole("heading", { name: "汐月ミナ的 2026" })).toBeInTheDocument();
-    expect(byWholeText("YouTube 全年 · Twitch 10/1 起")).toBeInTheDocument();
-    expect(screen.getByText("這一年一共播了")).toBeInTheDocument();
-    expect(screen.getByText("512")).toBeInTheDocument();
-    for (const [value, label] of [["182", "場直播"], ["168", "天有開台"], ["11.6", "小時的最長一場"]]) {
-      expect(screen.getByText(value!)).toBeInTheDocument();
-      expect(screen.getByText(label!)).toBeInTheDocument();
-    }
-    expect(screen.getByText("黃金時段 × 穩定")).toBeInTheDocument();
-    for (const badge of ["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]) {
-      expect(screen.getByText(badge)).toHaveClass("whitespace-nowrap");
-    }
-    expect(screen.getByText("timeline.oshi.tw/recap/2026/mina")).toBeInTheDocument();
-    expect(screen.getByText("非官方統計 · 算到 2026/12/31")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "數字不對？" })).toHaveAttribute("href", "/recap/about#report");
-    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
-  });
-
-  it("sets the hours 72 px, black, with digits of one width", () => {
-    render(<SummaryCard view={summaryView(recapContext())} mode="page" />);
-    expect(screen.getByText("512")).toHaveClass("text-[72px]", "font-black", "tabular-nums");
-  });
-
-  it("gives the two links the size of a thumb", () => {
-    render(<SummaryCard view={summaryView(recapContext())} mode="page" />);
-    for (const name of ["數字不對？", "統計方式"]) expect(screen.getByRole("link", { name })).toHaveClass("py-3", "-my-3");
-  });
-
-  it.each(["story", "post"] as const)("draws the %s image with the same words and no link, the note among them", (mode) => {
-    render(<SummaryCard view={summaryView(recapContext())} mode={mode} />);
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(screen.queryByText("統計方式")).toBeNull();
-    expect(screen.queryByText("數字不對？")).toBeNull();
-    expect(screen.getByText("非官方統計 · 算到 2026/12/31")).toBeInTheDocument();
-    expect(screen.getByText("timeline.oshi.tw/recap/2026/mina")).toBeInTheDocument();
-    expect(screen.getByText("512")).toBeInTheDocument();
-    expect(screen.getByText("黃金時段 × 穩定")).toBeInTheDocument();
-  });
-
-  it("moves the hours to the top right in a post", () => {
-    const page = render(<SummaryCard view={summaryView(recapContext())} mode="page" />);
-    expect(within(screen.getByTestId("summary-head")).queryByText("512")).toBeNull();
-    page.unmount();
-    const story = render(<SummaryCard view={summaryView(recapContext())} mode="story" />);
-    expect(within(screen.getByTestId("summary-head")).queryByText("512")).toBeNull();
-    story.unmount();
-    render(<SummaryCard view={summaryView(recapContext())} mode="post" />);
-    expect(within(screen.getByTestId("summary-head")).getByText("512")).toBeInTheDocument();
-    expect(screen.getByTestId("summary-hours")).toHaveClass("ml-auto");
-  });
-
-  // The review of Task 12: beside the hours the name had room for about six characters at 20 px, so a name of that length lost
-  // 「的 2026」 to the clamp. The head of a post is sized so that a name of five characters and the year are on one line: the avatar and
-  // the headline of the post card of the design, 36 px and 16 px, and an hours block of 105 px for a total such as 512 (the font has no
-  // tabular figures, so a total of wider digits takes more). jsdom lays nothing out, so these are the sizes and the structure that give
-  // it, and the browser harness of the report measures the lines.
-  it("sizes the head of a post for a name of five characters and the year on one line", () => {
-    const doc = yearDocument();
-    doc.channel.displayName = "星見ひとみ";
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
-    const head = screen.getByTestId("summary-head");
-    expect(head.querySelector("img")!.parentElement).toHaveStyle({ width: "36px", height: "36px" });
-    expect(head).toHaveClass("gap-2.5");
-    const headline = screen.getByRole("heading", { name: "星見ひとみ的 2026" });
-    expect(headline).toHaveClass("text-[16px]", "flex", "flex-wrap");
-    // The name and the year are two parts of one wrapping row: side by side while they fit, the year under the name when they do not.
-    expect([...headline.children].map((part) => part.textContent)).toEqual(["星見ひとみ", "的 2026"]);
-    expect(screen.getByText("512")).toHaveClass("text-[46px]");
-    expect(screen.getByTestId("summary-hours")).toHaveClass("flex-none", "ml-auto");
-  });
-
-  it("sets the hours of four digits smaller in a post, so that the name keeps its room", () => {
-    const doc = yearDocument();
-    doc.totals.minutes = 1620 * 60;
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
-    expect(screen.getByText("1,620")).toHaveClass("text-[30px]");
-  });
-
-  // Ruling R40: the ring of the avatar is a wrapper in the same faint white, and no shadow (see the cover's).
-  it.each([["page", 52], ["story", 52], ["post", 36]] as const)("rings the avatar of the %s summary (%d px) with a wrapper of 3 px, and draws no shadow", (mode, size) => {
-    const { container } = render(<SummaryCard view={summaryView(recapContext())} mode={mode} />);
-    const avatar = container.querySelector("img")!.parentElement!;
-    expect(avatar).toHaveStyle({ width: `${size}px`, height: `${size}px` });
-    const wrapper = avatar.parentElement!;
-    expect(wrapper).toHaveClass("rounded-full", "bg-[rgba(255,255,255,0.10)]");
-    expect(wrapper).toHaveStyle({ padding: "3px", margin: "-3px" });
-    expect(container.innerHTML).not.toMatch(/shadow/i);
-  });
-
-  it("gives the page and the story a roomier head, with the year after the name in the same row", () => {
-    for (const mode of ["page", "story"] as const) {
-      const { unmount } = render(<SummaryCard view={summaryView(recapContext())} mode={mode} />);
-      const head = screen.getByTestId("summary-head");
-      expect(head.querySelector("img")!.parentElement).toHaveStyle({ width: "52px", height: "52px" });
-      expect(head).toHaveClass("gap-3");
-      expect(screen.getByRole("heading", { name: "汐月ミナ的 2026" })).toHaveClass("text-[22px]", "flex-wrap");
-      unmount();
-    }
-  });
-
-  // Found in the browser, which jsdom is not: in a post the hours block shrank beside a long identity and 「小時」 broke into two lines.
-  it("never lets the hours of a post shrink, or the unit 「小時」 of any card break", () => {
-    for (const mode of MODES) {
-      const summary = render(<SummaryCard view={summaryView(recapContext())} mode={mode} />);
-      expect(within(screen.getByTestId("summary-hours")).getByText("小時")).toHaveClass("whitespace-nowrap");
-      if (mode === "post") expect(screen.getByTestId("summary-hours")).toHaveClass("flex-none");
-      summary.unmount();
-      const totals = render(<TotalsCard view={totalsView(recapContext())} mode={mode} />);
-      expect(screen.getByText("小時")).toHaveClass("whitespace-nowrap");
-      totals.unmount();
-    }
-  });
-
-  // Review Focus 1: a 22-character display name must wrap to two lines at most. The review of Task 12 found the year clamped away
-  // with it, so the clamp is the name's own and 「的 2026」 is the headline's other part, outside it.
-  it("wraps a long name to two lines at most, in every mode, and never clamps the year away", () => {
-    const doc = yearDocument();
-    doc.channel.displayName = NAME_22;
-    for (const mode of MODES) {
-      const { unmount } = render(<SummaryCard view={summaryView(recapContext(doc))} mode={mode} />);
-      const headline = screen.getByRole("heading", { name: `${NAME_22}的 2026` });
-      expect(headline).toHaveClass("text-balance");
-      expect(headline).toHaveAttribute("title", `${NAME_22}的 2026`);
-      // In two blocks the headline is read with a space between them (found in the browser's accessibility tree): the label says it whole.
-      expect(headline).toHaveAttribute("aria-label", `${NAME_22}的 2026`);
-      const name = screen.getByText(NAME_22);
-      expect(name).toHaveClass("line-clamp-2");
-      expect(name.parentElement).toBe(headline);
-      const period = byWholeText("的 2026");
-      expect(period.parentElement).toBe(headline);
-      expect(period.closest(".line-clamp-2")).toBeNull();
-      unmount();
-    }
-  });
-
-  // The review of Task 15, Ruling R39: snapdom puts the 「…」 of a clamp only on an element with nothing but text in it, so a name that
-  // holds a number and its unit is held by a no-break space and not by a span, and the clamped name has no element inside it.
-  // Ruling R43: the 「3 週年」 of a name is held to its number by a no-break space, and its two characters are held to each other by a
-  // word joiner (U+2060), so that a clamped line cannot break between them. The title and the label of the heading are the plain words.
-  it("holds the two characters of 「週年」 in the clamped name together, and keeps the title and the label plain", () => {
-    const doc = yearDocument();
-    doc.channel.displayName = "星見ミナ 3 週年紀念 / Mina 3rd Anniversary";
-    const view = summaryView(recapContext(doc));
-    for (const mode of MODES) {
-      const { unmount } = render(<SummaryCard view={view} mode={mode} />);
-      const heading = screen.getByRole("heading");
-      const name = heading.querySelector<HTMLElement>(".line-clamp-2")!;
-      expect(name.textContent).toBe("星見ミナ 3\u00a0週\u2060年紀念 / Mina 3rd Anniversary");
-      expect(name.childElementCount).toBe(0);
-      expect(heading).toHaveAttribute("title", view.headline);
-      expect(heading).toHaveAttribute("aria-label", view.headline);
-      expect(view.headline).toContain("3 週年紀念");
-      expect(view.headline).not.toMatch(/[\u2060\u00a0]/);
-      unmount();
-    }
-  });
-
-  it("clamps the name as plain text, with a number in it held to its unit by a no-break space", () => {
-    const doc = yearDocument();
-    doc.channel.displayName = "星見ミナ 2 號機 / Mina Unit 2";
-    for (const mode of MODES) {
-      const { unmount } = render(<SummaryCard view={summaryView(recapContext(doc))} mode={mode} />);
-      const name = screen.getByText("星見ミナ 2 號機 / Mina Unit 2");
-      expect(name).toHaveClass("line-clamp-2");
-      expect(name.childElementCount).toBe(0);
-      expect(name.textContent).toBe("星見ミナ 2 號機 / Mina Unit 2");
-      unmount();
-    }
-  });
-
-  it("keeps the period of a month outside the clamp as well, with its numbers held to their units", () => {
-    const doc = monthDocument();
-    doc.channel.displayName = NAME_22;
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
-    const period = byWholeText("的 2026 年 11 月");
-    expect(period.closest(".line-clamp-2")).toBeNull();
-    expect([...period.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
-  });
-
-  // The review of Task 12, ruling R32: a month's headline may take two lines in a post, but it breaks only between the name and the
-  // period, never inside 「的 2026 年 11 月」 (115 px at 16 px, which the name column holds: about 128 px at the narrowest). The period is one
-  // nowrap piece, as jsdom shows it; the browser harness of the report measures that it sits on one line inside its column.
-  it("holds the period of the headline whole in every mode, so that a line breaks only between the name and the period", () => {
-    for (const [doc, period] of [[yearDocument(), "的 2026"], [monthDocument(), "的 2026 年 11 月"]] as const) {
-      for (const mode of MODES) {
-        const { unmount } = render(<SummaryCard view={summaryView(recapContext(doc))} mode={mode} />);
-        const part = byWholeText(period);
-        expect(part).toHaveClass("whitespace-nowrap");
-        expect(part.parentElement).toBe(screen.getByRole("heading", { name: `汐月ミナ${period}` }));
-        unmount();
-      }
-    }
-  });
-
-  it("holds the period whole under a long name as well, and leaves the name to wrap and clamp", () => {
-    const doc = monthDocument();
-    doc.channel.displayName = NAME_22;
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
-    expect(byWholeText("的 2026 年 11 月")).toHaveClass("whitespace-nowrap");
-    const name = screen.getByText(NAME_22);
-    expect(name).toHaveClass("line-clamp-2");
-    expect(name).not.toHaveClass("whitespace-nowrap");
-  });
-
-  // 「3 週年」 ends the anniversary a month's highlight tells, and 「11/18 出」 is held as well: a number, a space and a CJK character,
-  // and a date is one number (Ruling R35).
-  it("keeps the 「3 週年」 of an anniversary highlight whole", () => {
-    const doc = monthDocument();
-    doc.summary.highlight = { type: "anniversary", date: "2026-11-18", years: 3, stream: null };
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="post" />);
-    const sentence = byWholeText("11/18 出道 3 週年");
-    expect(sentence).toHaveClass("text-balance");
-    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/18 出", "3 週年"]);
-  });
-
-  it("draws two boxes when the year has no longest stream", () => {
-    const doc = yearDocument();
-    doc.summary.longest = null;
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="page" />);
-    expect(screen.getByText("場直播")).toBeInTheDocument();
-    expect(screen.getByText("天有開台")).toBeInTheDocument();
-    expect(screen.queryByText("小時的最長一場")).toBeNull();
-  });
-
-  it("leaves out the archetype and the badges a document does not have", () => {
-    const doc = yearDocument();
-    doc.archetype = null;
-    doc.badges = null;
-    render(<SummaryCard view={summaryView(recapContext(doc))} mode="page" />);
-    expect(screen.queryByText("型態")).toBeNull();
-    expect(screen.queryByText("成就")).toBeNull();
-    expect(screen.getByText("512")).toBeInTheDocument();
-  });
-
-  // The review of Task 12, R31: the label is the one word 「型態」, over the archetype it names, 「黃金時段 × 穩定」.
-  it("names the archetype and the badges, small, over what they hold", () => {
-    render(<SummaryCard view={summaryView(recapContext())} mode="page" />);
-    expect(screen.getByText("型態")).toBeInTheDocument();
-    expect(screen.queryByText("直播型態")).toBeNull();
-    expect(screen.getByText("成就")).toBeInTheDocument();
-  });
-
-  it("draws a month, with the two highlights as sentences in place of the third box", () => {
-    render(<SummaryCard view={summaryView(recapContext(monthDocument()))} mode="page" />);
-    expect(screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" })).toBeInTheDocument();
-    expect(screen.getByText("這個月一共播了")).toBeInTheDocument();
-    expect(screen.getByText("60")).toBeInTheDocument();
-    expect(screen.getByText("18")).toBeInTheDocument();
-    expect(screen.getByText("17")).toBeInTheDocument();
-    expect(byWholeText("最長的一場 8.0 小時")).toBeInTheDocument();
-    expect(byWholeText("11/24 是 timeline 上的第 500 場")).toBeInTheDocument();
-    expect(screen.queryByText("型態")).toBeNull();
-    expect(screen.queryByText("成就")).toBeNull();
-    expect(screen.getByText("timeline.oshi.tw/recap/2026/mina?month=11")).toBeInTheDocument();
-    expect(screen.getByText("非官方統計 · 算到 2026/11/30")).toBeInTheDocument();
-  });
-
-  it("balances the lines of text, and keeps every number with its unit", () => {
-    render(<SummaryCard view={summaryView(recapContext(monthDocument()))} mode="page" />);
-    const sentence = byWholeText("11/24 是 timeline 上的第 500 場");
-    expect(sentence).toHaveClass("text-balance");
-    // 「11/24 是」 is held as well: a number, a space and a CJK character, whatever the character is, and a date is one number (Ruling R35).
-    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
-    // The headline holds its period whole (R32), and the numbers inside it keep their own pairs.
-    const headline = screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" });
-    expect([...headline.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toEqual(["的 2026 年 11 月"]);
-    expect([...headline.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "11 月"]);
   });
 });
 

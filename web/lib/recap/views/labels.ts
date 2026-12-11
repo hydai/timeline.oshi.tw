@@ -3,16 +3,17 @@
 // the share images and the share text cannot disagree. Each view narrows `id` to its own card, so `CardView` is a union that
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
-import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, wholeHours } from "../format";
+import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, totalHours, wholeHours } from "../format";
 import type { Archetype, Badge, BadgeId, Cadence, CardId, RecapRulesSnapshot, TimeAxis } from "../types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
-import { crossedOn, highlightText, highlightView, type HighlightView } from "./highlight";
+import { crossedOn, highlightView, type HighlightView } from "./highlight";
 import {
   calendarView, longestView, nightView, rhythmView, stampsView,
   type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
 } from "./time";
+import { titleOf, type RecapTitle } from "./title";
 
 /** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
 export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
@@ -205,53 +206,82 @@ export function badgesView(ctx: RecapContext): BadgesView {
   };
 }
 
+/**
+ * The collector's card (spec §7.10), which closes the deck of a month and of a year, and is the share image of the period in three sizes (spec §11).
+ * It has the number of the card and its period, the VTuber's name, the title that the month earned and what earned it, the three numbers, and the
+ * address and the note on them. The photo is the avatar.
+ *
+ * `hours`, `boxes`, `archetype`, `coverage` and `footnote` are not the card's. They are what the link preview of the year reads (OgImages.tsx,
+ * landscapePills, landscapeHeadline), and stay as they were until release 2 draws that image again (plan P11): og.test.ts holds the preview to
+ * them, and the name of its file is a hash of this view.
+ */
 export interface SummaryView extends CardBase {
-  id: "summary"; avatar: string | null; name: string; coverage: string; lead: string; hours: string; boxes: Box[];
-  archetype: string | null; badges: string[]; highlights: string[]; url: string; footnote: string;
+  id: "summary"; avatar: string | null; name: string;
+  /** The number of the card, which its photo carries: 「No.2026-11」, 「No.2026」. */
+  no: string;
+  /**
+   * The period the card is of, with its year written out: 「2026 年 11 月」, a year's 「2026 年」. The landscape names it over its hours, where the
+   * address and the note alone said which month it was.
+   */
+  period: string;
+  /** What the title is the title of, and so what leads into it: 「11 月的稱號」, 「2026 年的稱號」. A card with no title does not draw it. */
+  titleLabel: string;
+  /** The title of the month and what earned it (spec §9.1), or null: a month that earns none, and a year, which has no title until release 2. */
+  title: RecapTitle | null;
+  /**
+   * The numbers of the card, in the order it draws them: the hours, the streams, and the longest stream where there is one. The longest stream is
+   * the summary's own block, which the Worker keeps for any month with a stream, with the records card shown or not: it is null only when the VTuber
+   * hid the records card (R16).
+   */
+  stats: Box[];
+  url: string;
   /**
    * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
    * cover, as the cover's pill says it: 「非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月」. The title of the image has the year, so the
    * day is the day alone; `footnote` keeps the full date for the link preview.
    */
   note: string;
+  hours: string; boxes: Box[]; archetype: string | null; coverage: string; footnote: string;
 }
 
 /**
- * The period in one card, which is also the share image (UI §6.14). The hours are big, with two boxes under them: the sessions
- * and the days streamed. A year adds a third for its longest stream when the document has one. A month has no such box: its
- * longest stream and its highlight, the debut, anniversary or threshold of the month, come as sentences, as many as it has.
- * The archetype and the badges are left out when the document has none.
+ * The period in one card, which is also the share image (UI §6.14, spec §7.10). The hours come first, then the streams and the longest of them,
+ * and the card gives a month its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
+ * The hours of the card and of its share line are the totals card's (`totalHours`): whole, or with one decimal where whole hours would print 0 or
+ * less than the longest stream beside them. The link preview's fields are written as they were: the whole hours, two boxes under them and a third
+ * for a year's longest stream, and the archetype.
  */
 export function summaryView(ctx: RecapContext): SummaryView {
   const { doc, slug } = ctx;
   const words = periodWords(doc.period);
-  const { longest, highlight } = doc.summary;
+  const { longest } = doc.summary;
   const hours = formatCount(wholeHours(doc.totals.minutes));
+  const total = totalHours(doc.totals.minutes, longest?.minutes ?? null).text;
+  const sessions = formatCount(doc.totals.sessions);
+  const stats: Box[] = [{ value: total, label: "小時" }, { value: sessions, label: "場直播" }];
+  if (longest) stats.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
   const boxes: Box[] = [
-    { value: formatCount(doc.totals.sessions), label: "場直播" },
+    { value: sessions, label: "場直播" },
     { value: formatCount(doc.totals.activeDays), label: "天有開台" },
   ];
   if (!words.isMonth && longest) boxes.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
-  const highlights: string[] = [];
-  if (words.isMonth) {
-    if (longest) highlights.push(`最長的一場 ${formatHours1(longest.minutes)} 小時`);
-    if (highlight) highlights.push(highlightText(highlight));
-  }
   const coverage = coverageText(doc.coverage, doc.period);
   return {
-    id: "summary", label: "總結", headline: `${doc.channel.displayName}的 ${words.name}`,
-    shareLine: `播了 ${hours} 小時、開了 ${formatCount(doc.totals.sessions)} 場`,
+    id: "summary", label: "收藏卡", headline: `${doc.channel.displayName}的 ${words.name}`,
+    shareLine: `播了 ${total} 小時、開了 ${sessions} 場`,
     avatar: doc.channel.avatar,
     name: doc.channel.displayName,
-    coverage,
-    lead: `${words.span}一共播了`,
+    no: words.no,
+    period: words.isMonth ? words.name : words.when,
+    titleLabel: `${words.when}的稱號`,
+    title: titleOf(ctx),
+    stats,
+    url: displayUrl(recapPath(slug, doc.period.id)),
+    note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
     hours, boxes,
     archetype: doc.archetype ? archetypeName(doc.archetype) : null,
-    badges: badgeItems(ctx).map((badge) => badge.name),
-    highlights,
-    url: displayUrl(recapPath(slug, doc.period.id)),
+    coverage,
     footnote: `非官方統計 · ${words.cutoff}`,
-    note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
   };
 }
 

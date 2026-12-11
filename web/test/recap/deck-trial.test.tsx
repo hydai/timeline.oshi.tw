@@ -10,7 +10,7 @@ import DeckTrial from "@/app/recap/trial/deck/DeckTrial";
 // The fonts of the page come from next/font, whose loaders only the build can run.
 vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-variable nunito-variable" }));
 
-const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "總結"];
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 const YEAR_COUNT = 14;
 
 beforeEach(() => {

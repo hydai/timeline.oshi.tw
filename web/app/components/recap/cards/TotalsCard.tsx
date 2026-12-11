@@ -1,6 +1,6 @@
 "use client";
 
-import { formatCount } from "@/lib/recap/format";
+import { formatTotalHours } from "@/lib/recap/format";
 import type { TotalsView } from "@/lib/recap/views/basics";
 import { CountUp } from "../CountUp";
 import { useMotionPhase } from "../motion";
@@ -11,7 +11,7 @@ import { HEADLINE } from "./headline";
 
 interface Sizes {
   lead: string;
-  /** The hours, and the hours when they have four characters or more (「1,620」), which are wider and would not leave the unit its room. */
+  /** The hours, and the hours when they have four characters or more (「1,620」, 「23.9」), which are wider and would not leave the unit its room. */
   hours: string;
   hoursLong: string;
   unit: string;
@@ -48,7 +48,9 @@ const SIZES: Record<CardMode, Sizes> = {
  * The total hours (spec §7.4): the sentence that leads into the hours, the hours at about 120 px with 「小時」 on a pill of the accent tucked
  * under the number's corner, what they come to in days in two lines, and the sessions and the days streamed in two white boxes with a
  * punch between them, like a ticket's. On the page the number counts up from 0 once, when the card comes into view (spec §10); an image
- * is drawn at the number's end, since a picture does not count. Under a day the view has no conversion, and the card has none.
+ * is drawn at the number's end, since a picture does not count. Under a day the view has no conversion, and the card has none. The hours
+ * are whole, or have one decimal where whole hours would print 0 or less than the longest stream (the view's `hoursTenths`): the count
+ * writes every step in their form, 「0.0」 to 「5.9」, and a decimal has the size that its characters take, as a whole number has.
  *
  * The motion is the card's: its root holds the ref that watches it and the phase in `data-motion` (motion.ts), and a share frame draws its
  * own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12). CountUp's digits take their look from the
@@ -66,16 +68,17 @@ const SIZES: Record<CardMode, Sizes> = {
 export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode }) {
   const [ref, phase] = useMotionPhase<HTMLDivElement>(mode === "page");
   const sizes = SIZES[mode];
+  const format = (value: number) => formatTotalHours(value, view.hoursTenths);
   return (
     <div ref={ref} data-testid="totals" data-motion={phase} className={`relative flex flex-col text-surface-fg ${sizes.gap}`}>
       <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} /></p>
       <h2 aria-label={view.headline} className="relative flex items-end">
         <span className={`recap-num ${view.hours.length > 3 ? sizes.hoursLong : sizes.hours} leading-[0.92] tracking-[-0.04em] tabular-nums`}>
           {phase === "still" ? (
-            <CountUp value={view.hoursValue} format={formatCount} phase={phase} />
+            <CountUp value={view.hoursValue} format={format} phase={phase} />
           ) : (
             <span className="grid justify-items-end">
-              <CountUp value={view.hoursValue} format={formatCount} phase={phase} className="col-start-1 row-start-1" />
+              <CountUp value={view.hoursValue} format={format} phase={phase} className="col-start-1 row-start-1" />
               <span data-testid="totals-sizer" aria-hidden="true" className="invisible col-start-1 row-start-1">{view.hours}</span>
             </span>
           )}

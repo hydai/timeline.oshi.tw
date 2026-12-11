@@ -229,7 +229,9 @@ describe("the sizes", () => {
     await user.click(screen.getByRole("radio", { name: "貼文" }));
     expect(screen.getByText("1080 × 1350 · IG、Threads、X 的貼文")).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "橫式" }));
-    expect(screen.getByText("1200 × 630 · 和連結預覽圖同一款")).toBeInTheDocument();
+    // R35: the landscape image is the collector's card's own design, and not the link preview's, so it says what it is and nothing more.
+    expect(screen.getByText("1200 × 630 · 橫式")).toBeInTheDocument();
+    expect(screen.queryByText(/連結預覽/)).toBeNull();
   });
 
   it("move with the arrow keys, as a radio group does", async () => {
@@ -476,7 +478,7 @@ describe("the image", () => {
 
   it("says what card the preview is of", async () => {
     await renderPanel({ card: "summary" });
-    expect(await screen.findByRole("img", { name: "總結的分享圖" })).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "收藏卡的分享圖" })).toBeInTheDocument();
   });
 
   it("says when it could not be drawn, and draws again when asked", async () => {

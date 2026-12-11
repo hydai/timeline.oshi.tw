@@ -16,10 +16,10 @@ const SIZE_NAME: Record<ShareSize, string> = { story: "限時動態", post: "貼
 const SIZE_CAPTION: Record<ShareSize, string> = {
   story: "1080 × 1920 · 限時動態",
   post: "1080 × 1350 · IG、Threads、X 的貼文",
-  landscape: "1200 × 630 · 和連結預覽圖同一款",
+  landscape: "1200 × 630 · 橫式",
 };
 
-/** Every card is shared as a story or a post; the summary, which is also the link preview, has the landscape image as well. */
+/** Every card is shared as a story or a post; the summary, which is the collector's card, has the landscape image as well. */
 const CARD_SIZES: readonly ShareSize[] = ["story", "post"];
 const SUMMARY_SIZES: readonly ShareSize[] = ["story", "post", "landscape"];
 

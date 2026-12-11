@@ -29,15 +29,15 @@ const CARD = 660;
 // The year's twelve cards and the tease that follows the cover (spec §7.1), and the records card as two, the longest stream and the late night
 // (Task 10): 14 in all. The cover is the first, the totals the third, and the summary the last.
 const YEAR_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
+  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
 /** The month's: the cover, the tease, the totals, the stamp card (the calendar), the longest stream, the late night, the first and last streams, the highlight, and the summary. */
-const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "總結"];
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
 const MONTH_LAST = 8;
-/** The cards that Tasks 8, 10 and 11 redrew, which lie on their own surfaces whatever the night's list says. */
-const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜", "第一場和最後一場"];
+/** The cards that Tasks 8, 10, 11 and 12 redrew, which lie on their own surfaces whatever the night's list says. */
+const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
 const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
@@ -170,8 +170,11 @@ describe("the deck's surfaces", () => {
   it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
     renderDeck();
     // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, the longest stream and the late
-    // night, which Task 10 did, on the soft and the sky, and the first and last streams, which Task 11 did, on the light: no night under them.
-    const own: Record<string, string> = { 封面: "light", 猜猜看: "soft", 直播時數: "base", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light" };
+    // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, and the collector's card,
+    // which Task 12 did, on the light: no night under them.
+    const own: Record<string, string> = {
+      封面: "light", 猜猜看: "soft", 直播時數: "base", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light", 收藏卡: "light",
+    };
     expect(REDRAWN_LABELS).toEqual(Object.keys(own));
     for (const section of screen.getAllByRole("region")) {
       const label = section.getAttribute("aria-label")!;
@@ -219,12 +222,12 @@ describe("the deck's surfaces", () => {
     ]);
   });
 
-  // Task 9 redrew a month's calendar as the stamp card, Task 10 the records as the longest stream and the late night, and Task 11 the first and
-  // last streams and added the highlight: each is on its own surface with no night under it, whatever the list of the night's says, and the
-  // cards of the month that are not redrawn yet are on the night.
-  it("lays a month's redrawn cards on their own surfaces, with the cards that are not redrawn yet still on the night", () => {
+  // Task 9 redrew a month's calendar as the stamp card, Task 10 the records as the longest stream and the late night, Task 11 the first and last
+  // streams and added the highlight, and Task 12 the summary as the collector's card: each is on its own surface with no night under it, whatever
+  // the list of the night's says, and a month has no card left on the night.
+  it("lays each of a month's cards on its own surface, with no card of the month left on the night", () => {
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "soft", "sky", "light", "base", "night"]);
+    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "soft", "sky", "light", "base", "light"]);
     expect(screen.getByRole("region", { name: "集點卡" }).firstElementChild!.classList.contains("recap-night")).toBe(false);
     expect(within(screen.getByRole("region", { name: "集點卡" })).getByTestId("stamp-card")).toBeInTheDocument();
   });
@@ -1234,9 +1237,9 @@ describe("sharing from the deck", () => {
       scrollToCard(scroller, YEAR_LAST);
       await user.click(screen.getByRole("button", { name: "分享收藏卡" }));
       const dialog = screen.getByRole("dialog", { name: "分享這張卡" });
-      expect(within(dialog).getByText("總結 · 第 14 張，共 14 張")).toBeInTheDocument();
+      expect(within(dialog).getByText("收藏卡 · 第 14 張，共 14 張")).toBeInTheDocument();
       expect(within(within(dialog).getByRole("radiogroup", { name: "圖片尺寸" })).getAllByRole("radio")).toHaveLength(3);
-      await screen.findByRole("img", { name: "總結的分享圖" });
+      await screen.findByRole("img", { name: "收藏卡的分享圖" });
       await user.keyboard("{Escape}");
       expect(screen.getByRole("button", { name: "分享收藏卡" })).toHaveFocus();
     });

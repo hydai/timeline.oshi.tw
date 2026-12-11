@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, fullDate, hoursPhrase, largestRemainder,
+  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, formatTotalHours, fullDate, hoursPhrase, largestRemainder,
   monthDay, monthDayWeekday, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
-  taipeiDate, tenthsWords, untilPhrase, weekdayName, wholeHours,
+  taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
@@ -101,6 +101,54 @@ describe("numbers", () => {
     expect(daysAndHours(8)).toBe("8 小時");
     expect(daysAndHours(23)).toBe("23 小時");
     expect(daysAndHours(0)).toBe("0 小時");
+  });
+});
+
+// R34: a total is written in whole hours (spec §7.4), unless they would print 0, or less than the longest stream printed beside it: then it has
+// one decimal, as the longest has, so that no total reads smaller than one of its parts. One formatter decides for every place that prints it.
+describe("totalHours", () => {
+  it("writes whole hours where they are not less than the longest stream", () => {
+    expect(totalHours(3600, 480)).toEqual({ text: "60", value: 60, tenths: false });
+    expect(totalHours(97200, 1434)).toEqual({ text: "1,620", value: 1620, tenths: false });
+    // 5 h 59 min beside a longest stream of 5.0 h: as much is not less.
+    expect(totalHours(359, 300)).toEqual({ text: "5", value: 5, tenths: false });
+    expect(totalHours(600, null)).toEqual({ text: "10", value: 10, tenths: false });
+  });
+
+  it("writes one decimal where whole hours would be less than the longest stream beside them", () => {
+    // A month of one stream of 354 minutes: 5 beside 5.9.
+    expect(totalHours(354, 354)).toEqual({ text: "5.9", value: 5.9, tenths: true });
+    // 5 h 59 min beside 5.1 h: the total rounds half up, as the longest does.
+    expect(totalHours(359, 303)).toEqual({ text: "6.0", value: 6, tenths: true });
+    expect(totalHours(1434, 1434)).toEqual({ text: "23.9", value: 23.9, tenths: true });
+  });
+
+  it("writes one decimal under an hour, where whole hours would be 0, with a longest stream or without", () => {
+    expect(totalHours(40, 40)).toEqual({ text: "0.7", value: 0.7, tenths: true });
+    expect(totalHours(30, null)).toEqual({ text: "0.5", value: 0.5, tenths: true });
+  });
+
+  it("writes the decimal as formatHours1 writes the longest stream's, and never less than it", () => {
+    for (const minutes of [40, 354, 359, 1434, 7218]) {
+      expect(totalHours(minutes, minutes).text).toBe(formatHours1(minutes));
+      for (const longest of [minutes, minutes - 30, 1]) {
+        const total = totalHours(minutes, longest);
+        expect(Number(total.text.replace(/,/g, "")), `${minutes} ${longest}`).toBeGreaterThanOrEqual(Number(formatHours1(longest)));
+        // The count-up writes its last step, the value, with formatTotalHours: it ends on the very text that is printed.
+        expect(formatTotalHours(total.value, total.tenths)).toBe(total.text);
+      }
+    }
+  });
+});
+
+describe("formatTotalHours", () => {
+  it("writes a step of the count in the form of the total it counts to", () => {
+    expect(formatTotalHours(0, true)).toBe("0.0");
+    expect(formatTotalHours(5, true)).toBe("5.0");
+    expect(formatTotalHours(5.9, true)).toBe("5.9");
+    expect(formatTotalHours(120.3, true)).toBe("120.3");
+    expect(formatTotalHours(0, false)).toBe("0");
+    expect(formatTotalHours(1620, false)).toBe("1,620");
   });
 });
 

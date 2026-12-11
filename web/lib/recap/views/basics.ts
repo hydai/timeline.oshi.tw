@@ -1,7 +1,7 @@
 // The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4, §7.8).
 // Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
 // narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
-import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, wholeHours } from "../format";
+import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, totalHours, wholeHours } from "../format";
 import type { StreamRef } from "../types";
 import {
   channelPeriods, periodWords, recapPath, streamItem,
@@ -87,8 +87,13 @@ export function teaseView(ctx: RecapContext): TeaseView {
 
 export interface TotalsView extends CardBase {
   id: "totals"; lead: string;
-  /** The hours as the card writes them, 「1,620」, and as the number that the counter counts up to. */
+  /**
+   * The hours as the card writes them, 「1,620」, and as the number that the counter counts up to: whole, or with one decimal, 「5.9」, where
+   * whole hours would print 0 or less than the longest stream beside them (`totalHours`), as every card and image that prints the total does.
+   */
   hours: string; hoursValue: number;
+  /** Whether the hours have one decimal, so that the counter writes every step of its count as they are written: 「0.0」, 「3.0」, 「5.9」. */
+  hoursTenths: boolean;
   /** What the hours come to, as the two lines that it is said in, the break at the comma: null under a day. */
   conversion: readonly [string, string] | null;
   boxes: [Box, Box];
@@ -96,16 +101,21 @@ export interface TotalsView extends CardBase {
 
 const DAY_HOURS = 24;
 
-/** Under a day there is nothing to convert, so the sentence is left out (UI §6.2). */
+/**
+ * Under a day there is nothing to convert, so the sentence is left out (UI §6.2). The conversion counts whole hours, whatever the hours above
+ * it print. The longest stream that decides whether the hours have a decimal is the summary's, which the collector's card prints beside them.
+ */
 export function totalsView(ctx: RecapContext): TotalsView {
   const { doc } = ctx;
   const hours = wholeHours(doc.totals.minutes);
-  const headline = `${formatCount(hours)} 小時`;
+  const total = totalHours(doc.totals.minutes, doc.summary.longest?.minutes ?? null);
+  const headline = `${total.text} 小時`;
   return {
     id: "totals", label: "直播時數", headline, shareLine: `一共播了 ${headline}`,
     lead: `${periodWords(doc.period).when}，${doc.channel.displayName}一共播了`,
-    hours: formatCount(hours),
-    hoursValue: hours,
+    hours: total.text,
+    hoursValue: total.value,
+    hoursTenths: total.tenths,
     conversion: hours >= DAY_HOURS ? ["等於不吃不睡，", `連續播了 ${daysAndHours(hours)}`] : null,
     boxes: [
       { value: formatCount(doc.totals.sessions), label: "場直播" },

@@ -11,7 +11,9 @@ import { COUNT_UP_MS, easeOutCubic, type MotionPhase } from "./motion";
  *   draw: a reader is never read a number that is half counted. The digits wait at 0 while `pending` and count while `play`, and
  *   `className` is for them: a still number is a bare text node, which takes its look from the element it is in.
  *
- * `format` writes a number as the card shows it, 「1,620」 for one: it writes every step of the count, and the value at the end.
+ * `format` writes a number as the card shows it, 「1,620」 for one: it writes every step of the count, and the value at the end. The steps are
+ * whole numbers and never more than the value, so that a fraction, 「5.9」, is counted up to and never past: its last whole step would round
+ * up to 6, and the count would fall back.
  */
 export function CountUp({ value, format, phase, className }: {
   value: number;
@@ -39,7 +41,7 @@ function Counting({ value, format, playing, className }: {
     const draw = (now: number) => {
       started ??= now;
       const progress = Math.min(1, (now - started) / COUNT_UP_MS);
-      setCounted(progress < 1 ? Math.round(value * easeOutCubic(progress)) : value);
+      setCounted(progress < 1 ? Math.min(value, Math.round(value * easeOutCubic(progress))) : value);
       if (progress < 1) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);

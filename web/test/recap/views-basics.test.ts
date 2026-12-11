@@ -391,6 +391,24 @@ describe("the total hours", () => {
     const busy = yearDocument(); busy.totals.sessions = 1234; busy.totals.activeDays = 1000;
     expect(totalsView(recapContext(busy)).boxes).toEqual([{ value: "1,234", label: "場直播" }, { value: "1,000", label: "天有開台" }]);
   });
+
+  // R34: a month of one stream of 354 minutes is 5 h 54 min. Whole hours would write 5, under the 5.9 that the collector's card prints for the
+  // longest stream beside it, so the total has one decimal, here as on every card and image that prints it, and the count ends on it. So does
+  // a month under an hour, which whole hours would answer the tease with 「0 小時」.
+  it("writes one decimal where whole hours would be less than the longest stream, or 0, and whole hours otherwise", () => {
+    const oneStream = (minutes: number) => {
+      const doc = monthDocument();
+      doc.totals.minutes = minutes; doc.totals.sessions = 1; doc.totals.activeDays = 1;
+      doc.summary.longest = { ...doc.summary.longest!, minutes };
+      return recapContext(doc);
+    };
+    expect(totalsView(oneStream(354))).toMatchObject({
+      headline: "5.9 小時", shareLine: "一共播了 5.9 小時", hours: "5.9", hoursValue: 5.9, hoursTenths: true, conversion: null,
+    });
+    expect(totalsView(oneStream(40))).toMatchObject({ headline: "0.7 小時", hours: "0.7", hoursValue: 0.7, hoursTenths: true });
+    expect(totalsView(recapContext(monthDocument()))).toMatchObject({ headline: "60 小時", hours: "60", hoursValue: 60, hoursTenths: false });
+    expect(totalsView(recapContext())).toMatchObject({ headline: "512 小時", hours: "512", hoursValue: 512, hoursTenths: false });
+  });
 });
 
 describe("the first and last streams", () => {

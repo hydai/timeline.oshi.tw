@@ -514,6 +514,23 @@ describe("CountUp", () => {
     expect(digits(container)?.textContent).toBe("11.6");
   });
 
+  // Ledger L129, which R34 needs: a total can be a fraction now (「5.9」, 「0.7」), and the whole steps rounded past it near the end. 11.6 at 640
+  // ms is 11.6 × (1 − 0.2³) = 11.51, which rounds to 12: the count read 「12.0」 and then fell back to 「11.6」. No step is more than the value.
+  it("never counts past a fraction on its way to it", () => {
+    const frames = stubFrames();
+    const { container } = render(<CountUp value={11.6} format={(value) => value.toFixed(1)} phase="play" />);
+    frames.step(0);
+    const counted: string[] = [];
+    for (let elapsed = 0; elapsed < 800; elapsed += 80) {
+      frames.step(80);
+      counted.push(digits(container)!.textContent!);
+    }
+    expect(counted[7]).toBe("11.6"); // 640 ms
+    expect(Math.max(...counted.map(Number))).toBe(11.6);
+    expect(counted.at(-1)).toBe("11.6");
+    expect(frames.waiting).toBe(0);
+  });
+
   it("stops counting when it goes away", () => {
     const frames = stubFrames();
     const { unmount } = render(<CountUp value={60} format={String} phase="play" />);

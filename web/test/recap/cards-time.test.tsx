@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CalendarCard } from "@/app/components/recap/cards/CalendarCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
@@ -11,13 +11,13 @@ import { NightCard } from "@/app/components/recap/cards/NightCard";
 import { PANEL, PANEL_PILL } from "@/app/components/recap/cards/panel";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
 import { StampsCard } from "@/app/components/recap/cards/StampsCard";
-import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
 import { stampDelays } from "@/app/components/recap/motion";
 import { surfaceOf } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
-import { cardViews, summaryView } from "@/lib/recap/views/labels";
+import { cardViews } from "@/lib/recap/views/labels";
 import { calendarView, longestView, nightView, rhythmView, stampsView } from "@/lib/recap/views/time";
 import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
+import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
@@ -50,30 +50,6 @@ const rhythmCard = (mode: CardMode, ctx = recapContext()) => <RhythmCard view={r
 const calendarCard = (mode: CardMode, ctx = recapContext()) => <CalendarCard view={calendarView(ctx)} mode={mode} />;
 const longestCard = (mode: CardMode, ctx = recapContext()) => <LongestCard view={longestView(ctx)} mode={mode} />;
 const nightCard = (mode: CardMode, ctx = recapContext()) => <NightCard view={nightView(ctx)!} mode={mode} />;
-
-/** The size in px that an element's `text-[Npx]` class gives its text. */
-const sizeOf = (element: Element) => Number(/text-\[(\d+(?:\.\d+)?)px\]/.exec(element.className)?.[1]);
-
-/** Every size in px that a class of an element of the render sets for its text. */
-const sizesIn = (container: HTMLElement) =>
-  [...container.querySelectorAll("[class]")].flatMap((element) =>
-    [...(element.getAttribute("class") ?? "").matchAll(/\btext-\[(\d+(?:\.\d+)?)px\]/g)].map((match) => Number(match[1])),
-  );
-
-/**
- * R15: the colours of a redrawn card are the roles of the palette, whatever the palette. The only colours it writes itself are the four that
- * every palette shares (the sticker yellow, the gold, the amber, white), and for shading only, black, white or a fixed colour at a reduced
- * opacity, which the card names in `shading`. Spec §12: no bold, and a share image has no shadow, no backdrop, no blend and no clipped gradient.
- */
-function expectOnlyRolesAndFixedColours(container: HTMLElement, { shading = [] }: { shading?: string[] } = {}) {
-  const written = [...container.querySelectorAll("[class], [style]")].map((element) => `${element.getAttribute("class") ?? ""} ${element.getAttribute("style") ?? ""}`).join(" ");
-  const hexes = [...written.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0].toUpperCase());
-  for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"]).toContain(hex);
-  const rgbs = [...written.matchAll(/rgba?\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
-  for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)", ...shading]).toContain(rgb);
-  expect(written).not.toMatch(/\b(?:bg|text|border|fill|stroke|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d/);
-  expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|\bshadow|backdrop|mix-blend|bg-clip|recap-gradient-text|text-shadow|filter|blur/);
-}
 
 describe("the rhythm card", () => {
   /** The year with `byHour` for the minutes of the 24 hours. */
@@ -1041,45 +1017,9 @@ describe("the stamp card of a month", () => {
   });
 
   describe("the stamps that land one by one", () => {
-    const NO_PREFERENCE = "(prefers-reduced-motion: no-preference)";
-
     afterEach(() => {
       vi.unstubAllGlobals();
     });
-
-    /** A browser that has not been asked for less motion, and a watcher of elements that the test tells what is in view (as cards-basics.test.tsx does). */
-    function stubBrowser() {
-      vi.stubGlobal("matchMedia", (query: string) => ({
-        matches: query === NO_PREFERENCE, media: query, addEventListener: () => {}, removeEventListener: () => {},
-      }));
-      const watchers: Array<{ watched: Element[]; callback: IntersectionObserverCallback }> = [];
-      vi.stubGlobal(
-        "IntersectionObserver",
-        class {
-          readonly watched: Element[] = [];
-          constructor(readonly callback: IntersectionObserverCallback) {
-            watchers.push(this);
-          }
-          observe(element: Element) {
-            this.watched.push(element);
-          }
-          unobserve() {}
-          disconnect() {}
-        },
-      );
-      return {
-        seeAll() {
-          act(() => {
-            for (const watcher of watchers) {
-              watcher.callback(
-                watcher.watched.map((target) => ({ target, intersectionRatio: 1, isIntersecting: true }) as IntersectionObserverEntry),
-                watcher as unknown as IntersectionObserver,
-              );
-            }
-          });
-        },
-      };
-    }
 
     it("waits for the card to come into view, and then stamps in the order of the days, 30 ms apart", () => {
       const browser = stubBrowser();
@@ -1956,11 +1896,10 @@ describe("the panel classes", () => {
     expect(PANEL_PILL).toBe("rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[rgba(255,255,255,0.08)]");
   });
 
-  // The cover and the totals are drawn on their own surfaces now (Task 8), with the palette's colours: they have no panel of the night's.
+  // The cover and the totals are drawn on their own surfaces now (Task 8), and so is the summary, which is the collector's card (Task 12), with the
+  // palette's colours: they have no panel of the night's.
   it("are what every card that has a panel or a pill is made with", () => {
-    const ctx = recapContext();
     const cards: [string, ReactElement][] = [
-      ["summary", <SummaryCard key="summary" view={summaryView(ctx)} mode="page" />],
       ["rhythm", rhythmCard("page")],
       ["calendar", calendarCard("page")],
     ];

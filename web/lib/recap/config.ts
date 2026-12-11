@@ -24,7 +24,7 @@ export const STREAK_HEADLINE_MIN_DAYS = 3;
 /** The platform card (UI §6.9) adds a segment for time live on both platforms when it is at least this share of the minutes. */
 export const BOTH_SEGMENT_MIN_SHARE = 0.01;
 
-/** The share image sizes in pixels (UI §7.1): a story, a feed post, and the 1200×630 landscape that is also the link preview. */
+/** The share image sizes in pixels (UI §7.1): a story, a feed post, and the 1200×630 landscape, which is the link preview's size as well. */
 export const SHARE_SIZES = {
   story: { width: 1080, height: 1920 },
   post: { width: 1080, height: 1350 },

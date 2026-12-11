@@ -5,6 +5,7 @@ import { SITE_HOST } from "./config";
 import type { Coverage, Period, StreamRef } from "./types";
 
 const COUNT = new Intl.NumberFormat("en-US");
+const ONE_DECIMAL = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** `Math.floor(minutes / 60)`: the whole hours of the 「512 小時」 headline, which is also what the hours badge counts. */
 export function wholeHours(minutes: number): number {
@@ -30,6 +31,36 @@ export function shownTenths(minutes: number): number {
 export function formatHours1(minutes: number): string {
   const tenths = shownTenths(minutes);
   return `${Math.floor(tenths / 10)}.${tenths % 10}`;
+}
+
+/** A month's or a year's total hours as they are printed (`totalHours`). */
+export interface TotalHours {
+  /** The hours as they are printed: 「60」, 「1,620」, or 「5.9」. */
+  text: string;
+  /** The number that a count-up counts to, which `formatTotalHours` writes as `text`. */
+  value: number;
+  /** Whether the hours have one decimal, as `formatTotalHours` is told for every step of a count. */
+  tenths: boolean;
+}
+
+/**
+ * A month's or a year's total hours, as every card and image that prints them writes them: whole hours (spec §7.4), unless whole hours would
+ * print 0, or less than the longest stream printed beside them, which has one decimal (`formatHours1`). Then the total has one decimal too,
+ * rounded as the longest is, so that a total never reads as less than one of its own streams: a month of one stream of 354 minutes is
+ * 「5.9」, beside its longest stream of 5.9, and not 「5」; a month of 40 minutes is 「0.7」, and not 「0」. `longestMinutes` is the longest
+ * stream that is printed with the total, or null where none is.
+ */
+export function totalHours(minutes: number, longestMinutes: number | null): TotalHours {
+  const whole = wholeHours(minutes);
+  if (whole > 0 && (longestMinutes === null || whole * 10 >= shownTenths(longestMinutes))) {
+    return { text: formatCount(whole), value: whole, tenths: false };
+  }
+  return { text: formatHours1(minutes), value: shownTenths(minutes) / 10, tenths: true };
+}
+
+/** Hours in the form of a total (`totalHours`), with one decimal or with none: every step of its count-up is written so, 「0.0」 to 「5.9」. */
+export function formatTotalHours(value: number, tenths: boolean): string {
+  return tenths ? ONE_DECIMAL.format(value) : formatCount(value);
 }
 
 /** The whole hours with their unit, 「102 小時」; under an hour it is 「不到 1 小時」. */
