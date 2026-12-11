@@ -8,7 +8,7 @@ import {
   formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, parseClock, signOffLateness, signOffParts, spokenHour, spokenSignOff,
   spokenSlot, taipeiClock, taipeiDate, untilPhrase, weekdayName,
 } from "../format";
-import type { Platform, RecapDocument } from "../types";
+import type { Calendar, Platform, RecapDocument, Records } from "../types";
 import { shiftDayKey } from "../../time";
 import { periodWords, streamLink, type CardBase, type RecapContext, type StreamLink } from "./context";
 
@@ -270,37 +270,55 @@ function busiestSentence({ date, minutes, sessions }: { date: string; minutes: n
 }
 
 /**
- * The stamp card of a month. A day is stamped when it has minutes (`dayMinutes`), the longest streak is banded from two days as the
- * calendar outlines it and named on a pill from three (`STREAK_HEADLINE_MIN_DAYS`, UI §6.4), and the busiest day, which `records` names,
- * is ringed and said under the card. A month without a records block has neither the ring nor the sentence. The number of days is the
- * totals', as the headline of the calendar's fallback has it.
+ * What a card of stamps says around its days, in one place, so that every card of stamps says it alike. The lead and the number of days that
+ * the card sets large, 「11 月，汐月ミナ有」 「17」 「天開台」, and the sentence that a share says and a screen reader reads for the picture, which
+ * names the heading as well: 「11 月有 17 天開台」. The number is the totals' count of the days with a stream. The longest streak on its pill, from
+ * three days in a row (`STREAK_HEADLINE_MIN_DAYS`, UI §6.4). The title bar, the name and what the card is, 「汐月ミナ 集點卡」, and the period it
+ * is dated, 「2026.11」, with the name alone, which the card sets the bar by. And the busiest day, which `records` names: none without records.
+ */
+function stampWords(doc: RecapDocument, { streak }: Calendar, label: string) {
+  const words = periodWords(doc.period);
+  const days = formatCount(doc.totals.activeDays);
+  const headline = `${words.when}有 ${days} 天開台`;
+  const name = doc.channel.displayName;
+  return {
+    label, headline, shareLine: headline, ariaLabel: headline,
+    lead: `${words.when}，${name}有`, days, unit: "天開台" as const,
+    streak: streak.days >= STREAK_HEADLINE_MIN_DAYS ? `${monthDay(streak.from)} 到 ${monthDay(streak.to)} 連開 ${formatCount(streak.days)} 天` : null,
+    title: `${name} ${label}`, stamp: words.dotted, name,
+    busiest: doc.records ? busiestSentence(doc.records.busiestDay) : null,
+  };
+}
+
+/**
+ * The marks of a day of a card of stamps: a stamp when it has minutes (`dayMinutes`), the band of the longest streak from two days in a row, as
+ * the calendar outlines it, and the ring of the busiest day, which `records` names: a period without records rings none.
+ */
+function dayMarks({ streak }: Calendar, records: Records | null) {
+  const banded = streak.days >= MIN_RUN_DAYS;
+  const busiest = records?.busiestDay.date ?? null;
+  return (date: string, minutes: number) => ({
+    stamped: minutes > 0, streak: banded && date >= streak.from && date <= streak.to, busiest: date === busiest,
+  });
+}
+
+/**
+ * The stamp card of a month: a stamp on each day that has minutes, the longest streak banded and on its pill, and the busiest day ringed and
+ * said under the card (stampWords, dayMarks). A month without a records block has neither the ring nor the sentence.
  */
 export function stampsView(ctx: RecapContext): StampsView {
   const { doc } = ctx;
-  const { calendar, records } = doc;
+  const { calendar } = doc;
   if (!calendar) throw new Error("recap card calendar has no data");
-  const words = periodWords(doc.period);
-  const { streak } = calendar;
-  const bandStreak = streak.days >= MIN_RUN_DAYS;
-  const busiestDay = records?.busiestDay ?? null;
+  const marks = dayMarks(calendar, doc.records);
   const dates = calendar.dayMinutes.map((_, offset) => shiftDayKey(doc.period.from, offset));
   const days = calendar.dayMinutes.map((minutes, offset): StampDay => {
     const date = dates[offset]!;
-    return {
-      date, day: Number(date.slice(8)), stamped: minutes > 0,
-      streak: bandStreak && date >= streak.from && date <= streak.to, busiest: busiestDay?.date === date,
-    };
+    return { date, day: Number(date.slice(8)), ...marks(date, minutes) };
   });
-  const activeDays = formatCount(doc.totals.activeDays);
-  const headline = `${words.when}有 ${activeDays} 天開台`;
   return {
-    id: "calendar", variant: "stamps", label: "集點卡", headline, shareLine: headline,
-    lead: `${words.when}，${doc.channel.displayName}有`, days: activeDays, unit: "天開台",
-    streak: streak.days >= STREAK_HEADLINE_MIN_DAYS ? `${monthDay(streak.from)} 到 ${monthDay(streak.to)} 連開 ${formatCount(streak.days)} 天` : null,
-    title: `${doc.channel.displayName} 集點卡`, stamp: words.dotted, name: doc.channel.displayName,
+    id: "calendar", variant: "stamps", ...stampWords(doc, calendar, "集點卡"),
     weeks: weeksOf(days),
-    busiest: busiestDay ? busiestSentence(busiestDay) : null,
-    ariaLabel: headline,
     table: calendar.dayMinutes.map((minutes, offset) => ({
       date: monthDayWeekday(dates[offset]!), hours: minutes > 0 ? `${formatHours1(minutes)} 小時` : "沒開台",
     })),
