@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import { NoBreakUnits } from "@/app/components/recap/NoBreakUnits";
 import RecapRules from "@/app/components/recap/RecapRules";
 import { readRecapBuildData } from "@/lib/recap/build-data";
 import { genericRecapMetadata } from "@/lib/recap/metadata";
+import { MONTH_TITLES } from "@/lib/recap/views/title";
 
 // The page carries nobody's numbers, so its link preview is the generic image of the newest published year (UI §8).
 export function generateMetadata(): Metadata {
@@ -13,6 +15,10 @@ const DISCORD = "https://oshi.tw/discord";
 
 const TEXT = "mt-3 text-[15px] leading-relaxed text-text-primary";
 const LIST = "mt-3 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-text-primary";
+// The text the redesign added to this page balances its lines (spec §12), so that none of them ends on one or two characters. The older
+// text is as it was. A list hands `text-wrap` down to its items.
+const BALANCED = `${TEXT} text-balance`;
+const ORDERED = "mt-3 list-decimal space-y-2 pl-7 text-balance text-[15px] leading-relaxed text-text-primary";
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -38,7 +44,9 @@ function DiscordLink() {
 /**
  * How the recap counts (UI §9.4), in the site's own look and not the night. The copy is Appendix A of the frontend plan. 型態 and 成就 hold
  * the numbers that can change, which the newest published period's rules give. RecapRules starts from the periods the build knew, so those
- * are in the exported page too, and a link to #badges lands on a list and not on bars; it asks the data host after mount.
+ * are in the exported page too, and a link to #badges lands on a list and not on bars; it asks the data host after mount. 稱號 (spec §9.3) is
+ * the list the collector's card picks its title from, `MONTH_TITLES`, so the page and the card cannot disagree about what earns one; it needs
+ * no data, and nor does the sentence about the colours (spec §5.4).
  */
 export default function RecapAboutPage() {
   // Each period goes down without its channel lists, which are most of the index and which nothing here reads.
@@ -66,7 +74,9 @@ export default function RecapAboutPage() {
       <Section id="numbers" title="每個數字怎麼算">
         <ul className={LIST}>
           <li>場：同一位 VTuber 時間重疊的直播算一場，例如 YouTube 和 Twitch 同時開。前後接著開、但沒有重疊的，算兩場。</li>
-          <li>時數：每場從開始到結束的時間加起來，只寫到整數小時。Twitch 的結束時間是估計的。</li>
+          <li>
+            <NoBreakUnits text="時數：每場從開始到結束的時間加起來，寫到整數小時；不到 1 小時，或整數會比最長一場還少的時候，才寫到小數一位。Twitch 的結束時間是估計的。" />
+          </li>
           <li>開台的日子：照開台時的台北日期算。一場直播的時數全部算在開台那天，所以一天可能超過 24 小時。</li>
           <li>連續開台：只算這段期間裡連著開台的日子，不接上期間前後的日子。</li>
           <li>最常幾點開台：把每場的開始時間對到最接近的整點或半點，看哪個時間最多。</li>
@@ -76,6 +86,26 @@ export default function RecapAboutPage() {
       </Section>
 
       <RecapRules builtPeriods={builtPeriods} />
+
+      <Section id="titles" title="稱號">
+        <p className={BALANCED}>
+          回顧的最後一張收藏卡上會放一個稱號。只看這位 VTuber 自己這個月的資料，門檻都是固定的數字，不跟別人比。由上往下對，第一個符合的就是稱號：
+        </p>
+        <ol className={ORDERED}>
+          {MONTH_TITLES.map(({ name, when }) => <li key={name}><NoBreakUnits text={`${name}：${when}`} /></li>)}
+        </ol>
+        {/* The 5 is the Worker's RECAP_RULES.cards.month.records (worker/src/recap/config.ts): a month of fewer sessions has no records
+            block, so no sign-off for these titles to read. The web has no constant for it. */}
+        <p className={BALANCED}>
+          <NoBreakUnits text="準時下班、播到天亮和夜行性要看收台時間，只有開台 5 場以上的月份才拿得到。" />
+        </p>
+        <p className={BALANCED}>
+          年回顧的稱號就是直播型態，例如「黃金時段 × 穩定」。沒有型態、但是當年出道的話，稱號是「初登場」。
+        </p>
+        <p className={BALANCED}>
+          月回顧在月中才開始收錄、又不符合其他稱號時，不放稱號。年回顧沒有型態、也不是當年出道時，也不放稱號。
+        </p>
+      </Section>
 
       <Section id="sources" title="資料從哪裡來">
         <p className={TEXT}>
@@ -87,6 +117,7 @@ export default function RecapAboutPage() {
         <p className={TEXT}>
           到 Discord 群組 <DiscordLink /> 告訴我們是哪位 VTuber、哪張卡、哪裡不對，我們查過之後會重算。
         </p>
+        <p className={BALANCED}>卡片的顏色是從頭像取的。想換一個顏色，一樣到 Discord 群組跟我們說。</p>
       </Section>
 
       <Section id="opt-out" title="不想出現在回顧裡">
