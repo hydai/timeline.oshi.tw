@@ -47,18 +47,19 @@ describe("the surface of each card", () => {
   it("keeps a card on the night until it is redrawn, and the year calendar always in this release", () => {
     // Task 8 took the cover and the totals off the list: they are on their own surfaces, and the tease never was on it. Task 9 took the
     // calendar off it, for a month's calendar is the stamp card, which is redrawn: the calendar of a year has no `variant`, and is on the night.
-    // Task 10 took the records card off it, which is the longest stream and the late night now, and those two never were on it.
+    // Task 10 took the records card off it, which is the longest stream and the late night now, and those two never were on it. Task 11 took the
+    // first and last streams off it, and the highlight, which is new, never was on it.
     expect([...LEGACY_CARDS].sort()).toEqual([
-      "archetype", "badges", "bookends", "milestones", "platforms", "rhythm", "series", "summary",
+      "archetype", "badges", "milestones", "platforms", "rhythm", "series", "summary",
     ]);
     expect(surfaceOf(viewOf("calendar"))).toBe("night");
     expect(surfaceOf(viewOf("rhythm"))).toBe("night");
-    // The year's twelve cards, the tease, and the records card as two: the five that are redrawn are on their own surfaces, and the nine that
+    // The year's twelve cards, the tease, and the records card as two: the six that are redrawn are on their own surfaces, and the eight that
     // are not are on the night (the calendar of a year is not redrawn, though its id is off the list).
     expect(yearViews).toHaveLength(14);
     expect(yearViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
       ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "night"], ["calendar", "night"], ["longest", "soft"],
-      ["night", "sky"], ["bookends", "night"], ["series", "night"], ["platforms", "night"], ["milestones", "night"], ["archetype", "night"],
+      ["night", "sky"], ["bookends", "light"], ["series", "night"], ["platforms", "night"], ["milestones", "night"], ["archetype", "night"],
       ["badges", "night"], ["summary", "night"],
     ]);
   });
@@ -96,16 +97,27 @@ describe("the surface of each card", () => {
     expect(surfaceOf(viewOf("calendar"))).toBe("night");
     expect(month.map((view) => [view.id, surfaceOf(view)])).toEqual([
       ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["calendar", "light"], ["longest", "soft"], ["night", "sky"],
-      ["bookends", "night"], ["summary", "night"],
+      ["bookends", "light"], ["highlight", "base"], ["summary", "night"],
     ]);
+  });
+
+  // Task 11 redraws the first and last streams on the light surface of spec §7.1, a year's as well as a month's, and adds a month's highlight on
+  // the VTuber's own base.
+  it("lays the first and last streams on the light surface, and a month's highlight on the base", () => {
+    expect(LEGACY_CARDS.has("bookends")).toBe(false);
+    expect(LEGACY_CARDS.has("highlight")).toBe(false);
+    expect(surfaceOf(viewOf("bookends"))).toBe("light");
+    const month = cardViews(recapContext(monthDocument()));
+    expect(surfaceOf(month.find((view) => view.id === "bookends")!)).toBe("light");
+    expect(surfaceOf(month.find((view) => view.id === "highlight")!)).toBe("base");
   });
 
   it("gives a card its own surface once its id is off the list", () => {
     const listed = LEGACY_CARDS.has.bind(LEGACY_CARDS);
-    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "rhythm" && id !== "bookends" && listed(id));
+    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "rhythm" && id !== "series" && listed(id));
     expect(surfaceOf(viewOf("rhythm"))).toBe("soft");
-    expect(surfaceOf(viewOf("bookends"))).toBe("light");
-    expect(surfaceOf(viewOf("series"))).toBe("night");
+    expect(surfaceOf(viewOf("series"))).toBe("base");
+    expect(surfaceOf(viewOf("platforms"))).toBe("night");
   });
 
   it("keeps the year's calendar, which has no `variant`, on the night when the list no longer holds `calendar`", () => {

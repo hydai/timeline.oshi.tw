@@ -8,7 +8,7 @@ import type { Archetype, Badge, BadgeId, Cadence, CardId, RecapRulesSnapshot, Ti
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
-import { crossedOn, highlightText } from "./highlight";
+import { crossedOn, highlightText, highlightView, type HighlightView } from "./highlight";
 import {
   calendarView, longestView, nightView, rhythmView, stampsView,
   type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
@@ -256,8 +256,8 @@ export function summaryView(ctx: RecapContext): SummaryView {
 }
 
 export type CardView =
-  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | LongestView | NightView | BookendsView | SeriesView
-  | PlatformsView | MilestonesView | ArchetypeView | BadgesView | SummaryView;
+  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | LongestView | NightView | BookendsView | HighlightView
+  | SeriesView | PlatformsView | MilestonesView | ArchetypeView | BadgesView | SummaryView;
 
 /** A card of the document that the deck draws: all of them but the two of phase 2. */
 type BuiltCardId = Exclude<CardId, "songs" | "growth">;
@@ -277,17 +277,26 @@ function recordsViews(ctx: RecapContext): CardView[] {
 }
 
 /**
+ * The views of the summary card (spec §7.1, §7.9): the highlight of a month, which the document does not list, and right after it the summary.
+ * A month with no highlight, and a year, which has its milestones card for it, have the summary alone.
+ */
+function summaryViews(ctx: RecapContext): CardView[] {
+  const highlight = highlightView(ctx);
+  return highlight ? [highlight, summaryView(ctx)] : [summaryView(ctx)];
+}
+
+/**
  * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
  * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), the records card is the longest stream and
- * perhaps the late night, and every other card is its own view; a later card of the redesign changes one entry (`summary` becomes the
- * highlight and the summary). The compiler refuses an id of the document that has no entry.
+ * perhaps the late night, the summary is the month's highlight, when it has one, and then the summary, and every other card is its own view.
+ * The compiler refuses an id of the document that has no entry.
  */
 const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
   cover: (ctx) => [coverView(ctx), teaseView(ctx)],
   totals: single(totalsView), rhythm: single(rhythmView), records: recordsViews,
   calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : calendarView(ctx))),
   bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
-  archetype: single(archetypeView), badges: single(badgesView), summary: single(summaryView),
+  archetype: single(archetypeView), badges: single(badgesView), summary: summaryViews,
 };
 
 /**

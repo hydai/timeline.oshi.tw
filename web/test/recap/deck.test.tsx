@@ -31,13 +31,13 @@ const CARD = 660;
 const YEAR_LABELS = [
   "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
 ];
-/** The month's: the cover, the tease, the totals, the stamp card (the calendar), the longest stream, the late night, the first and last streams, and the summary. */
-const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "總結"];
+/** The month's: the cover, the tease, the totals, the stamp card (the calendar), the longest stream, the late night, the first and last streams, the highlight, and the summary. */
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "總結"];
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
-const MONTH_LAST = 7;
-/** The cards that Tasks 8 and 10 redrew, which lie on their own surfaces whatever the night's list says. */
-const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜"];
+const MONTH_LAST = 8;
+/** The cards that Tasks 8, 10 and 11 redrew, which lie on their own surfaces whatever the night's list says. */
+const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜", "第一場和最後一場"];
 const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
@@ -134,7 +134,7 @@ describe("the deck's cards", () => {
   it("puts a month's own cards in the deck", () => {
     renderDeck({ ctx: recapContext(monthDocument()) });
     expect(labelsOf()).toEqual(MONTH_LABELS);
-    expect(screen.getByText("1 / 8")).toBeInTheDocument();
+    expect(screen.getByText("1 / 9")).toBeInTheDocument();
   });
 
   it("is the night, with nine stars that stay where they are", () => {
@@ -169,9 +169,9 @@ describe("the deck's surfaces", () => {
 
   it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
     renderDeck();
-    // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, and the longest stream and the late
-    // night, which Task 10 did, on the soft and the sky: no night under them.
-    const own: Record<string, string> = { 封面: "light", 猜猜看: "soft", 直播時數: "base", 最長的一場: "soft", 深夜: "sky" };
+    // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, the longest stream and the late
+    // night, which Task 10 did, on the soft and the sky, and the first and last streams, which Task 11 did, on the light: no night under them.
+    const own: Record<string, string> = { 封面: "light", 猜猜看: "soft", 直播時數: "base", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light" };
     expect(REDRAWN_LABELS).toEqual(Object.keys(own));
     for (const section of screen.getAllByRole("region")) {
       const label = section.getAttribute("aria-label")!;
@@ -215,15 +215,16 @@ describe("the deck's surfaces", () => {
     redrawEveryCard();
     renderDeck({ ctx: recapContext(monthDocument()) });
     expect(MONTH_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "light", "soft", "sky", "light", "light",
+      "light", "soft", "base", "light", "soft", "sky", "light", "base", "light",
     ]);
   });
 
-  // Task 9 redrew a month's calendar as the stamp card, and Task 10 the records as the longest stream and the late night: each is on its own
-  // surface with no night under it, whatever the list of the night's says, and the cards of the month that are not redrawn yet are on the night.
+  // Task 9 redrew a month's calendar as the stamp card, Task 10 the records as the longest stream and the late night, and Task 11 the first and
+  // last streams and added the highlight: each is on its own surface with no night under it, whatever the list of the night's says, and the
+  // cards of the month that are not redrawn yet are on the night.
   it("lays a month's redrawn cards on their own surfaces, with the cards that are not redrawn yet still on the night", () => {
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "soft", "sky", "night", "night"]);
+    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "soft", "sky", "light", "base", "night"]);
     expect(screen.getByRole("region", { name: "集點卡" }).firstElementChild!.classList.contains("recap-night")).toBe(false);
     expect(within(screen.getByRole("region", { name: "集點卡" })).getByTestId("stamp-card")).toBeInTheDocument();
   });
@@ -242,11 +243,11 @@ describe("the deck's bars", () => {
 
   it("counts the cards of a month out of its own", () => {
     const { scroller } = renderDeck({ ctx: recapContext(monthDocument()) });
-    const counter = screen.getByText("1 / 8");
+    const counter = screen.getByText("1 / 9");
     expect(counter).toHaveClass("sr-only");
     expect(counter).toHaveAttribute("aria-live", "polite");
     scrollToCard(scroller, MONTH_LAST);
-    expect(counter).toHaveTextContent("8 / 8");
+    expect(counter).toHaveTextContent("9 / 9");
   });
 
   // The cover names the VTuber too, so the bar is asked for what it holds.
@@ -499,7 +500,7 @@ describe("the deck's position", () => {
   it("opens a month on the cover when the address names a card only a year has", () => {
     const { scroller } = renderDeck({ url: "/recap/2026/mina?month=11#rhythm", ctx: recapContext(monthDocument()) });
     expect(scroller.scrollTop).toBe(0);
-    expect(screen.getByText("1 / 8")).toBeInTheDocument();
+    expect(screen.getByText("1 / 9")).toBeInTheDocument();
   });
 
   // Review Focus 2: a card was shared as `#records` before the redesign split it, and the link must still land where it was meant to. The
@@ -508,7 +509,7 @@ describe("the deck's position", () => {
     it("opens #records on the longest stream's card, and writes #longest in the address", () => {
       const { scroller, replaceState } = renderDeck({ url: "/recap/2026/mina?month=11#records", ctx: recapContext(monthDocument()) });
       expect(scroller.scrollTop).toBe(4 * CARD);
-      expect(screen.getByText("5 / 8")).toBeInTheDocument();
+      expect(screen.getByText("5 / 9")).toBeInTheDocument();
       expect(replaceState).toHaveBeenCalledTimes(1);
       expect(replaceState).toHaveBeenCalledWith(null, "", "/recap/2026/mina?month=11#longest");
       expect(window.location.pathname + window.location.search + window.location.hash).toBe("/recap/2026/mina?month=11#longest");
@@ -538,7 +539,7 @@ describe("the deck's position", () => {
       const few = monthDocument(); few.records = null; few.cards = few.cards.filter((id) => id !== "records");
       const { scroller, replaceState } = renderDeck({ url: "/recap/2026/mina?month=11#records", ctx: recapContext(few) });
       expect(scroller.scrollTop).toBe(0);
-      expect(screen.getByText("1 / 6")).toBeInTheDocument();
+      expect(screen.getByText("1 / 7")).toBeInTheDocument();
       expect(replaceState).not.toHaveBeenCalled();
     });
 
@@ -552,7 +553,7 @@ describe("the deck's position", () => {
     it("opens #night on the late night's card, which the address already says", () => {
       const { scroller, replaceState } = renderDeck({ url: "/recap/2026/mina?month=11#night", ctx: recapContext(monthDocument()) });
       expect(scroller.scrollTop).toBe(5 * CARD);
-      expect(screen.getByText("6 / 8")).toBeInTheDocument();
+      expect(screen.getByText("6 / 9")).toBeInTheDocument();
       expect(replaceState).not.toHaveBeenCalled();
     });
 
@@ -563,7 +564,7 @@ describe("the deck's position", () => {
       const { scroller, replaceState } = renderDeck({ url: "/recap/2026/mina?month=11#night", ctx: recapContext(early) });
       expect(labelsOf()).not.toContain("深夜");
       expect(scroller.scrollTop).toBe(0);
-      expect(screen.getByText("1 / 7")).toBeInTheDocument();
+      expect(screen.getByText("1 / 8")).toBeInTheDocument();
       expect(replaceState).not.toHaveBeenCalled();
     });
   });

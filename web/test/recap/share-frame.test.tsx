@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { CardBody } from "@/app/components/recap/cards/CardBody";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
-import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
+import { LEGACY_CARDS, surfaceOf } from "@/app/components/recap/surfaces";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import { landscapePills } from "@/lib/recap/share";
@@ -42,13 +42,13 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
   return container.firstElementChild as HTMLElement;
 }
 
-/** A view of a card that has none yet (Task 11 adds the highlight's): all the frame reads of a view is its id. */
-const viewWithId = (id: DeckCardId): CardView => ({ ...viewOf("rhythm"), id }) as unknown as CardView;
+/** The cards that Tasks 8, 10 and 11 redrew: they lie on their own surface (spec §7.1) with nothing taken off the list of the ones that are not. */
+const REDRAWN = ["cover", "tease", "totals", "longest", "night", "bookends"] as const;
 
-/** The cards that Tasks 8 and 10 redrew: they lie on their own surface (spec §7.1) with nothing taken off the list of the ones that are not. */
-const REDRAWN = ["cover", "tease", "totals", "longest", "night"] as const;
-
-/** The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand. The year's calendar has no `variant`, so it stays on the night. */
+/**
+ * The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand, for the cards of a year: the highlight is a month's card, and has
+ * its own tests. The year's calendar has no `variant`, so it stays on the night.
+ */
 const OWN_SURFACE: Record<string, string> = {
   cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "night", longest: "soft", night: "sky", bookends: "light",
   series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
@@ -92,7 +92,7 @@ describe("the size of a frame", () => {
 describe("the surface of a frame", () => {
   it.each(["story", "post"] as const)("is the night for each card that is not redrawn yet, in a %s", (size) => {
     const notRedrawn = cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id));
-    expect(notRedrawn).toHaveLength(9);
+    expect(notRedrawn).toHaveLength(8);
     for (const view of notRedrawn) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
       expect(container.firstElementChild, view.id).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
@@ -100,9 +100,9 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // Tasks 8 and 10: the cover, the tease, the totals, the longest stream and the late night are drawn the new way, so their frames are their
-  // own paper, with the list as it is.
-  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the longest stream and the late night, which are redrawn, in a %s", (size) => {
+  // Tasks 8, 10 and 11: the cover, the tease, the totals, the longest stream, the late night and the first and last streams are drawn the new way,
+  // so their frames are their own paper, with the list as it is.
+  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the longest stream, the late night and the first and last streams, which are redrawn, in a %s", (size) => {
     for (const id of REDRAWN) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
       const root = container.firstElementChild!;
@@ -180,16 +180,47 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // The card that the redesign adds and no task has drawn yet (the highlight) has no view; its surface is the table's.
-  it.each([
-    ["highlight", "base"],
-  ] as const)("is the %s card's %s, whatever size it is drawn in", (card, surface) => {
-    for (const size of ["story", "post"] as const) {
-      const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewWithId(card)}><p>本文</p></ShareFrame>);
-      expect(container.firstElementChild).toHaveClass(`recap-surface-${surface}`);
-      expect(container.firstElementChild).not.toHaveClass("recap-night");
+  // Task 11: the first and last streams are drawn whole on the light paper, a year's and a month's, with nothing in them to press, and its
+  // pictures are asked for at once.
+  it.each(["story", "post"] as const)("draws the first and last streams whole on the light paper, with nothing to press, in a %s", (size) => {
+    for (const context of [ctx, monthCtx]) {
+      const view = viewOf("bookends", context);
+      const { container } = render(<ShareFrame ctx={context} size={size} view={view}><CardBody view={view} mode={size} ctx={context} /></ShareFrame>);
+      const root = container.firstElementChild!;
+      expect(root).toHaveClass("recap-surface-light", "overflow-hidden");
+      expect(root.classList.contains("recap-night")).toBe(false);
+      expect(within(root as HTMLElement).getAllByTestId("bookends-polaroid")).toHaveLength(2);
+      expect(root.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
+      for (const image of root.querySelectorAll("img")) expect(image).not.toHaveAttribute("loading");
       cleanup();
     }
+  });
+
+  it("draws the avatar of a Twitch stream in the frame of the first and last streams, which the identity row has too", () => {
+    const view = viewOf("bookends");
+    const { container } = render(<ShareFrame ctx={ctx} size="story" view={view}><CardBody view={view} mode="story" ctx={ctx} /></ShareFrame>);
+    const [first, last] = within(container).getAllByTestId("bookends-polaroid");
+    expect(within(first!).getByTestId("bookends-picture").querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/minaFirst01/hqdefault.jpg");
+    expect(within(last!).getByTestId("bookends-picture").querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+  });
+
+  // Task 11 adds the highlight, a month's card, on the VTuber's own base. A frame is a picture of the card as it stands, so its medal is drawn whole
+  // and not waiting to pop (R12: the page's `[data-motion]` is never over a frame), and nothing in it can be pressed.
+  it.each(["story", "post"] as const)("draws the highlight whole on the base paper, its medal not waiting for the page's motion, in a %s", (size) => {
+    const view = viewOf("highlight", monthCtx);
+    expect(surfaceOf(view)).toBe("base");
+    const { container } = render(<ShareFrame ctx={monthCtx} size={size} view={view}><CardBody view={view} mode={size} ctx={monthCtx} /></ShareFrame>);
+    const root = container.firstElementChild!;
+    expect(root).toHaveClass("recap-surface-base", "overflow-hidden");
+    expect(root.classList.contains("recap-night")).toBe(false);
+    expect(root.querySelector("[data-testid='share-identity']")).not.toBeNull();
+    expect(root.querySelector("[data-testid='share-footer']")).not.toBeNull();
+    expect(root.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+    expect(root.querySelector("[data-motion='pending']")).toBeNull();
+    expect(root.querySelectorAll(".recap-pop")).toHaveLength(1);
+    expect(root.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
+    for (const image of root.querySelectorAll("img")) expect(image).not.toHaveAttribute("loading");
+    expect(within(container).getByTestId("highlight-picture").querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/minaCross01/hqdefault.jpg");
   });
 });
 
@@ -416,8 +447,8 @@ describe("what the card already says for itself (Ruling R30)", () => {
     },
   );
 
-  it.each(["highlight"] as const)("has the identity row and the foot for the %s card, which the redesign adds", (card) => {
-    const { container } = render(<ShareFrame ctx={ctx} size="story" view={viewWithId(card)}><p>本文</p></ShareFrame>);
+  it("has the identity row and the foot for the highlight card, which the redesign adds and only a month has", () => {
+    const { container } = render(<ShareFrame ctx={monthCtx} size="story" view={viewOf("highlight", monthCtx)}><p>本文</p></ShareFrame>);
     expect(within(container).getByTestId("share-identity")).toBeInTheDocument();
     expect(within(container).getByTestId("share-footer")).toBeInTheDocument();
   });

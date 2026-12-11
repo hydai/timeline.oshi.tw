@@ -1,7 +1,8 @@
-// The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4).
+// The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4, §7.8).
 // Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
 // narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
 import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, wholeHours } from "../format";
+import type { StreamRef } from "../types";
 import {
   channelPeriods, periodWords, recapPath, streamItem,
   type Box, type CardBase, type RecapContext, type StreamItem,
@@ -113,20 +114,31 @@ export function totalsView(ctx: RecapContext): TotalsView {
   };
 }
 
+/** A stream as the bookends list it, with the caption of its polaroid: the day it began and which stream it was, 「11/2 第一場」, or its time alone for a card of one. */
+export interface BookendItem extends StreamItem { caption: string }
+
 export interface BookendsView extends CardBase {
   id: "bookends";
-  items: StreamItem[];
+  items: BookendItem[];
   between: string | null;
   /**
    * The headline of two streams as the phrases a line may break between, which a space joins: 「從 6/12」 and 「一路播到 12/8」.
    * Null for one stream, whose headline breaks as text, after its comma.
    */
   phrases: readonly string[] | null;
+  /**
+   * The channel's avatar and name, for the picture of a stream that has no thumbnail: the share panel puts the avatar that it fetched in place of this
+   * address, as it does for the cover, and the initial comes from the name.
+   */
+  avatar: string | null;
+  name: string;
 }
 
 /**
  * The headline runs from the Taipei date the first stream began to the one the last began. The same id is one stream
  * (UI §6.6), and then there is one item and nothing in between. 「中間還有 N 場」 is left out when N is 0 (decision 19).
+ * Each stream is captioned by its day and its place (spec §7.8), 「11/2 第一場」 and 「11/29 最後一場」; nothing is first or last of one,
+ * and that one is named by its time alone, as it always was.
  */
 export function bookendsView(ctx: RecapContext): BookendsView {
   const { doc } = ctx;
@@ -136,10 +148,15 @@ export function bookendsView(ctx: RecapContext): BookendsView {
   const phrases = single ? null : [`從 ${monthDay(taipeiDate(first.start))}`, `一路播到 ${monthDay(taipeiDate(last.start))}`];
   const headline = phrases ? phrases.join(" ") : `${periodWords(doc.period).span}的第一場，也是最後一場`;
   const between = doc.totals.sessions - 2;
+  const itemOf = (ref: StreamRef, place: string): BookendItem => {
+    const item = streamItem(ref, doc.channel.twitchUrl);
+    return { ...item, caption: single ? item.when : [monthDay(taipeiDate(ref.start)), place].filter((part) => part !== "").join(" ") };
+  };
   return {
     id: "bookends", label: "第一場和最後一場", headline, shareLine: headline,
-    items: (single ? [first] : [first, last]).map((ref) => streamItem(ref, doc.channel.twitchUrl)),
+    items: single ? [itemOf(first, "")] : [itemOf(first, "第一場"), itemOf(last, "最後一場")],
     between: single || between <= 0 ? null : `中間還有 ${formatCount(between)} 場`,
     phrases,
+    avatar: doc.channel.avatar, name: doc.channel.displayName,
   };
 }

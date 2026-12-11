@@ -42,7 +42,7 @@ const documentUrl = (periodId: string) => recapDocumentUrl(RECAP_BASE_URL, perio
 const YEAR_LABELS = [
   "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "總結",
 ];
-const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "總結"];
+const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "總結"];
 const ALL_FOUR = ["2026 直播回顧", "2026 年 12 月直播回顧", "2026 年 11 月直播回顧", "2026 年 10 月直播回顧"];
 const NOT_FOUND = "找不到這份回顧";
 const UNREADABLE = "回顧暫時讀不到，請稍後再試";
@@ -249,7 +249,7 @@ describe("the recap viewer", () => {
     renderViewer();
     await screen.findByRole("region", { name: "集點卡" });
     expect(labelsOf()).toEqual(MONTH_LABELS);
-    expect(screen.getByText("1 / 8")).toBeInTheDocument();
+    expect(screen.getByText("1 / 9")).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     expect(requestsFor(fetchMock, documentUrl("2026-11"))).toBe(1);
     expect(requestsFor(fetchMock, documentUrl("2026"))).toBe(0);
@@ -275,7 +275,7 @@ describe("the recap viewer", () => {
     act(() => openAt("/recap/2026/mina?month=11"));
     expect(screen.queryByRole("region")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("載入中");
-    await screen.findByText("1 / 8");
+    await screen.findByText("1 / 9");
     expect(labelsOf()).toEqual(MONTH_LABELS);
     await waitFor(() => expect(document.title).toBe("汐月ミナ的 2026 年 11 月直播回顧｜timeline.oshi.tw"));
     act(() => openAt("/recap/2026/mina"));

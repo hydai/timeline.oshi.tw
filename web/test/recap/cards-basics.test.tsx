@@ -1,25 +1,30 @@
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { BookendsCard } from "@/app/components/recap/cards/BookendsCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { CoverCard } from "@/app/components/recap/cards/CoverCard";
+import { HEADLINE } from "@/app/components/recap/cards/headline";
+import { HighlightCard } from "@/app/components/recap/cards/HighlightCard";
+import { Medal } from "@/app/components/recap/cards/Medal";
 import { FULL_SIZE_UNITS, LONGEST_UNITS, nameTier, nameUnits } from "@/app/components/recap/cards/nameWidth";
 import { PaletteAvatar } from "@/app/components/recap/cards/PaletteAvatar";
-import { StreamThumb } from "@/app/components/recap/cards/StreamThumb";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
 import { TeaseCard } from "@/app/components/recap/cards/TeaseCard";
 import { TotalsCard } from "@/app/components/recap/cards/TotalsCard";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
-import type { RecapContext, StreamItem } from "@/lib/recap/views/context";
+import { surfaceOf } from "@/app/components/recap/surfaces";
+import type { Highlight, RecapDocument } from "@/lib/recap/types";
+import type { RecapContext } from "@/lib/recap/views/context";
 import { bookendsView, coverView, teaseView, totalsView } from "@/lib/recap/views/basics";
+import { highlightView } from "@/lib/recap/views/highlight";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
-// The cover, tease, total hours, first and last streams and summary cards (UI §6.1, §6.2, §6.6, §6.14, spec §7.2 to §7.4), each in the three
-// modes of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
+// The cover, tease, total hours, first and last streams, highlight and summary cards (UI §6.1, §6.2, §6.14, spec §7.2 to §7.4, §7.8, §7.9), each in
+// the three modes of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
 // is written out by hand from the spec and the fixture, 汐月ミナ's 2026 and her 2026-11. jsdom lays nothing out, so what a
 // browser does with these classes (the balanced lines, the glued numbers) is shown in the task's screenshots, not here.
 
@@ -27,6 +32,74 @@ const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 /** Beyond the longest name that is published (NAME_22 is of its shape): 4 kana and 36 other characters, 23.8 full-width characters wide. */
 const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 const MODES: CardMode[] = ["page", "story", "post"];
+
+/** The size in px that an element's `text-[Npx]` class gives its text. */
+const sizeOf = (element: Element) => Number(/text-\[(\d+(?:\.\d+)?)px\]/.exec(element.className)?.[1]);
+
+/** Every size in px that a class of an element of the render sets for its text. */
+const sizesIn = (container: HTMLElement) =>
+  [...container.querySelectorAll("[class]")].flatMap((element) =>
+    [...(element.getAttribute("class") ?? "").matchAll(/\btext-\[(\d+(?:\.\d+)?)px\]/g)].map((match) => Number(match[1])),
+  );
+
+/** Every size in px that the style of an element of the render sets for its text: the medal's words are sized by its own size, which no class can say. */
+const styleSizesIn = (container: HTMLElement) =>
+  [...container.querySelectorAll<HTMLElement>("[style]")].flatMap((element) => (element.style.fontSize ? [Number.parseFloat(element.style.fontSize)] : []));
+
+/**
+ * R15: the colours of a redrawn card are the roles of the palette, whatever the palette. The only colours it writes itself are the four that
+ * every palette shares (the sticker yellow, the gold, the amber, white). Spec §12: no bold, and a share image has no shadow, no backdrop, no
+ * blend and no clipped gradient.
+ */
+function expectOnlyRolesAndFixedColours(container: HTMLElement) {
+  const written = [...container.querySelectorAll("[class], [style]")].map((element) => `${element.getAttribute("class") ?? ""} ${element.getAttribute("style") ?? ""}`).join(" ");
+  const hexes = [...written.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0].toUpperCase());
+  for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"]).toContain(hex);
+  const rgbs = [...written.matchAll(/rgba?\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
+  for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)"]).toContain(rgb);
+  expect(written).not.toMatch(/\b(?:bg|text|border|fill|stroke|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d/);
+  expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|\bshadow|backdrop|mix-blend|bg-clip|recap-gradient-text|text-shadow|filter|blur/);
+}
+
+const NO_PREFERENCE = "(prefers-reduced-motion: no-preference)";
+
+/** A browser that has not been asked for less motion, and a watcher of elements that the test tells what is in view. */
+function stubBrowser() {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === NO_PREFERENCE,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  const watchers: Array<{ watched: Element[]; callback: IntersectionObserverCallback }> = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      readonly watched: Element[] = [];
+      constructor(readonly callback: IntersectionObserverCallback) {
+        watchers.push(this);
+      }
+      observe(element: Element) {
+        this.watched.push(element);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  return {
+    /** Puts the whole of every element that is watched in view. */
+    seeAll() {
+      act(() => {
+        for (const watcher of watchers) {
+          watcher.callback(
+            watcher.watched.map((target) => ({ target, intersectionRatio: 1, isIntersecting: true }) as IntersectionObserverEntry),
+            watcher as unknown as IntersectionObserver,
+          );
+        }
+      });
+    },
+  };
+}
 
 beforeEach(() => {
   vi.spyOn(console, "error");
@@ -48,12 +121,16 @@ function yearOnlyIndex() {
   return index;
 }
 
-/** The five cards of these tasks, each drawn from a context in a mode. */
+/**
+ * The cards of these tasks, each drawn from a context in a mode. The highlight is a month's card and a year has none, so it is drawn from the
+ * month of the fixtures where the context is the year's.
+ */
 const CARDS: Record<string, (ctx: RecapContext, mode: CardMode) => ReactElement> = {
   cover: (ctx, mode) => <CoverCard view={coverView(ctx)} mode={mode} />,
   tease: (ctx, mode) => <TeaseCard view={teaseView(ctx)} mode={mode} />,
   totals: (ctx, mode) => <TotalsCard view={totalsView(ctx)} mode={mode} />,
   bookends: (ctx, mode) => <BookendsCard view={bookendsView(ctx)} mode={mode} />,
+  highlight: (ctx, mode) => <HighlightCard view={highlightView(ctx) ?? highlightView(recapContext(monthDocument()))!} mode={mode} />,
   summary: (ctx, mode) => <SummaryCard view={summaryView(ctx)} mode={mode} />,
 };
 
@@ -747,46 +824,6 @@ describe("the total hours card", () => {
 // Review Focus 3: the number counts up on the page, once, and an image is the final state. The page is drawn the way a browser that allows
 // motion and can watch an element draws it; jsdom has neither, so the tests give it both, as motion.test.tsx does.
 describe("the hours that count up", () => {
-  const NO_PREFERENCE = "(prefers-reduced-motion: no-preference)";
-
-  /** A browser that has not been asked for less motion, and a watcher of elements that the test tells what is in view. */
-  function stubBrowser() {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === NO_PREFERENCE,
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-    const watchers: Array<{ watched: Element[]; callback: IntersectionObserverCallback }> = [];
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        readonly watched: Element[] = [];
-        constructor(readonly callback: IntersectionObserverCallback) {
-          watchers.push(this);
-        }
-        observe(element: Element) {
-          this.watched.push(element);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    return {
-      /** Puts the whole of every element that is watched in view. */
-      seeAll() {
-        act(() => {
-          for (const watcher of watchers) {
-            watcher.callback(
-              watcher.watched.map((target) => ({ target, intersectionRatio: 1, isIntersecting: true }) as IntersectionObserverEntry),
-              watcher as unknown as IntersectionObserver,
-            );
-          }
-        });
-      },
-    };
-  }
-
   /** The page's frames, which the test delivers one at a time, as motion.test.tsx does: `step(ms)` moves the clock on and draws the frame that was waiting. */
   function stubFrames() {
     // A page's clock does not start at 0.
@@ -921,203 +958,851 @@ describe("the hours that count up", () => {
   });
 });
 
+// The first and the last stream (spec §7.8, §11, §12; Task 11): the headline over two polaroids, the first one tilted one way and the last the
+// other, each pinned with washi tape and with a picture, a caption and a title, and a dashed line from one to the other that says how many
+// streams there were between them. The card is drawn on the light surface. A polaroid's picture is the thumbnail of its stream, or the channel's
+// avatar for one that has none (Twitch's), and the initial of the channel where that does not load either. A month of one stream is one polaroid.
 describe("the first and last streams card", () => {
-  it("shows the headline, both streams with their time, title and length, and what is between them", () => {
-    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    expect(screen.getByText("第一場和最後一場")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" })).toBeInTheDocument();
-    expect(screen.getByText("第一場 · 1/1（四）20:58")).toBeInTheDocument();
-    expect(screen.getByText("【新年】2026 第一場直播！")).toBeInTheDocument();
-    expect(screen.getByText("2.2 小時")).toBeInTheDocument();
-    expect(screen.getByText("最後一場 · 12/31（四）21:00")).toBeInTheDocument();
-    expect(screen.getByText("跨年倒數")).toBeInTheDocument();
-    expect(screen.getByText("4.5 小時")).toBeInTheDocument();
-    expect(byWholeText("中間還有 180 場")).toBeInTheDocument();
+  const month = () => recapContext(monthDocument());
+  /** A context whose one stream is both the first and the last. */
+  function oneStream(make: () => RecapDocument = monthDocument) {
+    const doc = make();
+    doc.last = doc.first;
+    doc.totals.sessions = 1;
+    return recapContext(doc);
+  }
+  const polaroids = () => screen.getAllByTestId("bookends-polaroid");
+  const bookends = (mode: CardMode, ctx: RecapContext = month()) => <BookendsCard view={bookendsView(ctx)} mode={mode} />;
+
+  it("pins the first and the last stream as polaroids, with the streams between them on the line", () => {
+    render(bookends("page"));
+    expect(screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" })).toBeInTheDocument();
+    const [first, last] = polaroids();
+    expect(polaroids()).toHaveLength(2);
+    expect(within(first!).getByText("11/1 第一場")).toBeInTheDocument();
+    expect(within(first!).getByText("【早安】十一月第一場")).toBeInTheDocument();
+    expect(within(last!).getByText("11/30 最後一場")).toBeInTheDocument();
+    expect(within(last!).getByText("【晚安】月底雜談")).toBeInTheDocument();
+    // The line is the one that the dashes make, and says what is between the two.
+    const line = screen.getByTestId("bookends-line");
+    expect(within(line).getByTestId("bookends-between")).toBe(byWholeText("中間還有 16 場"));
   });
 
-  it("links a YouTube stream to its page and a Twitch stream to the channel, each in a new tab", () => {
-    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    const watch = screen.getByRole("link", { name: "看這一場" });
-    expect(watch).toHaveAttribute("href", "https://www.youtube.com/watch?v=minaFirst01");
-    const twitch = screen.getByRole("link", { name: "前往 Twitch 頻道" });
-    expect(twitch).toHaveAttribute("href", "https://www.twitch.tv/mina_fictional");
-    for (const link of [watch, twitch]) {
-      expect(link).toHaveAttribute("target", "_blank");
-      expect(link.getAttribute("rel")).toContain("noopener");
-      expect(link).toHaveClass("py-3", "-my-3");
+  it("reads a year's the same way, with its Twitch stream's avatar where a thumbnail would be", () => {
+    const { container } = render(bookends("page", recapContext()));
+    expect(screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" })).toBeInTheDocument();
+    const [first, last] = polaroids();
+    expect(within(first!).getByText("1/1 第一場")).toBeInTheDocument();
+    expect(within(first!).getByText("【新年】2026 第一場直播！")).toBeInTheDocument();
+    expect(within(last!).getByText("12/31 最後一場")).toBeInTheDocument();
+    expect(within(last!).getByText("跨年倒數")).toBeInTheDocument();
+    expect(byWholeText("中間還有 180 場")).toBeInTheDocument();
+    expect(within(first!).getByTestId("bookends-picture").querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/minaFirst01/hqdefault.jpg");
+    expect(within(last!).getByTestId("bookends-picture").querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+    expect(within(last!).getByTestId("palette-avatar")).toBeInTheDocument();
+    expect(container.querySelectorAll("img")).toHaveLength(2);
+  });
+
+  it("shows one polaroid for a month of one stream, and the headline that says so, with no line and no count", () => {
+    render(bookends("page", oneStream()));
+    expect(screen.getByRole("heading", { name: "這個月的第一場，也是最後一場" })).toBeInTheDocument();
+    expect(polaroids()).toHaveLength(1);
+    expect(screen.queryByTestId("bookends-line")).toBeNull();
+    expect(screen.queryByText(/中間還有/)).toBeNull();
+    // Nothing is first or last of one: the stream is named by its time alone.
+    expect(within(polaroids()[0]!).getByText("11/1（日）09:00")).toBeInTheDocument();
+    expect(within(polaroids()[0]!).getByText("【早安】十一月第一場")).toBeInTheDocument();
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("says a year of one stream the same way", () => {
+    render(bookends("page", oneStream(yearDocument)));
+    expect(screen.getByRole("heading", { name: "這一年的第一場，也是最後一場" })).toBeInTheDocument();
+    expect(polaroids()).toHaveLength(1);
+    expect(within(polaroids()[0]!).getByText("1/1（四）20:58")).toBeInTheDocument();
+  });
+
+  it("draws the polaroids white and 6 px round, tilted against each other, the later one lower and to the right", () => {
+    render(bookends("page"));
+    const [first, last] = polaroids();
+    for (const polaroid of [first!, last!]) expect(polaroid).toHaveClass("bg-white", "rounded-[6px]", "w-[200px]");
+    expect(first).toHaveClass("-rotate-[5deg]");
+    expect(last).toHaveClass("rotate-[4deg]");
+    // The mockup staggers them: the first stands at the left, the last at the right.
+    expect(first!.parentElement!.parentElement).toHaveClass("justify-start");
+    expect(last!.parentElement!.parentElement).toHaveClass("justify-end");
+  });
+
+  it("leaves each tilted polaroid 8 px from the edge it leans toward, for the box that the card is in clips what is past it", () => {
+    render(bookends("page"));
+    const [first, last] = polaroids();
+    expect(first!.parentElement).toHaveClass("ml-2");
+    expect(last!.parentElement).toHaveClass("mr-2");
+  });
+
+  it("tilts the one polaroid of a month of one stream, and sets it in the middle", () => {
+    render(bookends("page", oneStream()));
+    expect(polaroids()[0]).toHaveClass("-rotate-[3deg]");
+    expect(polaroids()[0]!.parentElement!.parentElement).toHaveClass("justify-center");
+  });
+
+  it("sticks each polaroid on with a strip of tape in the palette's accent, for the eye only", () => {
+    render(bookends("page"));
+    for (const polaroid of polaroids()) {
+      const tape = within(polaroid).getByTestId("bookends-tape");
+      expect(tape).toHaveAttribute("aria-hidden", "true");
+      // The mockup's rgba(94, 234, 212, 0.8) is the accent at 80%.
+      expect(tape).toHaveClass("bg-recap-accent", "opacity-80", "pointer-events-none", "absolute");
     }
   });
 
-  // The release check (Task 20): at 320 px the title column beside the picture is 118 px, and 「前往 Twitch 頻道」 with its icon (117 px)
-  // and the 12 px of room to tap after it (`pr-3`) came to 129, so the card scrolled sideways by 7 px. A link is never wider than its
-  // column: where the column has no room for that padding, the link gives it up, and its words and icon still fit. The icon never gives
-  // way (`shrink-0`): held to its column, the link squeezed it to 2 px.
-  it("keeps each link no wider than the column beside the picture, with its icon whole", () => {
-    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["看這一場", "前往 Twitch 頻道"]);
-    for (const link of links) {
-      expect(link).toHaveClass("max-w-full", "pr-3");
+  it("joins the polaroids with a dashed line of the strong colour, which is drawn for the eye, and puts the count in its bend", () => {
+    render(bookends("page"));
+    const line = screen.getByTestId("bookends-line");
+    expect(line).toHaveClass("pointer-events-none", "absolute");
+    // It is a child of the last polaroid's own box and ends 8 px inside that box's left edge, so it meets the polaroid at any width of the card.
+    expect(line.parentElement).toContainElement(polaroids()[1]!);
+    expect(line.parentElement).toHaveClass("relative");
+    expect(line).toHaveClass("right-[calc(100%-8px)]");
+    const drawing = line.querySelector("svg")!;
+    expect(drawing).toHaveAttribute("aria-hidden", "true");
+    const path = drawing.querySelector("path")!;
+    expect(path).toHaveClass("fill-none", "stroke-recap-strong");
+    expect(path).toHaveAttribute("stroke-dasharray", "5 6");
+    expect(path).toHaveAttribute("stroke-width", "2");
+    // The count is text, and a screen reader reads it where the line is.
+    const between = within(line).getByTestId("bookends-between");
+    expect(between).toHaveTextContent("中間還有 16 場");
+    expect(between).not.toHaveAttribute("aria-hidden");
+    expect(between).toHaveClass("text-[14px]", "text-recap-strong");
+  });
+
+  it("breaks the count only at its space, balanced, with its number held to its unit", () => {
+    render(bookends("page"));
+    const between = screen.getByTestId("bookends-between");
+    expect(between).toHaveClass(...HEADLINE.split(" "));
+    expect([...between.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["16 場"]);
+  });
+
+  it("draws one to three stars: the accent near the headline and a gold one by the line, which a light surface shows", () => {
+    const { container } = render(bookends("page"));
+    const stars = [...container.querySelectorAll<SVGElement>("[data-sparkle]")];
+    expect(stars).toHaveLength(2);
+    for (const star of stars) {
+      expect(star).toHaveAttribute("aria-hidden", "true");
+      expect(star).toHaveClass("pointer-events-none");
+    }
+    expect(stars[0]!.getAttribute("style")).toMatch(/fill:\s*var\(--recap-accent\)/);
+    expect(stars[0]).toHaveAttribute("width", "26");
+    expect(stars[1]!.getAttribute("style")).toMatch(/fill:\s*(?:#FBBF24|rgb\(251,\s*191,\s*36\))/i);
+    expect(stars[1]).toHaveAttribute("width", "16");
+  });
+
+  it("draws the stars of a month of one stream as well, since the card has a headline and a polaroid to put them by", () => {
+    const { container } = render(bookends("page", oneStream()));
+    const stars = container.querySelectorAll("[data-sparkle]");
+    expect(stars.length).toBeGreaterThanOrEqual(1);
+    expect(stars.length).toBeLessThanOrEqual(3);
+  });
+
+  it("draws the picture of each polaroid in a box of 100 px with rounded corners, on the palette's base", () => {
+    render(bookends("page"));
+    for (const polaroid of polaroids()) {
+      const box = within(polaroid).getByTestId("bookends-picture");
+      expect(box).toHaveClass("relative", "h-[100px]", "rounded-[3px]", "overflow-hidden", "bg-recap-base");
+    }
+  });
+
+  // YouTube's hqdefault.jpg is 4:3 with its 16:9 picture between a black bar over it and one under it, each an eighth of the height. A box that is 16:9
+  // or wider, filled by `object-cover`, crops the bars away; a taller one would show them as black stripes.
+  it.each(MODES)("draws each picture in a box that is 16:9 or wider, so that the bars of a 4:3 thumbnail are cropped away, in the %s", (mode) => {
+    for (const ctx of [month(), oneStream()]) {
+      const { unmount } = render(bookends(mode, ctx));
+      for (const polaroid of polaroids()) {
+        const width = Number(/\bw-\[(\d+)px\]/.exec(polaroid.className)?.[1]);
+        const padding = Number(/\bpx-(\d(?:\.5)?)\b/.exec(polaroid.className)?.[1]) * 4 * 2;
+        const box = within(polaroid).getByTestId("bookends-picture");
+        const height = Number(/\bh-\[(\d+)px\]/.exec(box.className)?.[1]);
+        const ratio = (width - padding) / height;
+        expect(ratio).toBeGreaterThanOrEqual(16 / 9);
+        expect(ratio).toBeLessThan(2);
+      }
+      unmount();
+    }
+  });
+
+  // What a picture does with a thumbnail, an avatar and a failure to load is StreamPicture's (stream-picture.test.tsx); a card gives it the right source.
+  it("puts the thumbnail of a YouTube stream in each polaroid, and asks for it late on the page only", () => {
+    for (const mode of MODES) {
+      const { container, unmount } = render(bookends(mode));
+      const pictures = [...container.querySelectorAll("img")];
+      expect(pictures.map((picture) => picture.getAttribute("src"))).toEqual([
+        "https://i.ytimg.com/vi/minaNov0001/hqdefault.jpg", "https://i.ytimg.com/vi/minaNov0030/hqdefault.jpg",
+      ]);
+      for (const picture of pictures) {
+        if (mode === "page") expect(picture).toHaveAttribute("loading", "lazy");
+        else expect(picture).not.toHaveAttribute("loading", "lazy");
+      }
+      unmount();
+    }
+  });
+
+  it("draws the initial of a channel that has no avatar for a stream that has no thumbnail either", () => {
+    const doc = yearDocument();
+    doc.channel.avatar = null;
+    const { container } = render(bookends("page", recapContext(doc)));
+    expect(within(polaroids()[1]!).getByTestId("palette-avatar")).toHaveTextContent("汐");
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+  });
+
+  it("draws the avatar that the share panel put in the view in place of the address of the channel's", () => {
+    const view = { ...bookendsView(recapContext()), avatar: "data:image/png;base64,AAAA" };
+    render(<BookendsCard view={view} mode="story" />);
+    expect(within(polaroids()[1]!).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", "data:image/png;base64,AAAA");
+  });
+
+  it("links a YouTube stream to its page and a Twitch stream to the channel, each in a new tab, on a target of 44 px", () => {
+    render(bookends("page", recapContext()));
+    const [first, last] = polaroids();
+    const watch = within(first!).getByRole("link", { name: "看這一場" });
+    expect(watch).toHaveAttribute("href", "https://www.youtube.com/watch?v=minaFirst01");
+    const channel = within(last!).getByRole("link", { name: "前往 Twitch 頻道" });
+    expect(channel).toHaveAttribute("href", "https://www.twitch.tv/mina_fictional");
+    for (const link of [watch, channel]) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link.getAttribute("rel")).toContain("noopener");
+      expect(link).toHaveClass("py-3", "-my-3");
+      // The icon never gives way, so that the words and the icon are whole in the 180 px that a polaroid has.
       expect(link.querySelector("svg")).toHaveClass("shrink-0");
     }
   });
 
-  it("shows the picture of a YouTube stream, which the host may not see the page that asks for it", () => {
-    const { container } = render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    const pictures = container.querySelectorAll("img");
-    expect(pictures).toHaveLength(1);
-    expect(pictures[0]).toHaveAttribute("src", "https://i.ytimg.com/vi/minaFirst01/hqdefault.jpg");
-    expect(pictures[0]).toHaveAttribute("referrerpolicy", "no-referrer");
-    expect(pictures[0]).toHaveAttribute("alt", "");
-  });
-
-  // Review Focus 3: a Twitch stream has no picture, and the card must not show a broken one.
-  it("draws a dark box with the platform for a stream with no picture", () => {
-    const { container } = render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    const placeholders = container.querySelectorAll("[data-thumb-placeholder]");
-    expect(placeholders).toHaveLength(1);
-    expect(screen.getByText("Twitch", { selector: "[data-thumb-placeholder] *" })).toBeInTheDocument();
-    expect(placeholders[0]!.querySelector("svg")).toBeInTheDocument();
-  });
-
-  it("leaves the link out of a Twitch stream when the channel has no Twitch page", () => {
+  it("leaves the link out of a Twitch stream when the channel has no Twitch page, rather than leave a dead one", () => {
     const doc = yearDocument();
     doc.channel.twitchUrl = null;
-    render(<BookendsCard view={bookendsView(recapContext(doc))} mode="page" />);
+    render(bookends("page", recapContext(doc)));
     expect(screen.queryByRole("link", { name: "前往 Twitch 頻道" })).toBeNull();
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["看這一場"]);
-    expect(screen.getByText("跨年倒數")).toBeInTheDocument();
-    expect(screen.getByText("Twitch", { selector: "[data-thumb-placeholder] *" })).toBeInTheDocument();
+    expect(within(polaroids()[1]!).getByText("跨年倒數")).toBeInTheDocument();
   });
 
-  it("falls back to the box when a picture does not load", () => {
-    const { container } = render(<BookendsCard view={bookendsView(recapContext(monthDocument()))} mode="page" />);
-    expect(container.querySelectorAll("[data-thumb-placeholder]")).toHaveLength(0);
-    const [first] = container.querySelectorAll("img");
-    fireEvent.error(first!);
-    expect(container.querySelectorAll("img")).toHaveLength(1);
-    expect(screen.getByText("YouTube", { selector: "[data-thumb-placeholder] *" })).toBeInTheDocument();
-  });
-
-  it("clamps a title to two lines, and keeps its whole text in the title of the element", () => {
-    const doc = yearDocument();
-    const title = "【超長標題】".repeat(12);
-    doc.first = { ...doc.first!, title };
-    render(<BookendsCard view={bookendsView(recapContext(doc))} mode="page" />);
-    expect(screen.getByText(title)).toHaveClass("line-clamp-2");
-    expect(screen.getByText(title)).toHaveAttribute("title", title);
-  });
-
-  // The release check (Task 20) found titles that a line broke between a number and its unit, 「12」 at the end of one line and 「月」
-  // at the start of the next. A title is clamped, so it holds nothing but text (Ruling R39), and glueUnits holds its numbers.
-  it.each(MODES)("holds each number of a title to the character after it in the %s, and keeps the title as the VTuber wrote it", (mode) => {
-    const doc = yearDocument();
-    const words = "【雜談】12月的最後一天，24小時耐久";
+  // A title is clamped, so it holds nothing but text (Ruling R39), each number held to the character after it by glueUnits; it is the VTuber's
+  // own words, so it is not balanced but kept from a last line of a character or two, and a run that cannot fit its line breaks where it must.
+  // It has one line, as the mockup's has, since two polaroids with the link to each stream and two lines of title would not fit the 488 px that the
+  // narrowest screen leaves a card; a card of one stream has the room for two.
+  it.each(MODES)("sets a title as plain text under its clamp, one line, with the whole of it in `title`, in the %s", (mode) => {
+    const doc = monthDocument();
+    const words = "【雜談】12月的最後一天，24小時耐久，謝謝大家一整年的陪伴與支持";
     doc.first = { ...doc.first!, title: words };
-    render(<BookendsCard view={bookendsView(recapContext(doc))} mode={mode} />);
-    const title = byWholeText(words);
-    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久");
+    render(bookends(mode, recapContext(doc)));
+    const title = within(polaroids()[0]!).getByText((_, element) => element?.getAttribute("title") === words);
+    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久，謝謝大家一整年的陪伴與支持");
     expect(title.childElementCount).toBe(0);
-    expect(title).toHaveAttribute("title", words);
+    expect(title).toHaveClass("line-clamp-1", "text-pretty", "wrap-anywhere");
   });
 
-  // A title is the VTuber's own words, so it is not balanced (that would cut 「2026 第一場」 in two), but a browser that can
-  // keeps its last line from being a character or two, as 「播！」 was at 375 px.
-  it("sets a title so that a browser does not leave a last line of a character or two", () => {
-    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    expect(screen.getByText("【新年】2026 第一場直播！")).toHaveClass("text-pretty");
+  it.each(MODES)("gives the title of a card of one stream two lines on the page and in the story, which have the room, and one in a post, in the %s", (mode) => {
+    const doc = monthDocument();
+    const words = "【雜談】12月的最後一天，24小時耐久，謝謝大家一整年的陪伴與支持";
+    doc.first = { ...doc.first!, title: words };
+    doc.last = doc.first;
+    doc.totals.sessions = 1;
+    render(bookends(mode, recapContext(doc)));
+    const title = within(polaroids()[0]!).getByText((_, element) => element?.getAttribute("title") === words);
+    expect(title).toHaveClass(mode === "post" ? "line-clamp-1" : "line-clamp-2", "text-pretty", "wrap-anywhere");
+    expect(title.childElementCount).toBe(0);
   });
 
-  it("shows one stream when the first is the last, with nothing between", () => {
-    const doc = yearDocument();
-    doc.last = { ...doc.first! };
-    render(<BookendsCard view={bookendsView(recapContext(doc))} mode="page" />);
-    expect(screen.getByRole("heading", { name: "這一年的第一場，也是最後一場" })).toBeInTheDocument();
-    expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.queryByText(/中間還有/)).toBeNull();
-    // Nothing is first or last of one: the stream is named by its time alone.
-    expect(screen.getByText("1/1（四）20:58")).toBeInTheDocument();
+  it("sets the caption on one line, in 15 px, over a title in 12 px in the strong colour", () => {
+    render(bookends("page"));
+    const [first] = polaroids();
+    const caption = within(first!).getByText("11/1 第一場");
+    expect(caption).toHaveClass("block", "text-[15px]", "whitespace-nowrap");
+    expect(within(first!).getByText("【早安】十一月第一場")).toHaveClass("text-[12px]", "text-recap-strong");
   });
 
-  it("draws a month", () => {
-    render(<BookendsCard view={bookendsView(recapContext(monthDocument()))} mode="page" />);
-    expect(screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" })).toBeInTheDocument();
-    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "https://www.youtube.com/watch?v=minaNov0001", "https://www.youtube.com/watch?v=minaNov0030",
+  it("says the headline in two phrases that a line breaks between, as the spec's 「從 11/2<br>一路播到 11/29」, at 32 px", () => {
+    render(bookends("page"));
+    const headline = screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" });
+    expect(headline).toHaveClass("text-[32px]", ...HEADLINE.split(" "));
+    expect([...headline.childNodes].map((node) => [node.nodeName, node.textContent])).toEqual([
+      ["SPAN", "從 11/1"], ["#text", " "], ["SPAN", "一路播到 11/30"],
     ]);
+    // Each phrase is a line of its own and is not broken inside: 「一路」 once ended a line on a dash (Task 20).
+    for (const phrase of headline.children) expect(phrase).toHaveClass("block", "whitespace-pre");
+  });
+
+  it("keeps one stream's headline as text, which breaks after its comma and nowhere else", () => {
+    render(bookends("page", oneStream()));
+    const headline = screen.getByRole("heading", { name: "這個月的第一場，也是最後一場" });
+    expect(headline.children).toHaveLength(0);
+    expect(headline).toHaveClass("text-[32px]", ...HEADLINE.split(" "));
+  });
+
+  it("draws the headline in 30 to 40 px on the page and in the story, and small enough for one line in a post", () => {
+    for (const mode of ["page", "story"] as const) {
+      render(bookends(mode));
+      expect(sizeOf(screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" }))).toBe(32);
+      cleanup();
+    }
+    render(bookends("post"));
+    const post = screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" });
+    expect(post).toHaveClass("text-[24px]", "whitespace-nowrap");
+    for (const phrase of post.children) expect(phrase).not.toHaveClass("block");
+    cleanup();
+    render(bookends("post", oneStream()));
+    expect(screen.getByRole("heading", { name: "這個月的第一場，也是最後一場" })).toHaveClass("text-[20px]", "whitespace-nowrap");
+  });
+
+  it("draws the story as the page is, with the titles as text and nothing to press", () => {
+    const { container } = render(bookends("story"));
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.queryByText("看這一場")).toBeNull();
+    expect(container.querySelectorAll("a, button")).toHaveLength(0);
+    expect(polaroids()).toHaveLength(2);
+    expect(screen.getByText("【早安】十一月第一場")).toHaveClass("line-clamp-1");
     expect(byWholeText("中間還有 16 場")).toBeInTheDocument();
   });
 
-  // The fix PR of the release check: the date was held to the character after it (「6/12 一」), so at 320 px a line broke inside
-  // 「一路」 and the first seemed to end on a dash: 「從 6/12 一 / 路播到 12/8」. The headline is its two phrases, each whole in a
-  // span that does not wrap, and the space between them is the one place a line breaks.
-  it("balances the headline, and breaks it only between where it starts and where it runs to", () => {
-    render(<BookendsCard view={bookendsView(recapContext())} mode="page" />);
-    const headline = screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" });
-    expect(headline).toHaveClass("text-balance");
-    expect([...headline.childNodes].map((node) => [node.nodeName, node.textContent])).toEqual([
-      ["SPAN", "從 1/1"], ["#text", " "], ["SPAN", "一路播到 12/31"],
-    ]);
-    for (const phrase of headline.children) expect(phrase).toHaveClass("whitespace-pre");
-    expect(byWholeText("中間還有 180 場")).toHaveClass("text-balance");
+  it("draws the post with the headline on one line, both polaroids smaller, and the titles on one line", () => {
+    const { container } = render(bookends("post"));
+    expect(container.querySelectorAll("a, button")).toHaveLength(0);
+    for (const polaroid of polaroids()) {
+      expect(polaroid).toHaveClass("w-[150px]");
+      expect(within(polaroid).getByTestId("bookends-picture")).toHaveClass("h-[72px]");
+    }
+    expect(screen.getByText("【早安】十一月第一場")).toHaveClass("line-clamp-1");
+    expect(screen.getByText("【晚安】月底雜談")).toHaveClass("line-clamp-1");
+    expect(within(polaroids()[1]!).getByText("11/30 最後一場")).toBeInTheDocument();
+    expect(byWholeText("中間還有 16 場")).toBeInTheDocument();
   });
 
-  it("keeps one stream's headline as text, which breaks after its comma", () => {
-    const doc = yearDocument();
-    doc.last = { ...doc.first! };
-    render(<BookendsCard view={bookendsView(recapContext(doc))} mode="page" />);
-    const headline = screen.getByRole("heading", { name: "這一年的第一場，也是最後一場" });
-    expect(headline.children).toHaveLength(0);
+  it("sizes the post below the story, the polaroid and its picture and its headline", () => {
+    const story = render(bookends("story"));
+    const storyWidth = Number(/w-\[(\d+)px\]/.exec(polaroids()[0]!.className)?.[1]);
+    const storyHeight = Number(/h-\[(\d+)px\]/.exec(within(polaroids()[0]!).getByTestId("bookends-picture").className)?.[1]);
+    const storyHeadline = sizeOf(screen.getByRole("heading"));
+    story.unmount();
+    render(bookends("post"));
+    expect(Number(/w-\[(\d+)px\]/.exec(polaroids()[0]!.className)?.[1])).toBeLessThan(storyWidth);
+    expect(Number(/h-\[(\d+)px\]/.exec(within(polaroids()[0]!).getByTestId("bookends-picture")?.className ?? "")?.[1])).toBeLessThan(storyHeight);
+    expect(sizeOf(screen.getByRole("heading"))).toBeLessThan(storyHeadline);
   });
 
-  it("draws the story image with the titles as text and no link", () => {
-    const { container } = render(<BookendsCard view={bookendsView(recapContext())} mode="story" />);
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(screen.queryByText("看這一場")).toBeNull();
-    expect(screen.queryByText("前往 Twitch 頻道")).toBeNull();
-    expect(screen.getByText("【新年】2026 第一場直播！")).toHaveClass("line-clamp-2");
-    expect(screen.getByText("跨年倒數")).toBeInTheDocument();
-    expect(container.querySelectorAll("img")).toHaveLength(1);
-    expect(screen.getByText("Twitch", { selector: "[data-thumb-placeholder] *" })).toBeInTheDocument();
+  it("keeps to the sizes of spec §12: nothing under 11 px on the page and in the story, and nothing under 10 px in a post", () => {
+    for (const mode of MODES) {
+      const { container, unmount } = render(bookends(mode, recapContext()));
+      const sizes = sizesIn(container);
+      expect(sizes.length).toBeGreaterThan(3);
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(mode === "post" ? 10 : 11);
+      unmount();
+    }
   });
 
-  it("draws the post image with the titles on one line", () => {
-    render(<BookendsCard view={bookendsView(recapContext())} mode="post" />);
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(screen.getByText("【新年】2026 第一場直播！")).toHaveClass("line-clamp-1");
-    expect(screen.getByText("跨年倒數")).toHaveClass("line-clamp-1");
-    expect(screen.getByText("第一場 · 1/1（四）20:58")).toBeInTheDocument();
-    expect(screen.getByText("最後一場 · 12/31（四）21:00")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" })).toHaveClass("whitespace-nowrap");
-    expect(byWholeText("中間還有 180 場")).toBeInTheDocument();
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [month(), recapContext(), oneStream()]) {
+      const { container, unmount } = render(bookends(mode, ctx));
+      expectOnlyRolesAndFixedColours(container);
+      unmount();
+    }
+  });
+
+  it("does not move, and has no table for a screen reader to take the room of", () => {
+    const { container } = render(bookends("page"));
+    expect(container.querySelector("[data-motion]")).toBeNull();
+    expect(container.innerHTML).not.toMatch(/recap-stamp|recap-pop|animate-/);
+    expect(container.querySelector("table, .sr-only")).toBeNull();
+  });
+
+  it("keeps clear of the words no card may carry, whatever the stream's title", () => {
+    for (const mode of MODES) {
+      const { container, unmount } = render(bookends(mode));
+      const text = textsOf(container).join(" ");
+      for (const word of BANNED_WORDS) expect(text).not.toContain(word);
+      unmount();
+    }
+  });
+
+  it("is on the light surface in the deck, for a month and for a year, and is the card the deck draws", () => {
+    for (const ctx of [month(), recapContext()]) {
+      const view = cardViews(ctx).find((candidate) => candidate.id === "bookends")!;
+      expect(surfaceOf(view)).toBe("light");
+      const { unmount } = render(<CardBody view={view} mode="page" ctx={ctx} />);
+      expect(screen.getByTestId("bookends")).toBeInTheDocument();
+      unmount();
+    }
   });
 });
 
-describe("a stream's picture", () => {
-  const YOUTUBE: StreamItem = {
-    title: "【歌回】晚安", when: "5/2（六）21:00", length: "3.0 小時", thumbnail: "https://i.ytimg.com/vi/fictional/hqdefault.jpg",
-    platform: "youtube", link: null,
-  };
+// The highlight (spec §7.9, §10, §11, §12; Task 11): a month's one milestone, on the VTuber's own base colour. A lead says what day it was and whose
+// it is, a medal with a ring of the sticker yellow carries the words, and the stream of that day is under it in a white panel, with the way to it
+// on the page. The medal pops once when the card comes into view; an image draws it whole.
+describe("the highlight card", () => {
+  const month = () => recapContext(monthDocument());
+  const SESSIONS: Highlight = { type: "crossed", kind: "sessions", value: 500, date: "2026-11-24", stream: monthDocument().summary.highlight!.stream! };
+  const HOURS: Highlight = { ...SESSIONS, kind: "hours", value: 2000, date: "2026-08-03" } as Highlight;
+  const ANNIVERSARY: Highlight = { type: "anniversary", date: "2026-11-20", years: 3, stream: null };
+  const DEBUT: Highlight = { type: "debut", date: "2026-11-08", years: 0, stream: null };
+  const ANNIVERSARY_DAY = youtube("minaAnni0001", "【週年】謝謝一路陪伴", "2026-11-20T12:00:00Z", "2026-11-20T14:00:00Z");
+  const TWITCH_DAY = twitch("twitch:5001", "【雜談】Twitch 的一場", "2026-11-24T12:30:00Z", "2026-11-24T14:30:00Z");
 
-  it("is 16:9, 150 px wide, with the length at the bottom right", () => {
-    const { container } = render(<StreamThumb item={YOUTUBE} />);
-    const frame = container.firstElementChild!;
-    expect(frame).toHaveClass("aspect-video", "w-[150px]");
-    const length = screen.getByText("3.0 小時");
-    expect(length).toHaveClass("right-1.5", "bottom-1.5", "absolute");
-    expect(frame).toContainElement(length);
+  /** The card of the month whose summary holds this highlight, with the channel as the fixtures have it unless `change` says otherwise. */
+  function cardOf(highlight: Highlight, mode: CardMode = "page", change: (doc: RecapDocument) => void = () => {}) {
+    const doc = monthDocument();
+    doc.summary.highlight = highlight;
+    change(doc);
+    return <HighlightCard view={highlightView(recapContext(doc))!} mode={mode} />;
+  }
+  const lead = () => screen.getByTestId("highlight-lead");
+  const medal = () => screen.getByTestId("medal");
+
+  it("shows the lead, the medal and the stream, with the way to it, on the page", () => {
+    render(<HighlightCard view={highlightView(month())!} mode="page" />);
+    expect(byWholeText("11/24 這場直播，")).toBeInTheDocument();
+    expect(byWholeText("是汐月ミナ在 timeline 上的")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "第 500 場直播" })).toBeInTheDocument();
+    expect(within(medal()).getByText("第")).toBeInTheDocument();
+    expect(within(medal()).getByText("500")).toBeInTheDocument();
+    expect(within(medal()).getByText("場直播")).toBeInTheDocument();
+    const panel = screen.getByTestId("highlight-stream");
+    expect(within(panel).getByText("【雜談】週二晚間閒聊")).toBeInTheDocument();
+    expect(byWholeText("11/24 20:30 開播")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "看這一場" });
+    expect(link).toHaveAttribute("href", "https://www.youtube.com/watch?v=minaCross01");
   });
 
-  it("names the platform in the box of a stream with no picture, whichever it is", () => {
-    render(<StreamThumb item={{ ...YOUTUBE, thumbnail: null }} />);
-    expect(screen.getByText("YouTube", { selector: "[data-thumb-placeholder] *" })).toBeInTheDocument();
-    expect(screen.getByText("3.0 小時")).toBeInTheDocument();
+  // The four kinds of spec §7.9: what is on the medal, and the lead. A word the kind has none of is not drawn.
+  it.each([
+    ["crossed sessions", SESSIONS, ["11/24 這場直播，", "是汐月ミナ在 timeline 上的"], "第 500 場直播", ["第", "500", "場直播"]],
+    ["crossed hours", HOURS, ["8/3 這場直播，", "讓汐月ミナ在 timeline 上累計到"], "2,000 小時", [null, "2,000", "小時"]],
+    ["anniversary", ANNIVERSARY, ["11/20，汐月ミナ"], "出道 3 週年", ["出道", "3", "週年"]],
+    ["debut", DEBUT, ["11/8，汐月ミナ"], "出道", ["出道", null, null]],
+  ] as const)("draws the %s medal and its lead", (_kind, highlight, lines, headline, [above, value, below]) => {
+    render(cardOf(highlight));
+    for (const line of lines) expect(byWholeText(line)).toBeInTheDocument();
+    expect([...lead().children].map((line) => line.textContent)).toEqual(lines);
+    expect(screen.getByRole("heading", { name: headline })).toBeInTheDocument();
+    for (const [testId, words] of [["medal-above", above], ["medal-value", value], ["medal-below", below]] as const) {
+      if (words === null) expect(within(medal()).queryByTestId(testId)).toBeNull();
+      else expect(within(medal()).getByTestId(testId)).toHaveTextContent(words);
+    }
   });
 
-  it("takes an empty address for none", () => {
-    const { container } = render(<StreamThumb item={{ ...YOUTUBE, thumbnail: "" }} />);
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("[data-thumb-placeholder]")).toBeInTheDocument();
+  it("shows the anniversary's stream only when the day had one", () => {
+    const without = render(cardOf(ANNIVERSARY));
+    expect(screen.queryByTestId("highlight-stream")).toBeNull();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.getByRole("heading", { name: "出道 3 週年" })).toBeInTheDocument();
+    without.unmount();
+    render(cardOf({ ...ANNIVERSARY, stream: ANNIVERSARY_DAY }));
+    const panel = screen.getByTestId("highlight-stream");
+    expect(within(panel).getByText("【週年】謝謝一路陪伴")).toBeInTheDocument();
+    expect(byWholeText("11/20 20:00 開播")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "看這一場" })).toHaveAttribute("href", "https://www.youtube.com/watch?v=minaAnni0001");
+  });
+
+  it("shows the debut's stream only when the day had one", () => {
+    const without = render(cardOf(DEBUT));
+    expect(screen.queryByTestId("highlight-stream")).toBeNull();
+    without.unmount();
+    render(cardOf({ ...DEBUT, stream: ANNIVERSARY_DAY }));
+    expect(screen.getByTestId("highlight-stream")).toBeInTheDocument();
+  });
+
+  it("draws the medal with a ring, a face and two ribbons, and has it pop", () => {
+    render(cardOf(SESSIONS));
+    expect(medal()).toHaveClass("recap-pop");
+    expect(within(medal()).getAllByTestId("medal-ribbon")).toHaveLength(2);
+    expect(within(medal()).getByTestId("medal-ring")).toHaveClass("bg-[#FDE68A]");
+    expect(within(medal()).getByTestId("medal-face")).toHaveClass("bg-recap-light", "border-dashed", "border-recap-line");
+  });
+
+  it("pops the medal on the page and draws it whole in a share image", () => {
+    const browser = stubBrowser();
+    const ctx = month();
+    const view = highlightView(ctx)!;
+    const page = render(<CardBody view={view} mode="page" ctx={ctx} />);
+    // The card has the watcher and the phase on its own root, and waits for the sixty percent that spec §10 asks for.
+    const root = page.container.querySelector("[data-motion]")!;
+    expect(root).toHaveAttribute("data-motion", "pending");
+    expect(within(page.container).getByTestId("medal")).toHaveClass("recap-pop");
+    // The image of the same view is its own card, with its own root and its own phase, and not inside the page's: a pending page card hides every
+    // `.recap-pop` below it, and the image's medal must not be one of them (Ruling R12).
+    const frame = render(
+      <ShareFrame ctx={ctx} size="story" view={view}>
+        <CardBody view={view} mode="story" ctx={ctx} />
+      </ShareFrame>,
+    );
+    expect(frame.container.querySelectorAll("[data-motion]")).toHaveLength(1);
+    expect(frame.container.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+    const drawn = within(frame.container).getByTestId("medal");
+    expect(drawn.closest("[data-motion='pending']")).toBeNull();
+    // Whole: the ring, the face, both ribbons and every word are there, and nothing waits to play.
+    expect(within(drawn).getAllByTestId("medal-ribbon")).toHaveLength(2);
+    expect(within(drawn).getByTestId("medal-ring")).toBeInTheDocument();
+    expect(drawn).toHaveTextContent("第500場直播");
+    browser.seeAll();
+    expect(root).toHaveAttribute("data-motion", "play");
+    expect(frame.container.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+    expect(frame.container.querySelector("a, button")).toBeNull();
+  });
+
+  it("draws the post image of the medal whole as well, whatever its page twin is doing", () => {
+    stubBrowser();
+    const ctx = month();
+    const view = highlightView(ctx)!;
+    render(<CardBody view={view} mode="page" ctx={ctx} />);
+    const frame = render(
+      <ShareFrame ctx={ctx} size="post" view={view}>
+        <CardBody view={view} mode="post" ctx={ctx} />
+      </ShareFrame>,
+    );
+    expect(frame.container.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+    expect(within(frame.container).getByTestId("medal").closest("[data-motion='pending']")).toBeNull();
+  });
+
+  it("draws the medal at once for a reader who asked for less motion", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    const { container } = render(cardOf(SESSIONS));
+    expect(container.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+    expect(medal()).toHaveClass("recap-pop");
+  });
+
+  it("pops only the medal: nothing else of the card has a motion class", () => {
+    const { container } = render(cardOf(SESSIONS));
+    expect([...container.querySelectorAll(".recap-pop")]).toEqual([medal()]);
+    expect(container.innerHTML).not.toMatch(/recap-stamp|animate-/);
+  });
+
+  it("puts no tilt and no offset on the medal, whose animation owns its transform", () => {
+    const { container } = render(cardOf(SESSIONS));
+    // Its own style names where it turns about (`transform-origin`) and no transform, and its classes name none.
+    expect(medal().getAttribute("style")).not.toMatch(/(?:^|;)\s*transform:/);
+    expect(medal().className).not.toMatch(/rotate|translate|scale/);
+    expect(container.querySelectorAll(".recap-pop")).toHaveLength(1);
+  });
+
+  it("sets the lead at 18 px, in the headline's way of breaking, and each line of it on a line of its own", () => {
+    render(cardOf(SESSIONS));
+    expect(lead()).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
+    for (const line of lead().children) expect(line).toHaveClass("block");
+    expect(lead().textContent).toBe("11/24 這場直播，是汐月ミナ在 timeline 上的");
+  });
+
+  // R25: the lead carries the VTuber's name, so it breaks by the headline's rule, which breaks a name at its own spaces, with nothing around the
+  // name that lets a browser cut it between characters.
+  it("keeps the name in the lead as plain text of the headline's rule, with no word-break of its own around it", () => {
+    for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {
+      render(cardOf(highlight, "page", (doc) => { doc.channel.displayName = NAME_22; }));
+      const named = [...lead().children].find((line) => line.textContent!.includes(NAME_22))!;
+      expect(named).toBeTruthy();
+      expect(lead().innerHTML).not.toMatch(/word-break|break-normal/);
+      expect(lead()).toHaveClass(...HEADLINE.split(" "));
+      cleanup();
+    }
+  });
+
+  it("sizes the medal by the words it has: 230 px for a number of three characters, and larger for a thousand", () => {
+    render(cardOf(SESSIONS));
+    expect(medal()).toHaveStyle({ width: "230px" });
+    cleanup();
+    render(cardOf({ ...SESSIONS, value: 1000 }));
+    expect(screen.getByRole("heading", { name: "第 1,000 場直播" })).toBeInTheDocument();
+    expect(Number.parseFloat(medal().style.width)).toBeGreaterThan(230);
+    cleanup();
+    render(cardOf(HOURS));
+    expect(Number.parseFloat(medal().style.width)).toBeGreaterThan(230);
+  });
+
+  it("draws the stream in a white panel of 14 px round, with its picture, when it began and its title", () => {
+    render(cardOf(SESSIONS));
+    const panel = screen.getByTestId("highlight-stream");
+    expect(panel).toHaveClass("bg-white", "rounded-[14px]", "text-recap-ink");
+    expect(within(panel).getByTestId("highlight-picture")).toBeInTheDocument();
+    expect(byWholeText("11/24 20:30 開播")).toHaveClass("text-[12px]", "text-recap-strong", "text-balance");
+    expect(within(panel).getByText("【雜談】週二晚間閒聊")).toHaveClass("text-[16px]");
+  });
+
+  it.each(MODES)("sets the title of the stream as plain text under its clamp, two lines or in a post one, with the whole of it in `title`, in the %s", (mode) => {
+    const words = "【雜談】12月的最後一天，24小時耐久，謝謝大家一整年的陪伴與支持";
+    render(cardOf(SESSIONS, mode, (doc) => { doc.summary.highlight = { ...SESSIONS, stream: { ...SESSIONS.stream!, title: words } } as Highlight; }));
+    const title = within(screen.getByTestId("highlight-stream")).getByText((_, element) => element?.getAttribute("title") === words);
+    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久，謝謝大家一整年的陪伴與支持");
+    expect(title.childElementCount).toBe(0);
+    expect(title).toHaveClass(mode === "post" ? "line-clamp-1" : "line-clamp-2", "text-pretty", "wrap-anywhere");
+  });
+
+  // YouTube's hqdefault.jpg is 4:3 with its 16:9 picture between a black bar over it and one under it, each an eighth of the height. A box that is 16:9
+  // or wider, filled by `object-cover`, crops the bars away; a taller one would show them as black stripes.
+  it.each(MODES)("draws the picture of the stream in a box that is 16:9 or wider, so that the bars of a 4:3 thumbnail are cropped away, in the %s", (mode) => {
+    render(cardOf(SESSIONS, mode));
+    const box = screen.getByTestId("highlight-picture");
+    const width = Number(/\bw-\[(\d+)px\]/.exec(box.className)?.[1]);
+    const height = Number(/\bh-\[(\d+)px\]/.exec(box.className)?.[1]);
+    expect(width / height).toBeGreaterThanOrEqual(16 / 9);
+    expect(width / height).toBeLessThan(2);
+  });
+
+  // What a picture does with a thumbnail, an avatar and a failure to load is StreamPicture's (stream-picture.test.tsx); the card gives it the right source.
+  it("puts the thumbnail of a YouTube stream in the panel, and asks for it late on the page only", () => {
+    for (const mode of MODES) {
+      const { container, unmount } = render(cardOf(SESSIONS, mode));
+      const pictures = [...container.querySelectorAll("img")];
+      expect(pictures).toHaveLength(1);
+      expect(pictures[0]).toHaveAttribute("src", "https://i.ytimg.com/vi/minaCross01/hqdefault.jpg");
+      if (mode === "page") expect(pictures[0]).toHaveAttribute("loading", "lazy");
+      else expect(pictures[0]).not.toHaveAttribute("loading", "lazy");
+      expect(within(screen.getByTestId("highlight-stream")).getByTestId("highlight-picture")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("puts the avatar where a Twitch stream has no thumbnail, and links it to the channel", () => {
+    const { container } = render(cardOf({ ...SESSIONS, stream: TWITCH_DAY }));
+    const picture = screen.getByTestId("highlight-picture");
+    expect(picture.querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+    expect(within(picture).getByTestId("palette-avatar")).toBeInTheDocument();
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "前往 Twitch 頻道" })).toHaveAttribute("href", "https://www.twitch.tv/mina_fictional");
+  });
+
+  it("draws the avatar that the share panel put in the view in place of the address, and the initial of a channel with none", () => {
+    const view = { ...highlightView(recapContext(monthDocument()))!, avatar: "data:image/png;base64,AAAA", stream: { ...highlightView(month())!.stream!, picture: { src: "data:image/png;base64,AAAA", kind: "avatar" as const } } };
+    const drawn = render(<HighlightCard view={view} mode="story" />);
+    expect(within(screen.getByTestId("highlight-picture")).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", "data:image/png;base64,AAAA");
+    drawn.unmount();
+    const bare = render(cardOf({ ...SESSIONS, stream: TWITCH_DAY }, "story", (doc) => { doc.channel.avatar = null; }));
+    expect(within(screen.getByTestId("highlight-picture")).getByTestId("palette-avatar")).toHaveTextContent("汐");
+    expect(bare.container.querySelectorAll("img")).toHaveLength(0);
+  });
+
+  it("links the stream under the panel, in a new tab, on a target of 44 px, on the page only", () => {
+    render(cardOf(SESSIONS));
+    const link = screen.getByRole("link", { name: "看這一場" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(link).toHaveClass("py-3", "-my-3", "text-surface-fg");
+    expect(link.compareDocumentPosition(screen.getByTestId("highlight-stream")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    for (const mode of ["story", "post"] as const) {
+      cleanup();
+      const { container } = render(cardOf(SESSIONS, mode));
+      expect(container.querySelectorAll("a, button")).toHaveLength(0);
+      expect(screen.queryByText("看這一場")).toBeNull();
+    }
+  });
+
+  it("leaves the link out of a Twitch stream when the channel has no Twitch page, rather than leave a dead one", () => {
+    render(cardOf({ ...SESSIONS, stream: TWITCH_DAY }, "page", (doc) => { doc.channel.twitchUrl = null; }));
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(within(screen.getByTestId("highlight-stream")).getByText("【雜談】Twitch 的一場")).toBeInTheDocument();
+  });
+
+  it("leaves out when it began for a stream whose start cannot be read, and keeps its title", () => {
+    render(cardOf({ ...SESSIONS, stream: { ...SESSIONS.stream!, start: "not a time" } } as Highlight));
+    expect(screen.queryByText(/開播/)).toBeNull();
+    expect(within(screen.getByTestId("highlight-stream")).getByText("【雜談】週二晚間閒聊")).toBeInTheDocument();
+  });
+
+  it("draws two stars, one of the accent and one white, which the base colour of a palette cannot swallow, and lets a click through them", () => {
+    for (const mode of MODES) {
+      const { container, unmount } = render(cardOf(SESSIONS, mode));
+      const stars = [...container.querySelectorAll<SVGElement>("[data-sparkle]")];
+      expect(stars).toHaveLength(2);
+      for (const star of stars) {
+        expect(star).toHaveAttribute("aria-hidden", "true");
+        expect(star).toHaveClass("pointer-events-none", "absolute");
+        expect(star.getAttribute("style")).not.toMatch(/#FDE68A|#FBBF24|253,\s*230,\s*138|251,\s*191,\s*36/i);
+      }
+      expect(stars[0]!.getAttribute("style")).toMatch(/fill:\s*var\(--recap-accent\)/);
+      expect(stars[1]!.getAttribute("style")).toMatch(/fill:\s*(?:#fff(?:fff)?|rgb\(255,\s*255,\s*255\))/i);
+      unmount();
+    }
+  });
+
+  it("lets a click through the ribbons, which are only for the eye and hang over the room of the panel", () => {
+    render(cardOf(SESSIONS));
+    for (const ribbon of within(medal()).getAllByTestId("medal-ribbon")) {
+      expect(ribbon).toHaveAttribute("aria-hidden", "true");
+      expect(ribbon).toHaveClass("pointer-events-none");
+    }
+  });
+
+  it("draws the story as the page is, with nothing to press, and the post with the lead, a smaller medal and the title on one line", () => {
+    const story = render(cardOf(SESSIONS, "story"));
+    expect(medal()).toHaveStyle({ width: "230px" });
+    expect(lead()).toHaveClass("text-[18px]");
+    expect(byWholeText("11/24 20:30 開播")).toBeInTheDocument();
+    expect(screen.getByText("【雜談】週二晚間閒聊")).toHaveClass("line-clamp-2");
+    story.unmount();
+    render(cardOf(SESSIONS, "post"));
+    expect(Number.parseFloat(medal().style.width)).toBeLessThan(230);
+    expect(lead()).toHaveClass("text-[15px]");
+    expect(screen.getByText("【雜談】週二晚間閒聊")).toHaveClass("line-clamp-1");
+    expect(screen.getAllByTestId("medal-ribbon")).toHaveLength(2);
+  });
+
+  it("keeps to the sizes of spec §12 and of §11: nothing under 11 px on the page and in the story, nothing under 10 px in a post", () => {
+    for (const mode of MODES) {
+      for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT, { ...ANNIVERSARY, stream: ANNIVERSARY_DAY }, { ...SESSIONS, value: 1000 }]) {
+        const { container, unmount } = render(cardOf(highlight, mode));
+        const sizes = [...sizesIn(container), ...styleSizesIn(container)];
+        // The lead and the medal's words always have a size; a stream's panel adds its own.
+        expect(sizes.length).toBeGreaterThan(highlight.stream ? 4 : 1);
+        expect(Math.min(...sizes)).toBeGreaterThanOrEqual(mode === "post" ? 10 : 11);
+        unmount();
+      }
+    }
+  });
+
+  it("gives the lead 18 px, the headline's range its due and the number of the medal 76 px or more on the page and in the story", () => {
+    for (const mode of ["page", "story"] as const) {
+      for (const highlight of [SESSIONS, { ...SESSIONS, value: 1000 }, HOURS, { ...HOURS, value: 5000 }]) {
+        const { unmount } = render(cardOf(highlight, mode));
+        expect(lead()).toHaveClass("text-[18px]");
+        expect(Number.parseFloat(screen.getByTestId("medal-value").style.fontSize)).toBeGreaterThanOrEqual(76);
+        unmount();
+      }
+    }
+  });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT, { ...ANNIVERSARY, stream: ANNIVERSARY_DAY }]) {
+      const { container, unmount } = render(cardOf(highlight, mode));
+      expectOnlyRolesAndFixedColours(container);
+      unmount();
+    }
+  });
+
+  it("has no sr-only table, which a bare one would make the card scroll for", () => {
+    const { container } = render(cardOf(SESSIONS));
+    expect(container.querySelector("table, .sr-only")).toBeNull();
+  });
+
+  it("keeps clear of the words no card may carry, in every kind and every mode", () => {
+    for (const mode of MODES) {
+      for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {
+        const { container, unmount } = render(cardOf(highlight, mode));
+        const text = textsOf(container).join(" ");
+        for (const word of BANNED_WORDS) expect(text).not.toContain(word);
+        unmount();
+      }
+    }
+  });
+
+  it("is the card the deck draws for the highlight, on the base surface", () => {
+    const ctx = month();
+    const view = cardViews(ctx).find((candidate) => candidate.id === "highlight")!;
+    expect(surfaceOf(view)).toBe("base");
+    render(<CardBody view={view} mode="page" ctx={ctx} />);
+    expect(screen.getByTestId("highlight")).toBeInTheDocument();
+  });
+});
+
+// The medal that the highlight draws and that release 2's milestones card draws too (spec §7.9, §8.6): a ring, a light face with a dashed
+// edge, and two ribbons, with up to three lines of words. It takes its look from the props: the colour of its ring and of its ribbons, and its size.
+describe("the medal", () => {
+  const draw = (props: Partial<ComponentProps<typeof Medal>> = {}) =>
+    render(<Medal above="第" value="500" below="場直播" ring="yellow" ribbon="accent" size={230} {...props} />);
+  const sizeOfStyle = (testId: string) => Number.parseFloat(screen.getByTestId(testId).style.fontSize);
+
+  it("draws a ring of the sticker yellow round a light face, with a dashed edge of the palette's line colour, and ribbons of its accent", () => {
+    draw();
+    const medal = screen.getByTestId("medal");
+    expect(within(medal).getByTestId("medal-ring")).toHaveClass("bg-[#FDE68A]", "rounded-full");
+    expect(within(medal).getByTestId("medal-face")).toHaveClass("bg-recap-light", "border-dashed", "border-recap-line", "rounded-full", "text-recap-ink");
+    for (const ribbon of within(medal).getAllByTestId("medal-ribbon")) expect(ribbon).toHaveClass("bg-recap-accent");
+  });
+
+  it("draws the other ring and the other ribbon for the card that asks for them", () => {
+    draw({ ring: "line", ribbon: "yellow" });
+    const medal = screen.getByTestId("medal");
+    expect(within(medal).getByTestId("medal-ring")).toHaveClass("bg-recap-line");
+    for (const ribbon of within(medal).getAllByTestId("medal-ribbon")) expect(ribbon).toHaveClass("bg-[#FDE68A]");
+  });
+
+  it("hangs the two ribbons under the ring, leaning away from each other, so that the ring covers their tops", () => {
+    draw();
+    const medal = screen.getByTestId("medal");
+    const [left, right, ring] = [...medal.children];
+    expect(left).toBe(within(medal).getAllByTestId("medal-ribbon")[0]);
+    expect(right).toBe(within(medal).getAllByTestId("medal-ribbon")[1]);
+    expect(ring).toBe(within(medal).getByTestId("medal-ring"));
+    expect(left).toHaveStyle({ transform: "rotate(14deg)" });
+    expect(right).toHaveStyle({ transform: "rotate(-14deg)" });
+    // The ribbon's tail is notched, which a clip does, as the mockup's.
+    expect(left!.getAttribute("style")).toMatch(/clip-path:\s*polygon\(/);
+  });
+
+  it("is as wide as its size, and draws the ring and the face to fit it, with the ribbons' room under them", () => {
+    draw({ size: 230 });
+    expect(screen.getByTestId("medal")).toHaveStyle({ width: "230px" });
+    expect(screen.getByTestId("medal-ring")).toHaveStyle({ width: "230px", height: "230px", padding: "10px" });
+    expect(screen.getByTestId("medal-face")).toHaveStyle({ borderWidth: "3px" });
+    expect(Number.parseFloat(screen.getByTestId("medal").style.height)).toBeGreaterThan(230);
+    cleanup();
+    draw({ size: 150 });
+    expect(screen.getByTestId("medal")).toHaveStyle({ width: "150px" });
+    expect(screen.getByTestId("medal-ring")).toHaveStyle({ width: "150px", height: "150px" });
+    expect(Number.parseFloat(screen.getByTestId("medal-ring").style.padding)).toBeLessThan(10);
+  });
+
+  it("puts its words in three lines of the mockup's sizes at 230 px: 18, 84 in the number font, and 22", () => {
+    draw();
+    expect(sizeOfStyle("medal-above")).toBe(18);
+    expect(sizeOfStyle("medal-value")).toBe(84);
+    expect(sizeOfStyle("medal-below")).toBe(22);
+    expect(screen.getByTestId("medal-value")).toHaveClass("recap-num", "block", "text-recap-strong", "tabular-nums");
+    for (const testId of ["medal-above", "medal-below"]) expect(screen.getByTestId(testId)).toHaveClass("block");
+  });
+
+  it("sets a longer number smaller and a shorter one larger, so that each fits the face", () => {
+    const sizes = ["3", "10", "500", "1,000", "10,000"].map((value) => {
+      draw({ above: null, value, below: "小時" });
+      const size = sizeOfStyle("medal-value");
+      cleanup();
+      return size;
+    });
+    expect([...sizes].sort((a, b) => b - a)).toEqual(sizes);
+    expect(new Set(sizes).size).toBeGreaterThan(3);
+    expect(sizes[0]).toBeLessThanOrEqual(132);
+  });
+
+  it("scales its words with its size", () => {
+    draw({ size: 150 });
+    expect(sizeOfStyle("medal-value")).toBeLessThan(84);
+    expect(sizeOfStyle("medal-above")).toBeLessThan(18);
+    expect(sizeOfStyle("medal-above")).toBeGreaterThanOrEqual(11);
+  });
+
+  it("draws a word that stands alone as the medal's one big word, not the size of a caption, and no more than a headline's 40 px", () => {
+    draw({ above: "出道", value: null, below: null });
+    expect(sizeOfStyle("medal-above")).toBeGreaterThan(22);
+    expect(sizeOfStyle("medal-above")).toBeLessThanOrEqual(40);
+    expect(screen.queryByTestId("medal-value")).toBeNull();
+    expect(screen.queryByTestId("medal-below")).toBeNull();
+  });
+
+  it("leaves a line out that it has no words for, and draws an empty face for none", () => {
+    draw({ above: null, value: "2,000", below: null });
+    expect(screen.queryByTestId("medal-above")).toBeNull();
+    expect(screen.queryByTestId("medal-below")).toBeNull();
+    expect(screen.getByTestId("medal-value")).toHaveTextContent("2,000");
+    cleanup();
+    draw({ above: null, value: null, below: null });
+    expect(screen.getByTestId("medal-face")).toBeEmptyDOMElement();
+  });
+
+  it("takes the class of the card, so that the card can pop it, and keeps none of its own that moves", () => {
+    draw({ className: "recap-pop" });
+    expect(screen.getByTestId("medal")).toHaveClass("recap-pop", "relative");
+    expect(screen.getByTestId("medal").className).not.toMatch(/animate-|rotate|scale/);
+  });
+
+  it("is only colour, with no shadow, backdrop, blend, clipped gradient or bold", () => {
+    const { container } = draw();
+    expectOnlyRolesAndFixedColours(container);
+    cleanup();
+    expectOnlyRolesAndFixedColours(draw({ ring: "line", ribbon: "yellow" }).container);
   });
 });
 
@@ -1394,7 +2079,7 @@ describe("the summary card", () => {
   });
 });
 
-describe("the five cards together", () => {
+describe("the cards together", () => {
   const contexts = (): [string, RecapContext][] => [["the year", recapContext()], ["a month", recapContext(monthDocument())]];
 
   // UI §7.4: the story image shows what the page does, as plain text, and the post image never shows more than the story.
@@ -1441,7 +2126,7 @@ describe("the five cards together", () => {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));
         const loose = [...container.querySelectorAll("h1, h2, p, figcaption")].filter(
-          (element) => isPlainText(element) && !element.matches(".text-balance, .whitespace-nowrap, .break-words, p[title].leading-\\[1\\.45\\]"),
+          (element) => isPlainText(element) && !element.matches(".text-balance, .whitespace-nowrap, .break-words, p[title]"),
         );
         expect(loose.map((element) => element.textContent)).toEqual([]);
         unmount();
@@ -1452,7 +2137,7 @@ describe("the five cards together", () => {
   // An image of a card is captured from a stage that sits off the screen (UI §7.2), and a picture that waits to come near the screen
   // is never asked for there: its capture would find an empty box. So the page loads its pictures late, and an image at once. The
   // review of Task 12 found the avatars of the cover and the summary lazy in an image: every picture of every card is checked.
-  const PICTURES: Record<string, number> = { cover: 1, tease: 1, totals: 0, bookends: 1, summary: 1 };
+  const PICTURES: Record<string, number> = { cover: 1, tease: 1, totals: 0, bookends: 2, highlight: 1, summary: 1 };
   it.each(Object.keys(CARDS))("loads the pictures of the %s card late on the page, and at once in an image", (id) => {
     for (const mode of MODES) {
       const { container, unmount } = render(CARDS[id]!(recapContext(), mode));

@@ -413,18 +413,37 @@ describe("the first and last streams", () => {
     expect(bookendsView(recapContext(one)).phrases).toBeNull();
   });
 
-  it("holds both streams, each with its picture, time, length and link", () => {
+  it("holds both streams, each with its picture, time, length, link and the caption of its polaroid", () => {
     expect(bookendsView(recapContext()).items).toEqual([
       {
         title: "【新年】2026 第一場直播！", when: "1/1（四）20:58", length: "2.2 小時",
         thumbnail: "https://i.ytimg.com/vi/minaFirst01/hqdefault.jpg", platform: "youtube",
         link: { href: "https://www.youtube.com/watch?v=minaFirst01", label: "看這一場" },
+        caption: "1/1 第一場",
       },
       {
         title: "跨年倒數", when: "12/31（四）21:00", length: "4.5 小時", thumbnail: null, platform: "twitch",
         link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
+        caption: "12/31 最後一場",
       },
     ]);
+  });
+
+  // Task 11 (spec §7.8): a polaroid is captioned by the day and by which stream it was, 「11/2 第一場」, and a card of one stream, which has no
+  // first or last, names it by its time alone, as it always did.
+  it("captions each polaroid by the Taipei day its stream began and by its place", () => {
+    expect(bookendsView(recapContext(monthDocument())).items.map((item) => item.caption)).toEqual(["11/1 第一場", "11/30 最後一場"]);
+    const doc = yearDocument();
+    doc.first = { ...doc.first!, start: "2026-02-01T17:00:00Z", end: "2026-02-01T19:00:00Z", minutes: 120 };
+    expect(bookendsView(recapContext(doc)).items.map((item) => item.caption)).toEqual(["2/2 第一場", "12/31 最後一場"]);
+    const one = monthDocument(); one.last = one.first; one.totals.sessions = 1;
+    expect(bookendsView(recapContext(one)).items.map((item) => item.caption)).toEqual(["11/1（日）09:00"]);
+  });
+
+  it("holds the channel's avatar and name, for the picture of a stream that has no thumbnail", () => {
+    expect(bookendsView(recapContext())).toMatchObject({ avatar: "https://yt3.ggpht.com/mina-fictional=s800", name: "汐月ミナ" });
+    const bare = yearDocument(); bare.channel.avatar = null;
+    expect(bookendsView(recapContext(bare))).toMatchObject({ avatar: null, name: "汐月ミナ" });
   });
 
   it("says one stream when the first is also the last", () => {

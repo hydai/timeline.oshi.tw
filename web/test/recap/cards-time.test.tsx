@@ -1349,22 +1349,19 @@ describe("the longest stream's card", () => {
     expect(ticketOf()).toHaveClass("overflow-hidden");
   });
 
+  // What a picture does with a thumbnail, an avatar and a failure to load is StreamPicture's (stream-picture.test.tsx); the card gives it the right source.
   it("puts the avatar on a square of the palette's base for a Twitch stream, which has no thumbnail", () => {
     const { container } = render(longestCard("page", month()));
     const picture = pictureOf();
-    expect(picture).toHaveAttribute("aria-hidden", "true");
-    expect(picture).toHaveClass("bg-recap-base", "rounded-[10px]", "overflow-hidden");
+    expect(picture).toHaveClass("relative", "bg-recap-base", "rounded-[10px]", "overflow-hidden");
     expect(within(picture).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", AVATAR);
     expect(container.querySelectorAll("img")).toHaveLength(1);
   });
 
-  it("puts the thumbnail of a YouTube stream there, asked for with no referrer, and late on the page only", () => {
+  it("puts the thumbnail of a YouTube stream there, and asks for it late on the page only", () => {
     const page = render(longestCard("page"));
-    const thumbnail = pictureOf().querySelector("img")!;
-    expect(thumbnail).toHaveAttribute("src", THUMBNAIL);
-    expect(thumbnail).toHaveAttribute("referrerpolicy", "no-referrer");
-    expect(thumbnail).toHaveAttribute("loading", "lazy");
-    expect(thumbnail).toHaveClass("h-full", "w-full", "object-cover");
+    expect(pictureOf().querySelector("img")).toHaveAttribute("src", THUMBNAIL);
+    expect(pictureOf().querySelector("img")).toHaveAttribute("loading", "lazy");
     expect(screen.queryByTestId("palette-avatar")).toBeNull();
     page.unmount();
     // An image of the card is drawn from a stage off the screen, where a late picture is never asked for.
@@ -1376,16 +1373,6 @@ describe("the longest stream's card", () => {
     }
   });
 
-  it("falls back to the avatar when the thumbnail does not load, and to the channel's initial when that does not either", () => {
-    render(longestCard("page"));
-    fireEvent.error(pictureOf().querySelector("img")!);
-    expect(pictureOf().querySelector("img")).toHaveAttribute("src", AVATAR);
-    expect(within(pictureOf()).getByTestId("palette-avatar")).toBeInTheDocument();
-    fireEvent.error(pictureOf().querySelector("img")!);
-    expect(pictureOf().querySelector("img")).toBeNull();
-    expect(within(pictureOf()).getByText("汐")).toBeInTheDocument();
-  });
-
   it("draws the avatar that the share panel put in the view in place of the address, and the initial of a channel with none", () => {
     const inlined = "data:image/png;base64,AAAA";
     const swapped = render(<LongestCard view={{ ...longestView(month()), avatar: inlined }} mode="story" />);
@@ -1395,15 +1382,6 @@ describe("the longest stream's card", () => {
     const { container } = render(longestCard("story", recapContext(none)));
     expect(container.querySelectorAll("img")).toHaveLength(0);
     expect(within(pictureOf()).getByText("汐")).toBeInTheDocument();
-  });
-
-  it("tries a new thumbnail when the card is given another one, though the last did not load", () => {
-    const { rerender } = render(longestCard("page"));
-    fireEvent.error(pictureOf().querySelector("img")!);
-    expect(pictureOf().querySelector("img")).toHaveAttribute("src", AVATAR);
-    const other = yearDocument(); other.records!.longest = { ...other.records!.longest, thumbnail: "https://i.ytimg.com/vi/other/hqdefault.jpg" };
-    rerender(longestCard("page", recapContext(other)));
-    expect(pictureOf().querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/other/hqdefault.jpg");
   });
 
   // Spec §7.6: the title is written whole, on two lines at most. The share image draws the 「…」 of a clamp only on an element with nothing

@@ -1,13 +1,10 @@
-"use client";
-
-import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import type { LongestView } from "@/lib/recap/views/time";
 import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
-import { PaletteAvatar } from "./PaletteAvatar";
+import { StreamPicture } from "./StreamPicture";
 
 interface Sizes {
   lead: string;
@@ -73,45 +70,12 @@ const SIZES: Record<CardMode, Sizes> = {
 };
 
 /**
- * The ticket's picture, on a box of the palette's base: the stream's thumbnail, which a YouTube stream has, and for one with none, Twitch's
- * among them, the channel's avatar, a circle that the box cuts off at its corner as the mockup's does. A thumbnail that does not load gives
- * way to the avatar, and an avatar that does not either to the channel's initial, so the box never shows a broken image. The host of a
- * thumbnail may refuse a page that sends a referrer, so none is sent. A page loads it late; an image of the card is drawn from a stage off the
- * screen, where a late picture is never asked for, so it is asked for at once there.
- *
- * The avatar is the view's own (`view.avatar`), and not `ticket.picture.src`, which says only which of the two the ticket wants: the share panel
- * fetches the avatar itself and puts what it got in the view's `avatar`, as it does for the cover, since a picture of another host is not one that
- * an image of the card can be sure to draw.
- */
-function Picture({ view, sizes, lazy }: { view: LongestView; sizes: Sizes; lazy: boolean }) {
-  const { picture } = view.ticket;
-  // The address that failed, not a flag: a card that is given another picture tries it.
-  const [failed, setFailed] = useState<string | null>(null);
-  const thumbnail = picture.kind === "thumbnail" && picture.src && picture.src !== failed ? picture.src : null;
-  return (
-    <div data-testid="longest-picture" aria-hidden="true" className={`relative overflow-hidden rounded-[10px] bg-recap-base ${sizes.picture}`}>
-      {thumbnail ? (
-        <img
-          src={thumbnail}
-          alt=""
-          referrerPolicy="no-referrer"
-          loading={lazy ? "lazy" : undefined}
-          className="h-full w-full object-cover"
-          onError={() => setFailed(thumbnail)}
-        />
-      ) : (
-        <PaletteAvatar src={view.avatar} name={view.name} lazy={lazy} className={`absolute rounded-full ${sizes.avatar}`} initialSize={sizes.initial} />
-      )}
-    </div>
-  );
-}
-
-/**
  * The longest stream (spec §7.6): the lead, the hours in the number font with 「小時」 on a tilted pill, and the stream as a ticket, white, with
- * its picture, its title in two lines at most, when it began and until when, a tear with a punch cut out of each side, and a stub numbered by
- * the day it began. On the page, and not in an image, there is the way to the stream under the ticket. A star of the palette's accent stands
- * where the mockup's does. What is only for the eye and out of the flow (the star, the tear's dash and its punches) lets a click through
- * (`pointer-events-none`), as a layer of the night's card does: it is positioned, so it paints over what is not, and the link is one of those.
+ * its picture (StreamPicture, on a box of the palette's base, which cuts off the avatar's circle at its corner as the mockup's does), its title
+ * in two lines at most, when it began and until when, a tear with a punch cut out of each side, and a stub numbered by the day it began. On the
+ * page, and not in an image, there is the way to the stream under the ticket. A star of the palette's accent stands where the mockup's does.
+ * What is only for the eye and out of the flow (the star, the tear's dash and its punches) lets a click through (`pointer-events-none`), as a
+ * layer of the night's card does: it is positioned, so it paints over what is not, and the link is one of those.
  *
  * The title is the VTuber's own words: it breaks between any two characters like any text, balanced by `text-pretty`, and a run that cannot fit
  * its line breaks where it has to (`wrap-anywhere`), which is how a title that is one run with no space in it is held in the ticket (R25). It
@@ -134,7 +98,16 @@ export function LongestCard({ view, mode }: { view: LongestView; mode: CardMode 
       </h2>
       <div data-testid="longest-ticket" className="relative overflow-hidden rounded-[18px] bg-white text-recap-ink">
         <div className={sizes.inset}>
-          <Picture view={view} sizes={sizes} lazy={mode === "page"} />
+          <StreamPicture
+            thumbnail={ticket.picture.kind === "thumbnail" ? ticket.picture.src : null}
+            avatar={view.avatar}
+            name={view.name}
+            lazy={mode === "page"}
+            testId="longest-picture"
+            className={`relative overflow-hidden rounded-[10px] bg-recap-base ${sizes.picture}`}
+            avatarClassName={sizes.avatar}
+            initialSize={sizes.initial}
+          />
         </div>
         <p title={ticket.title} className={`mx-3.5 ${sizes.title} ${sizes.clamp} leading-[1.4] text-pretty wrap-anywhere text-recap-ink`}>{glueUnits(ticket.title)}</p>
         {ticket.time !== "" && (
