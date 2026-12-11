@@ -1087,11 +1087,20 @@ describe("the collector's card", () => {
     }
   });
 
-  it("holds the reason's numbers to their units, and balances it", () => {
-    render(collector("page"));
+  // Spec §12: a line breaks only between words. A year's reason takes up to two lines, or three where the date that starts it and the clause after it, up to its
+  // 「，」, do not fit one line: on the page and in a story 「3/15 起，」 over 「午後、黃金時段和深夜都有播，」 over 「平均每週 6.3 場」, and at 320 px 「10/15 起，」 over
+  // 「六成的時間在黃金時段播，」 over 「平均每週 4.1 場」. A post's reason takes no more than two. The reason is balanced (`text-balance`) and held to its commas and its spaces
+  // (`break-keep`), so that a balanced line does not break inside a word, and each number is held to its unit by a span that does not wrap: the test asserts both.
+  it("holds the reason's numbers to their units, and balances it between its words", () => {
+    const month = render(collector("page"));
     const reason = screen.getByTestId("summary-reason");
-    expect(reason).toHaveClass("text-balance");
+    expect(reason).toHaveClass("text-balance", "break-keep");
     expect([...reason.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11/24 是", "500 場"]);
+    month.unmount();
+    render(collector("page", recapContext()));
+    const year = screen.getByTestId("summary-reason");
+    expect(year).toHaveClass("text-balance", "break-keep");
+    expect([...year.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["10 月", "六成", "4.1 場"]);
   });
 
   // An allday channel with no stream in one band has the bands that it streams in named in its reason, in the order of the day, in the three sizes of the card.
@@ -1354,6 +1363,24 @@ describe("the collector's card", () => {
     expect(sizeOf(pill)).toBeLessThan(30);
     expect(sizeOf(pill)).toBeGreaterThanOrEqual(18);
     expect(pill).toHaveClass("max-w-full");
+  });
+
+  // Under 360 px the page's card is narrower: at 320 the title has 172 px, less than the longest take at 26, a year's 「黃金時段 × 穩定」 (186 px) and a
+  // month's 「2,000 小時紀念」 (182). The year's took two lines, broken inside a word, 「黃金時」 and 「段 × 穩定」. The page sets the long size a step smaller
+  // there, which holds both to one line (157 and 154 px at 22). An image is a picture of a fixed size and holds no unit of the screen: it keeps its size.
+  it("sets a long title a step smaller on a page under 360 px, so that it keeps to one line, and an image's title as it is", () => {
+    for (const mode of MODES) {
+      const { unmount } = render(collector(mode, recapContext()));
+      const pill = screen.getByTestId("summary-pill");
+      expect(pill, mode).toHaveTextContent("黃金時段 × 穩定");
+      if (mode === "page") expect(pill).toHaveClass("text-[26px]", "max-[359px]:text-[22px]");
+      else expect(pill.className, mode).not.toMatch(/max-\[/);
+      unmount();
+    }
+    // A title that fits at the size of a headline takes no step.
+    render(collector("page"));
+    expect(screen.getByTestId("summary-pill")).toHaveTextContent("500 場紀念");
+    expect(screen.getByTestId("summary-pill").className).not.toMatch(/max-\[/);
   });
 
   // R15: every colour is a role of the palette, through its token, but the sticker yellow of the pill; the face is white. No bold, no shadow.

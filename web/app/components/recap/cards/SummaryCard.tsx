@@ -69,7 +69,7 @@ const LOOK: Record<CardMode, Look> = {
     no: "text-[11px]",
     name: "text-[18px]",
     label: "text-[13px]",
-    title: { normal: "text-[30px]", long: "text-[26px]" },
+    title: { normal: "text-[30px]", long: "text-[26px] max-[359px]:text-[22px]" },
     star: 24,
     sticker: "text-[13px]",
     reason: "text-[14px]",
@@ -117,6 +117,10 @@ const LOOK: Record<CardMode, Look> = {
  * fits, and 「2,000 小時紀念」 (7.3) does not, so it is set a size smaller, in the mockup's own 26 px, and not in two lines, which would leave
  * 「紀念」 alone under it. So is a year's archetype of 「全天候」 (6.65) or 「黃金時段」 (7.65): 「黃金時段 × 穩定」, the longest title of all, is 186 px
  * at 26.
+ *
+ * A page under 360 px wide has a narrower card, and 172 px for the name at 320, where the longest took two lines at 26 px, the year's broken
+ * inside a word (「黃金時」 and 「段 × 穩定」). The page sets the long size a step smaller there, 22 px, which holds 「黃金時段 × 穩定」 to one line
+ * (157 px). A story and a post are pictures of a fixed size, 300 px for the card, and keep theirs.
  */
 const LONG_TITLE_UNITS = 6.4;
 
@@ -207,7 +211,9 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                       {title.sticker}
                     </p>
                   )}
-                  <p data-testid="summary-reason" className={`${look.reason} leading-[1.45] text-balance text-recap-ink`}>
+                  {/* Between words only (spec §12), since a balanced line of Chinese breaks inside a word. A year's reason takes up to two lines, or three where the date that
+                      story where an all-day year's reason starts with a date and lists the bands it has streams in. */}
+                  <p data-testid="summary-reason" className={`${look.reason} leading-[1.45] text-balance break-keep text-recap-ink`}>
                     <NoBreakUnits text={title.reason} />
                   </p>
                 </div>
