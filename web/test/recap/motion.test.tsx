@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -14,6 +12,7 @@ import {
   useMotionAllowed,
   useMotionPhase,
 } from "@/app/components/recap/motion";
+import { GLOBALS_CSS, declarationsOf } from "./css";
 
 // The three motions of the redrawn cards (spec §10): a number that counts up, stamps and a pop. A motion plays on a page, once, when
 // 60% of its card is in view, and never under reduced motion; these are the pieces that make that possible. jsdom has no matchMedia,
@@ -556,18 +555,7 @@ describe("CountUp", () => {
   });
 });
 
-/** The stylesheet of the site, without its comments. */
-const GLOBALS_CSS = readFileSync(join(import.meta.dirname, "../../app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** What the rule written with exactly `selector` declares, on one line. A missing rule fails the test that asks for it. */
-function declarationsOf(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = new RegExp(`(?:^|[}\\s])${escaped}\\s*\\{([^}]*)\\}`).exec(GLOBALS_CSS)?.[1];
-  if (body === undefined) throw new Error(`No rule for ${selector} in globals.css`);
-  return oneLine(body);
-}
 
 /** What is between the braces of each block that starts with `header`, with the braces inside it balanced. */
 function blocksOf(header: string): string[] {

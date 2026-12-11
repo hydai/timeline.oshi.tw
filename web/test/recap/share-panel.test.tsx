@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,6 +9,7 @@ import type { CardId } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, shareText } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { GLOBALS_CSS, declarationsOf } from "./css";
 import { byWholeText } from "./text-queries";
 
 // The share panel (UI §7.1, §7.2): a sheet, or a dialog on a wide screen, that draws the card as a story, a post or (the summary) a
@@ -776,14 +775,12 @@ describe("the other ways out", () => {
 });
 
 describe("the sheet's motion", () => {
-  const css = readFileSync(join(import.meta.dirname, "../../app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
   it("fades and slides in over 150 ms", async () => {
-    expect(css).toMatch(/\.share-sheet\s*\{[^}]*animation:\s*share-sheet-in 150ms/);
-    expect(css).toMatch(/@keyframes share-sheet-in\s*\{[^}]*opacity:\s*0/);
+    expect(declarationsOf(".share-sheet")).toMatch(/animation:\s*share-sheet-in 150ms/);
+    expect(GLOBALS_CSS).toMatch(/@keyframes share-sheet-in\s*\{[^}]*opacity:\s*0/);
   });
 
   it("does neither when the reader asked for less motion", async () => {
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.share-sheet\s*\{[^}]*animation:\s*none/);
+    expect(GLOBALS_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.share-sheet\s*\{[^}]*animation:\s*none/);
   });
 });
