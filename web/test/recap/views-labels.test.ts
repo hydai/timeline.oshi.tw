@@ -779,8 +779,8 @@ describe("the views as one union", () => {
       case "tease": return view.phrases;
       case "totals": return view.hoursValue;
       case "rhythm": return view.peakHour;
-      // The calendar card has two views, a year's calendar and a month's stamp card, which only the stamp card gives a `variant`.
-      case "calendar": return "variant" in view ? view.weeks.length : view.months.length;
+      // The calendar card has two views, a year's stamp book and a month's stamp card, which their `variant` tells apart.
+      case "calendar": return view.variant === "stamps" ? view.weeks.length : view.rows.length;
       case "longest": return view.ticket.no;
       case "night": return view.clock;
       case "bookends": return view.between;
@@ -807,13 +807,13 @@ describe("the views as one union", () => {
 
   it("gives every view the id of its card, and the card's own label", () => {
     expect(cardViews(recapContext()).map((v) => [v.id, v.label])).toEqual([
-      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "年曆"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
+      ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["rhythm", "作息"], ["calendar", "集點冊"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
       ["series", "招牌節目"], ["platforms", "YouTube 和 Twitch"], ["milestones", "里程碑"], ["archetype", "型態"], ["badges", "成就"], ["summary", "收藏卡"],
     ]);
   });
 
-  // Task 9: the calendar of a month is the stamp card, with the label of a collector's card, and a year keeps its calendar.
-  it("gives the calendar of a month the stamp card, and the calendar of a year its own", () => {
+  // Task 9: the calendar of a month is the stamp card, with the label of a collector's card; release 2's Task 5: a year's is the stamp book.
+  it("gives the calendar of a month the stamp card, and the calendar of a year the stamp book", () => {
     const month = cardViews(recapContext(monthDocument()));
     expect(month.map((v) => [v.id, v.label])).toEqual([
       ["cover", "封面"], ["tease", "猜猜看"], ["totals", "直播時數"], ["calendar", "集點卡"], ["longest", "最長的一場"], ["night", "深夜"], ["bookends", "第一場和最後一場"],
@@ -822,9 +822,9 @@ describe("the views as one union", () => {
     const stamps = month.find((v) => v.id === "calendar")!;
     expect(stamps).toMatchObject({ variant: "stamps", headline: "11 月有 17 天開台" });
     expect(ownField(stamps)).toBe(5);
-    const calendar = cardViews(recapContext()).find((v) => v.id === "calendar")!;
-    expect("variant" in calendar).toBe(false);
-    expect(ownField(calendar)).toBe(12);
+    const book = cardViews(recapContext()).find((v) => v.id === "calendar")!;
+    expect(book).toMatchObject({ variant: "book", label: "集點冊", headline: "2026 年有 168 天開台" });
+    expect(ownField(book)).toBe(12);
   });
 });
 

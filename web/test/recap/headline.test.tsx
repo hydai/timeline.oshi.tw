@@ -1,13 +1,13 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { CalendarCard } from "@/app/components/recap/cards/CalendarCard";
 import type { CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { LongestCard } from "@/app/components/recap/cards/LongestCard";
 import { NightCard } from "@/app/components/recap/cards/NightCard";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
-import { calendarView, longestView, nightView, rhythmView } from "@/lib/recap/views/time";
+import { StampBookCard } from "@/app/components/recap/cards/StampBookCard";
+import { longestView, nightView, rhythmView, stampBookView } from "@/lib/recap/views/time";
 import { monthDocument, recapContext } from "../fixtures/recap";
 import { byWholeText } from "./text-queries";
 
@@ -31,12 +31,11 @@ afterEach(() => {
 
 const CARDS: [string, (mode: CardMode) => ReactElement][] = [
   ["rhythm", (mode) => <RhythmCard view={rhythmView(recapContext())} mode={mode} />],
-  ["calendar", (mode) => <CalendarCard view={calendarView(recapContext())} mode={mode} />],
-  ["calendar of a month", (mode) => <CalendarCard view={calendarView(recapContext(monthDocument()))} mode={mode} />],
 ];
 
 /** The cards whose lead takes the line breaking of a headline, with the lead that each of them has. */
 const LEADS: [string, (mode: CardMode) => ReactElement, string][] = [
+  ["stamp book", (mode) => <StampBookCard view={stampBookView(recapContext())} mode={mode} />, "2026 年，汐月ミナ有"],
   ["longest", (mode) => <LongestCard view={longestView(recapContext(monthDocument()))} mode={mode} />, "11 月最長的一場，播了"],
   ["night", (mode) => <NightCard view={nightView(recapContext(monthDocument()))!} mode={mode} />, "最晚的一次，播到"],
 ];

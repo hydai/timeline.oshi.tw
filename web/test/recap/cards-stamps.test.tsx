@@ -580,22 +580,22 @@ describe("the stamp card of a month", () => {
     }
   });
 
-  it("is the card the deck draws for the calendar of a month, and a year keeps its calendar", () => {
+  // Release 2's Task 5: a year's calendar is the stamp book (cards-time.test.tsx), which the deck tells from the stamp card by its `variant`.
+  it("is the card the deck draws for the calendar of a month, and a year's is the stamp book", () => {
     const monthCtx = month();
     const yearCtx = recapContext();
     const monthCalendar = cardViews(monthCtx).find((view) => view.id === "calendar")!;
     const yearCalendar = cardViews(yearCtx).find((view) => view.id === "calendar")!;
     expect(monthCalendar).toMatchObject({ variant: "stamps", label: "集點卡" });
-    expect("variant" in yearCalendar).toBe(false);
-    expect(yearCalendar.label).toBe("年曆");
+    expect(yearCalendar).toMatchObject({ variant: "book", label: "集點冊" });
     expect(surfaceOf(monthCalendar)).toBe("light");
-    expect(surfaceOf(yearCalendar)).toBe("night");
+    expect(surfaceOf(yearCalendar)).toBe("light");
     const stamped = render(<CardBody view={monthCalendar} mode="page" ctx={monthCtx} />);
     expect(screen.getByTestId("stamp-card")).toBeInTheDocument();
-    expect(screen.queryAllByTestId("calendar-month")).toHaveLength(0);
+    expect(screen.queryByTestId("book")).toBeNull();
     stamped.unmount();
     render(<CardBody view={yearCalendar} mode="page" ctx={yearCtx} />);
-    expect(screen.getAllByTestId("calendar-month")).toHaveLength(12);
+    expect(screen.getAllByTestId("book-row")).toHaveLength(12);
     expect(screen.queryByTestId("stamp-card")).toBeNull();
   });
 });

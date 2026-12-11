@@ -28,15 +28,15 @@ const CARD = 660;
 // The year's twelve cards and the tease that follows the cover (spec §7.1), and the records card as two, the longest stream and the late night
 // (Task 10): 14 in all. The cover is the first, the totals the third, and the summary the last.
 const YEAR_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
+  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
 /** The month's: the cover, the tease, the totals, the stamp card (the calendar), the longest stream, the late night, the first and last streams, the highlight, and the summary. */
 const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
 const MONTH_LAST = 8;
-/** The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Task 4, which lie on their own surfaces whatever the night's list says. */
-const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "作息", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
+/** The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 and 5, which lie on their own surfaces whatever the night's list says. */
+const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
 const immediateFrames = (callback: FrameRequestCallback) => { callback(0); return 1; };
@@ -94,7 +94,7 @@ const surfaceOfSection = (label: string) =>
 
 /**
  * Takes the cards off the list of those still drawn in the night (P15), so that each of them is on the surface of its own, as it will be
- * once its task has redrawn it. The year's calendar has no `variant` and stays in the night whatever the list says.
+ * once its task has redrawn it.
  */
 const redrawEveryCard = () => vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
 
@@ -169,9 +169,10 @@ describe("the deck's surfaces", () => {
     renderDeck();
     // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, the longest stream and the late
     // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, the collector's card,
-    // which Task 12 did, on the light, and the rhythm, which release 2's Task 4 did, on the soft: no night under them.
+    // which Task 12 did, on the light, the rhythm, which release 2's Task 4 did, on the soft, and the stamp book, which its Task 5 did, on the
+    // light: no night under them.
     const own: Record<string, string> = {
-      封面: "light", 猜猜看: "soft", 直播時數: "base", 作息: "soft", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light", 收藏卡: "light",
+      封面: "light", 猜猜看: "soft", 直播時數: "base", 作息: "soft", 集點冊: "light", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light", 收藏卡: "light",
     };
     expect(REDRAWN_LABELS).toEqual(Object.keys(own));
     for (const section of screen.getAllByRole("region")) {
@@ -200,11 +201,11 @@ describe("the deck's surfaces", () => {
     }
   });
 
-  it("lays each card on the surface of its own once it is no longer one of the night's, and the year's calendar on the night still", () => {
+  it("lays each card on the surface of its own once it is no longer one of the night's", () => {
     redrawEveryCard();
     renderDeck();
     expect(YEAR_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "soft", "night", "soft", "sky", "light", "base", "soft", "deep", "light", "base", "light",
+      "light", "soft", "base", "soft", "light", "soft", "sky", "light", "base", "soft", "deep", "light", "base", "light",
     ]);
     // Only the night's paper carries the night's own look.
     for (const section of screen.getAllByRole("region")) {
@@ -358,6 +359,10 @@ describe("the deck's bars", () => {
     expect(column).toHaveAttribute("data-surface", "base");
     expect(column).toHaveClass("recap-tokens-base");
     expect(column).not.toHaveClass("recap-tokens-light");
+    // The year's stamp book, which release 2's Task 5 redrew, is on the light.
+    scrollToCard(scroller, 4);
+    expect(column).toHaveAttribute("data-surface", "light");
+    expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
     scrollToCard(scroller, 10);
     expect(column).toHaveAttribute("data-surface", "deep");
     expect(column).toHaveClass("recap-tokens-deep");
@@ -365,20 +370,16 @@ describe("the deck's bars", () => {
     scrollToCard(scroller, 6);
     expect(column).toHaveAttribute("data-surface", "sky");
     expect(column).toHaveClass("recap-tokens-sky");
-    // The year's calendar is still in the night, which has the tokens of the deep surface.
-    scrollToCard(scroller, 4);
-    expect(column).toHaveAttribute("data-surface", "night");
-    expect(column).toHaveClass("recap-tokens-night");
     scrollToCard(scroller, 0);
     expect(column).toHaveAttribute("data-surface", "light");
     expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
   });
 
   it("themes the bars as the night while the card in view is one of the night's", () => {
-    // The cover is redrawn (Task 8), so the deck opens on the light; the year's calendar, the first card that is still the night's, is the fifth.
+    // The cover is redrawn (Task 8), so the deck opens on the light; the year's series, the first card that is still the night's, is the ninth.
     const { scroller } = renderDeck();
     expect(screen.getByRole("main")).toHaveAttribute("data-surface", "light");
-    scrollToCard(scroller, 4);
+    scrollToCard(scroller, 8);
     expect(screen.getByRole("main")).toHaveAttribute("data-surface", "night");
     expect(screen.getByRole("main")).toHaveClass("recap-tokens-night");
   });
@@ -1060,8 +1061,8 @@ describe("sharing from the deck", () => {
     const { scroller } = renderDeck();
     scrollToCard(scroller, 4);
     await user.click(screen.getByRole("button", { name: "分享這張" }));
-    expect(within(screen.getByRole("dialog")).getByText("年曆 · 第 5 張，共 14 張")).toBeInTheDocument();
-    await screen.findByRole("img", { name: "年曆的分享圖" });
+    expect(within(screen.getByRole("dialog")).getByText("集點冊 · 第 5 張，共 14 張")).toBeInTheDocument();
+    await screen.findByRole("img", { name: "集點冊的分享圖" });
   });
 
   it("opens it in the night's scope, as a sibling of the column, so that the focus ring and the colours are the night's and the column can be left as it is", async () => {

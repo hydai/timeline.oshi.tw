@@ -10,8 +10,8 @@ import { milestonesView, platformsView, seriesView, type MilestonesView, type Pl
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
 import { crossedOn, highlightView, type HighlightView } from "./highlight";
 import {
-  calendarView, longestView, nightView, rhythmView, stampsView,
-  type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
+  longestView, nightView, rhythmView, stampBookView, stampsView,
+  type LongestView, type NightView, type RhythmView, type StampBookView, type StampsView,
 } from "./time";
 import { archetypeName, CADENCE_NAMES, TIME_AXIS_NAMES, titleOf, type RecapTitle } from "./title";
 
@@ -270,7 +270,7 @@ export function summaryView(ctx: RecapContext): SummaryView {
 }
 
 export type CardView =
-  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | LongestView | NightView | BookendsView | HighlightView
+  | CoverView | TeaseView | TotalsView | RhythmView | StampBookView | StampsView | LongestView | NightView | BookendsView | HighlightView
   | SeriesView | PlatformsView | MilestonesView | ArchetypeView | BadgesView | SummaryView;
 
 /** A card of the document that the deck draws: all of them but the two of phase 2. */
@@ -301,14 +301,14 @@ function summaryViews(ctx: RecapContext): CardView[] {
 
 /**
  * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
- * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), the records card is the longest stream and
+ * tease right after it, the calendar is the stamp card of a month and the stamp book of a year, the records card is the longest stream and
  * perhaps the late night, the summary is the month's highlight, when it has one, and then the summary, and every other card is its own view.
  * The compiler refuses an id of the document that has no entry.
  */
 const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
   cover: (ctx) => [coverView(ctx), teaseView(ctx)],
   totals: single(totalsView), rhythm: single(rhythmView), records: recordsViews,
-  calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : calendarView(ctx))),
+  calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : stampBookView(ctx))),
   bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
   archetype: single(archetypeView), badges: single(badgesView), summary: summaryViews,
 };

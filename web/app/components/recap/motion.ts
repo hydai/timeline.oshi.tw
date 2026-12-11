@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-// The three motions of the redrawn cards (spec §10): a number that counts up (CountUp), stamps for the month's 集點卡 and a pop for
-// the highlight's medal. The stamp and the pop are CSS (globals.css), switched on by the `data-motion` that a card sets from
-// `useMotionPhase`; their start delays are inline `animation-delay`s, from `stampDelays`.
+// The three motions of the redrawn cards (spec §10): a number that counts up (CountUp), stamps for the month's 集點卡, day by day, and
+// for the year's 集點冊, row by row, and a pop for the highlight's medal. The stamp and the pop are CSS (globals.css), switched on by the
+// `data-motion` that a card sets from `useMotionPhase`; their start delays are inline `animation-delay`s, from `stampDelays` and
+// `bookRowDelays`.
 
 /** How long the big number takes to count up. */
 export const COUNT_UP_MS = 800;
@@ -111,6 +112,17 @@ const STAMP_GAP_MS = 30;
 export function stampDelays(count: number): number[] {
   const gap = Math.min(STAMP_GAP_MS, STAMPS_START_BY_MS / (count - 1));
   return Array.from({ length: count }, (_, index) => index * gap);
+}
+
+/** How far apart two rows of the year's 集點冊 start to stamp (spec §10). */
+export const BOOK_ROW_MS = 60;
+
+/**
+ * When each of `rows` rows of the 集點冊 starts to stamp, in ms: the first at once and each 60 ms after the one before, every dot of a row
+ * with it. A year has twelve, so the last starts at 660 ms and has landed by 840, within the 900 ms of spec §10.
+ */
+export function bookRowDelays(rows: number): number[] {
+  return Array.from({ length: rows }, (_, row) => row * BOOK_ROW_MS);
 }
 
 /** Fast at first and slower and slower: 0 at the start, 1 at the end, and 0.875 at the middle. */

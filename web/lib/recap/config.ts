@@ -18,7 +18,7 @@ export const SITE_HOST = "timeline.oshi.tw";
  */
 export const TYPICAL_START_MIN_SHARE = 0.2;
 
-/** The calendar card (UI §6.4) puts the streak in its headline from this many days on; a shorter one gives way to the busiest month. */
+/** The calendar card, the stamp card of a month and the stamp book of a year (spec §7.5, §8.3), names the longest streak on a pill from this many days on. */
 export const STREAK_HEADLINE_MIN_DAYS = 3;
 
 /** The platform card (UI §6.9) adds a segment for time live on both platforms when it is at least this share of the minutes. */

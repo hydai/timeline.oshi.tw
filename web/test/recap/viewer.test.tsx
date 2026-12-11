@@ -40,7 +40,7 @@ const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 const documentUrl = (periodId: string) => recapDocumentUrl(RECAP_BASE_URL, periodId, MINA_ID);
 
 const YEAR_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
+  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
 const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 const ALL_FOUR = ["2026 直播回顧", "2026 年 12 月直播回顧", "2026 年 11 月直播回顧", "2026 年 10 月直播回顧"];

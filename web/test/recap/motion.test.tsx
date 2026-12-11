@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { CountUp } from "@/app/components/recap/CountUp";
 import {
+  BOOK_ROW_MS,
   COUNT_UP_MS,
   POP_MS,
   POP_STAGGER_MS,
   STAMP_MS,
+  bookRowDelays,
   easeOutCubic,
   stampDelays,
   useMotionAllowed,
@@ -383,6 +385,18 @@ describe("stampDelays", () => {
         expect(gap).toBeLessThanOrEqual(30 + 1e-9);
       }
     }
+  });
+});
+
+// Spec §10: the year's stamp book stamps a row at a time, a month to a row, 60 ms after the row before, and has stamped them all within 900 ms.
+describe("bookRowDelays", () => {
+  it("starts each row 60 ms after the one before, so that the 12th starts at 660 ms and has landed by 840", () => {
+    expect(BOOK_ROW_MS).toBe(60);
+    expect(bookRowDelays(0)).toEqual([]);
+    expect(bookRowDelays(1)).toEqual([0]);
+    expect(bookRowDelays(12)).toEqual([0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660]);
+    expect(bookRowDelays(12).at(-1)! + STAMP_MS).toBe(840);
+    expect(bookRowDelays(12).at(-1)! + STAMP_MS).toBeLessThanOrEqual(900);
   });
 });
 

@@ -32,23 +32,19 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
 /**
  * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign, but for the ones
  * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list), the calendar, which
- * a month draws as the stamp card (Task 9), the records, which is the longest stream and the late night now (Task 10; the two never were
- * on the list), the first and last streams (Task 11; the highlight, which is new, was never on the list either) and the summary, which is the
- * collector's card (Task 12, the last card that release 1 redraws). A card lies on the night, inside the light deck, until its task has redrawn it
- * and taken its id off this list: the six that were left are the ones that release 2 redraws, and its Task 4 has redrawn the rhythm.
+ * a month draws as the stamp card (Task 9) and a year as the stamp book (release 2's Task 5), the records, which is the longest stream and the
+ * late night now (Task 10; the two never were on the list), the first and last streams (Task 11; the highlight, which is new, was never on the
+ * list either) and the summary, which is the collector's card (Task 12, the last card that release 1 redraws). A card lies on the night, inside
+ * the light deck, until its task has redrawn it and taken its id off this list: the six that were left are the ones that release 2 redraws, and
+ * its Task 4 has redrawn the rhythm.
  */
 export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>([
   "series", "platforms", "milestones", "archetype", "badges",
 ]);
 
-/**
- * The surface a card lies on: the night while its card is one of the legacy ones, and its own once it is not. The calendar is not on the list,
- * for the stamp card of a month is redrawn; the calendar of a year has no `variant`, as the stamp card has, and it is drawn the old way in
- * every release of the redesign that has a month alone, so it stays on the night.
- */
+/** The surface a card lies on: the night while its card is one of the legacy ones, and its own once it is not. */
 export function surfaceOf(view: CardView): Surface {
   if (LEGACY_CARDS.has(view.id)) return "night";
-  if (view.id === "calendar" && !("variant" in view)) return "night";
   return SURFACE_OF[view.id];
 }
 

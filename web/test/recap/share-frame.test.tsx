@@ -52,17 +52,17 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
 }
 
 /**
- * The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Task 4: they lie on their own surface (spec §7.1, §8.1) with nothing taken off the list
- * of the ones that are not.
+ * The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 and 5: they lie on their own surface (spec §7.1, §8.1) with nothing taken off the
+ * list of the ones that are not.
  */
-const REDRAWN = ["cover", "tease", "totals", "rhythm", "longest", "night", "bookends", "summary"] as const;
+const REDRAWN = ["cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "summary"] as const;
 
 /**
  * The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand, for the cards of a year: the highlight is a month's card, and has
- * its own tests. The year's calendar has no `variant`, so it stays on the night.
+ * its own tests.
  */
 const OWN_SURFACE: Record<string, string> = {
-  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "night", longest: "soft", night: "sky", bookends: "light",
+  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", longest: "soft", night: "sky", bookends: "light",
   series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
 };
 
@@ -70,7 +70,7 @@ const OWN_SURFACE: Record<string, string> = {
  * The cards of a year whose share images the guard at the end of this file holds to what snapdom can draw (Review Focus 4). A card joins the list when its
  * task redraws it, and the task that retires the night replaces the list with every card of every year.
  */
-const YEAR_GUARDED: readonly DeckCardId[] = ["cover", "tease", "totals", "rhythm", "longest", "night", "bookends", "summary"];
+const YEAR_GUARDED: readonly DeckCardId[] = ["cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "summary"];
 
 describe("the size of a frame", () => {
   // A frame is laid out at a third of its image and exported at 3x (plan decision 2): 360 x 640 CSS px for the story, 360 x 450 for
@@ -110,7 +110,7 @@ describe("the size of a frame", () => {
 describe("the surface of a frame", () => {
   it.each(["story", "post"] as const)("is the night for each card that is not redrawn yet, in a %s", (size) => {
     const notRedrawn = cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id));
-    expect(notRedrawn).toHaveLength(6);
+    expect(notRedrawn).toHaveLength(5);
     for (const view of notRedrawn) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
       expect(container.firstElementChild, view.id).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
@@ -118,9 +118,9 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // Tasks 8, 10, 11 and 12, and release 2's Task 4: the cover, the tease, the totals, the rhythm, the longest stream, the late night, the first and last
-  // streams and the collector's card are drawn the new way, so their frames are their own paper, with the list as it is.
-  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the rhythm, the longest stream, the late night, the first and last streams and the collector's card, which are redrawn, in a %s", (size) => {
+  // Tasks 8, 10, 11 and 12, and release 2's Tasks 4 and 5: the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night,
+  // the first and last streams and the collector's card are drawn the new way, so their frames are their own paper, with the list as it is.
+  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night, the first and last streams and the collector's card, which are redrawn, in a %s", (size) => {
     for (const id of REDRAWN) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
       const root = container.firstElementChild!;
@@ -130,9 +130,9 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // Task 9: a month's calendar is the stamp card, which is redrawn, so its frame is the light paper with the list as it is. The calendar of
-  // a year has no `variant`, is not redrawn, and stays on the night.
-  it.each(["story", "post"] as const)("is the light of the stamp card of a month, and the night of the calendar of a year, in a %s", (size) => {
+  // Task 9: a month's calendar is the stamp card, which is redrawn, so its frame is the light paper with the list as it is; and so is a year's, the
+  // stamp book of release 2's Task 5. Each frame draws its card whole, with every stamp or dot, and nothing waits for the page's motion.
+  it.each(["story", "post"] as const)("is the light of the stamp card of a month and of the stamp book of a year, in a %s", (size) => {
     const stamps = viewOf("calendar", monthCtx);
     expect(stamps).toMatchObject({ variant: "stamps" });
     const { container } = render(
@@ -147,8 +147,18 @@ describe("the surface of a frame", () => {
     expect(root.querySelectorAll(".recap-stamp")).toHaveLength(17);
     expect(root.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
     cleanup();
-    const year = render(<ShareFrame ctx={ctx} size={size} view={viewOf("calendar")}><p>本文</p></ShareFrame>);
-    expect(year.container.firstElementChild).toHaveClass("recap-surface-night", "recap-night");
+    const book = viewOf("calendar");
+    expect(book).toMatchObject({ variant: "book" });
+    const year = render(
+      <ShareFrame ctx={ctx} size={size} view={book}>
+        <CardBody view={book} mode={size} ctx={ctx} />
+      </ShareFrame>,
+    );
+    const yearRoot = year.container.firstElementChild!;
+    expect(yearRoot).toHaveClass("recap-surface-light", "overflow-hidden");
+    expect(yearRoot.classList.contains("recap-night")).toBe(false);
+    expect(yearRoot.querySelectorAll(".recap-stamp")).toHaveLength(365);
+    expect(yearRoot.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
   });
 
   // Task 10: the frame of the longest stream is the soft paper and the late night's the sky, each with its card drawn whole in it. A frame is a

@@ -15,11 +15,11 @@ const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最�
 const YEAR_COUNT = 14;
 /** The year at its edges: the year's, without the two cards of the records card, which its VTuber hid. */
 const YEAR_EDGE_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "年曆", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
+  "封面", "猜猜看", "直播時數", "作息", "集點冊", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
 /** The debut year: the year's, without the platforms and archetype cards, which a debut year has no data for. */
 const YEAR_DEBUT_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "里程碑", "成就", "收藏卡",
+  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "里程碑", "成就", "收藏卡",
 ];
 
 beforeEach(() => {

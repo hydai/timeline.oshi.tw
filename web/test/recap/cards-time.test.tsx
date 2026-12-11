@@ -2,25 +2,26 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CalendarCard } from "@/app/components/recap/cards/CalendarCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { LongestCard } from "@/app/components/recap/cards/LongestCard";
 import { NightCard } from "@/app/components/recap/cards/NightCard";
 import { PANEL, PANEL_PILL } from "@/app/components/recap/cards/panel";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
+import { StampBookCard } from "@/app/components/recap/cards/StampBookCard";
+import { STAMP_MS, bookRowDelays } from "@/app/components/recap/motion";
 import { surfaceOf } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
-import { calendarView, longestView, nightView, rhythmView } from "@/lib/recap/views/time";
-import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument, yearEdgeDocument } from "../fixtures/recap";
-import { expectOnlyRolesAndFixedColours } from "./card-helpers";
+import { longestView, nightView, rhythmView, stampBookView } from "@/lib/recap/views/time";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, recapIndex, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { expectImageSafe, expectNoTextUnder, expectOnlyRolesAndFixedColours, expectSparkles, stubBrowser } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
-// The rhythm and calendar cards (spec §8.2, UI §6.3, §6.4, §13), and the time cards together, each in the three modes of UI §7.4: the page, and the story and post
-// images, which show no tip, no table and no link. Every expected string is written out by hand from the spec and the fixture, 汐月ミナ's 2026 and her
-// 2026-11. jsdom lays nothing out, so what a browser does with these classes (the bars, the balanced lines, the glued numbers) is shown in the task's
+// The rhythm card and the stamp book (spec §8.2, §8.3, UI §6.3, §13), and the time cards together, each in the three modes of UI §7.4: the page, and the
+// story and post images, which show no tip, no table and no link. Every expected string is written out by hand from the spec and the fixture, 汐月ミナ's
+// 2026 and her 2026-11. jsdom lays nothing out, so what a browser does with these classes (the bars, the balanced lines, the glued numbers) is shown in the task's
 // screenshots and measurements, not here. The stamp card's tests are in cards-stamps.test.tsx, the longest stream's and the late night's in
 // cards-records.test.tsx.
 
@@ -42,7 +43,7 @@ afterEach(() => {
 const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
 const rhythmCard = (mode: CardMode, ctx = recapContext()) => <RhythmCard view={rhythmView(ctx)} mode={mode} />;
-const calendarCard = (mode: CardMode, ctx = recapContext()) => <CalendarCard view={calendarView(ctx)} mode={mode} />;
+const bookCard = (mode: CardMode, ctx = recapContext()) => <StampBookCard view={stampBookView(ctx)} mode={mode} />;
 const longestCard = (mode: CardMode, ctx = recapContext()) => <LongestCard view={longestView(ctx)} mode={mode} />;
 const nightCard = (mode: CardMode, ctx = recapContext()) => <NightCard view={nightView(ctx)!} mode={mode} />;
 
@@ -429,300 +430,523 @@ describe("the rhythm card", () => {
   });
 });
 
-describe("the calendar card of a year", () => {
+// The stamp book (spec §8.3, §10, §11, §13, §14) is what a year's calendar is in the deck: the lead and the days that were streamed, set large, the
+// longest streak on a pill, and a collector's book with a title bar and a row of dots for each month, a dot for each day: the palette's bar colour for a
+// day that was streamed, its pale dots for one that was not, and none for a day before the channel's coverage starts. The longest streak lies on a band
+// of the accent and the busiest day has an amber ring, and the busiest day and the busiest month are said under the book. It lies on the light
+// surface, in the roles of the VTuber's palette, which a test can only read as the classes that name them: what the colours come to is shown in the
+// task's screenshots, with the palettes of the trial deck.
+describe("the stamp book of a year", () => {
   const dayOf = (date: string) => screen.getByTestId(`day-${date}`);
-  const monthsOf = () => screen.getAllByTestId("calendar-month");
+  const dotsIn = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("[data-testid^='day-']")];
+  const rowsOf = () => screen.getAllByTestId("book-row");
+  const bandsIn = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("[data-testid='book-band']")];
+  const named = (name: string) => {
+    const doc = yearDocument();
+    doc.channel.displayName = name;
+    return recapContext(doc);
+  };
+  /** The year with this streak. */
+  const withStreak = (days: number, from: string, to: string) => {
+    const doc = yearDocument();
+    doc.calendar!.streak = { days, from, to };
+    return recapContext(doc);
+  };
+  /** The year moved to 2028, a leap year: the same days on the same dates, and 2/29 streamed for 120 minutes, with the period in the index. */
+  const leapYear = () => {
+    const doc = yearDocument();
+    doc.period = { ...doc.period, id: "2028", from: "2028-01-01", to: "2028-12-31" };
+    doc.coverage = { ...doc.coverage, youtube: { from: "2028-01-01" }, twitch: { from: "2028-01-01" } };
+    doc.calendar!.dayMinutes.splice(31 + 28, 0, 120); // 2/29, after January's 31 days and February's first 28
+    doc.calendar!.streak = { days: 14, from: "2028-03-02", to: "2028-03-15" };
+    doc.records!.busiestDay = { ...doc.records!.busiestDay, date: "2028-08-15" };
+    doc.totals.activeDays += 1;
+    const index = recapIndex();
+    index.periods.unshift({ ...index.periods[0]!, id: "2028", from: "2028-01-01", to: "2028-12-31" });
+    return recapContext(doc, index);
+  };
 
-  it("shows the streak as the headline, the line under it, and twelve months of days", () => {
-    render(calendarCard("page"));
-    expect(screen.getByText("年曆")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "最長連續開了 14 天" })).toBeInTheDocument();
-    expect(byWholeText("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。")).toBeInTheDocument();
-    expect(monthsOf()).toHaveLength(12);
-    expect(monthsOf().map((month) => within(month).getByTestId("month-name").textContent)).toEqual(
-      Array.from({ length: 12 }, (_, index) => `${index + 1} 月`),
-    );
-    expect(screen.getAllByTestId(/^day-/)).toHaveLength(365);
+  // Spec §8.3, §12: the lead says who at 18 px, and the days are set large in the number font; the heading is named by the sentence that a
+  // share says, and the deck names the card, so the card does not print its label.
+  it("leads with who and sets the days large, with the unit beside them", () => {
+    render(bookCard("page"));
+    const lead = screen.getByTestId("book-lead");
+    expect(lead.textContent).toBe("2026 年，汐月ミナ有");
+    expect(lead).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
+    expect(gluedIn(lead)).toEqual(["2026 年"]);
+    const heading = screen.getByRole("heading", { level: 2, name: "2026 年有 168 天開台" });
+    expect(heading).toHaveClass("flex", "items-baseline");
+    expect(within(heading).getByText("168")).toHaveClass("recap-num", "text-[76px]", "text-recap-strong", "tabular-nums");
+    expect(within(heading).getByText("天開台")).toHaveClass("text-[30px]", "whitespace-nowrap");
+    expect(lead.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("集點冊")).toBeNull();
   });
 
-  it("marks the busiest month with its sessions, in pink, and no other", () => {
-    render(calendarCard("page"));
-    // R1: the hidden table says 「22 場」 as well, so the badge is looked for in October's month.
-    const badge = within(monthsOf()[9]!).getByText("22 場");
-    expect(badge).toHaveClass("text-[#F9A8D4]", "whitespace-nowrap");
-    monthsOf().forEach((month, index) => {
-      if (index !== 9) expect(within(month).queryByText(/場/)).toBeNull();
+  // Spec §8.3: the book is white with a line of the palette round it, and its title bar is the palette's base, with the name and the year. Spec §12:
+  // a small number is a label, in the number font at 800 (`recap-num-label`), and only a big one is 900.
+  it("draws the book white, with a line of the palette round it, and a title bar in the palette's base", () => {
+    render(bookCard("page"));
+    const book = screen.getByRole("img", { name: "2026 年有 168 天開台" });
+    expect(book).toBe(screen.getByTestId("book"));
+    expect(book).toHaveClass("bg-white", "border-2", "border-recap-line", "overflow-hidden", "rounded-[18px]");
+    const bar = screen.getByTestId("book-bar");
+    expect(book).toContainElement(bar);
+    expect(bar).toHaveClass("bg-recap-base", "text-recap-on-base");
+    expect(within(bar).getByText("汐月ミナ 集點冊")).toHaveClass("text-[14px]");
+    const year = within(bar).getByText("2026");
+    expect(year).toHaveClass("recap-num-label", "text-[12px]", "whitespace-nowrap", "flex-none");
+    expect(year).not.toHaveClass("recap-num");
+  });
+
+  it("lays the year out a month to a row, a dot to a day, from 1/1", () => {
+    const { container } = render(bookCard("page"));
+    const rows = rowsOf();
+    expect(rows).toHaveLength(12);
+    expect(rows.map((row) => within(row).getByTestId("book-label").textContent)).toEqual(Array.from({ length: 12 }, (_, index) => `${index + 1} 月`));
+    expect(rows.map((row) => within(row).queryAllByTestId(/^day-/).length)).toEqual([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
+    expect(dotsIn(container)).toHaveLength(365);
+    expect(dotsIn(container)[0]).toBe(dayOf("2026-01-01"));
+    expect(dotsIn(container).at(-1)).toBe(dayOf("2026-12-31"));
+    // Each day stands in the column of its date, after the column of the month's name: the 1st in the second, the 31st in the last.
+    expect(dayOf("2026-01-01").style.gridColumn).toBe("2");
+    expect(dayOf("2026-02-28").style.gridColumn).toBe("29");
+    expect(dayOf("2026-12-31").style.gridColumn).toBe("32");
+    expect(within(rows[1]!).queryByTestId("day-2026-02-29")).toBeNull();
+    // A row is a grid of the month's name and 31 days, 12 px tall, and the rows are 3 px apart.
+    for (const row of rows) expect(row).toHaveClass("grid", "grid-cols-[30px_repeat(31,minmax(0,1fr))]", "gap-x-[2.3px]", "h-[12px]", "items-center");
+    expect(rows[0]!.parentElement).toHaveClass("flex", "flex-col", "gap-y-[3px]");
+    // Spec §12: the month's name is a small number, in the strong colour at 11 px, on one line.
+    const label = within(rows[0]!).getByTestId("book-label");
+    expect(label).toHaveClass("recap-num-label", "text-[11px]", "text-recap-strong", "whitespace-nowrap");
+    expect(label).not.toHaveClass("recap-num");
+  });
+
+  // A leap year has a 29th of February: its row has 29 days, 2/29 stands in the column of its date, the 30th, and March starts its own row after it.
+  it("lays a leap year's February out in 29 days, and draws 2/29", () => {
+    const { container } = render(bookCard("page", leapYear()));
+    const rows = rowsOf();
+    expect(rows.map((row) => within(row).queryAllByTestId(/^day-/).length)).toEqual([31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
+    expect(dotsIn(container)).toHaveLength(366);
+    expect(rows[1]).toContainElement(dayOf("2028-02-29"));
+    expect(dayOf("2028-02-29")).toHaveAttribute("data-stamped", "true");
+    expect(dayOf("2028-02-29")).toHaveClass("bg-recap-bar");
+    expect(dayOf("2028-02-29").style.gridColumn).toBe("30");
+    expect(within(rows[2]!).queryAllByTestId(/^day-/)[0]).toBe(dayOf("2028-03-01"));
+    expect(dotsIn(container).at(-1)).toBe(dayOf("2028-12-31"));
+    expect(screen.getByRole("heading", { name: "2028 年有 169 天開台" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("book-bar")).getByText("2028")).toBeInTheDocument();
+  });
+
+  // The controller's ruling on Task 5 (against the brief, which stamped in the base): the base is the 推し色 and is held to no contrast on white,
+  // so a light palette's stamps read as the pale dots beside them (1.2:1 in bright and pastel). The bar is the role held to 3:1 on white
+  // (palette.ts, `checkPalette`), which the rhythm card's bars use on their white panel. The month's 集點卡 keeps the base: its stamps carry the date.
+  it("dots a day that was streamed in the palette's bar colour and one that was not in its pale dots, 7 px round", () => {
+    render(bookCard("page"));
+    for (const [date, stamped] of [["2026-01-01", true], ["2026-01-02", false], ["2026-08-15", true], ["2026-03-01", false]] as const) {
+      const dot = dayOf(date);
+      expect(dot, date).toHaveAttribute("data-stamped", String(stamped));
+      expect(dot, date).toHaveClass("rounded-full", "aspect-square", "max-w-[7px]", stamped ? "bg-recap-bar" : "bg-[var(--recap-light-dots)]");
+      expect(dot, date).not.toHaveClass(stamped ? "bg-[var(--recap-light-dots)]" : "bg-recap-bar");
+      expect(dot, date).not.toHaveClass("bg-recap-base");
+    }
+    expect(screen.getAllByTestId(/^day-/).filter((dot) => dot.dataset.stamped === "true")).toHaveLength(168);
+  });
+
+  it("stamps in the bar colour in a share image too, a story's and a post's", () => {
+    for (const mode of ["story", "post"] as const) {
+      const { unmount } = render(bookCard(mode));
+      expect(dayOf("2026-01-01"), mode).toHaveClass("bg-recap-bar");
+      expect(dayOf("2026-01-02"), mode).toHaveClass("bg-[var(--recap-light-dots)]");
+      for (const dot of screen.getAllByTestId(/^day-/)) expect(dot, mode).not.toHaveClass("bg-recap-base");
+      unmount();
+    }
+  });
+
+  it("bands the longest streak from 2 days and names it in a pill from 3", () => {
+    const fourteen = render(bookCard("page"));
+    const pill = screen.getByTestId("book-streak");
+    expect(pill.textContent).toBe("3/2 到 3/15 連開 14 天");
+    // The pill and the sentences under the book break only between words (the global constraint), as the rhythm card's lines do.
+    expect(pill).toHaveClass("bg-recap-accent", "text-recap-ink", "rounded-full", "-rotate-2", "text-[15px]", "text-balance", "break-keep");
+    expect(gluedIn(pill)).toEqual(["3/2 到", "3/15 連", "14 天"]);
+    const bands = bandsIn(fourteen.container);
+    expect(bands.map((band) => [band.dataset.from, band.dataset.to])).toEqual([["2026-03-02", "2026-03-15"]]);
+    // The band lies in March's row, in the columns of its days, under the dots: 14 px tall over a row of 12, and 3 px past its first and last dot.
+    expect(rowsOf()[2]).toContainElement(bands[0]!);
+    expect(bands[0]!.style.gridColumn).toBe("3 / 17");
+    expect(bands[0]).toHaveClass("bg-recap-accent", "rounded-full", "-my-px", "-mx-[3px]");
+    expect(bands[0]!.parentElement).toHaveClass("absolute", "inset-0", "z-0", "grid", "grid-cols-[30px_repeat(31,minmax(0,1fr))]", "gap-x-[2.3px]");
+    expect(bands[0]!.parentElement).toHaveAttribute("aria-hidden", "true");
+    expect(dayOf("2026-03-02")).toHaveClass("relative", "z-10");
+    expect(screen.getAllByTestId(/^day-/).filter((dot) => dot.dataset.streak === "true").map((dot) => dot.dataset.testid)).toEqual(
+      Array.from({ length: 14 }, (_, index) => `day-2026-03-${String(index + 2).padStart(2, "0")}`),
+    );
+    fourteen.unmount();
+    // Three days are named on a pill; two are banded and not named; one is no streak.
+    const three = render(bookCard("page", withStreak(3, "2026-04-06", "2026-04-08")));
+    expect(screen.getByTestId("book-streak").textContent).toBe("4/6 到 4/8 連開 3 天");
+    expect(bandsIn(three.container).map((band) => band.style.gridColumn)).toEqual(["7 / 10"]);
+    three.unmount();
+    const two = render(bookCard("page", withStreak(2, "2026-04-06", "2026-04-07")));
+    expect(screen.queryByTestId("book-streak")).toBeNull();
+    expect(screen.queryByText(/連開/)).toBeNull();
+    expect(bandsIn(two.container).map((band) => [band.dataset.from, band.dataset.to])).toEqual([["2026-04-06", "2026-04-07"]]);
+    two.unmount();
+    const one = render(bookCard("page", withStreak(1, "2026-04-06", "2026-04-06")));
+    expect(screen.queryByTestId("book-streak")).toBeNull();
+    expect(bandsIn(one.container)).toEqual([]);
+  });
+
+  it("bands a streak that runs over a month's end in each of its rows", () => {
+    const { container } = render(bookCard("page", withStreak(4, "2026-03-30", "2026-04-02")));
+    const bands = bandsIn(container);
+    expect(bands.map((band) => [band.dataset.from, band.dataset.to, band.style.gridColumn])).toEqual([
+      ["2026-03-30", "2026-03-31", "31 / 33"],
+      ["2026-04-01", "2026-04-02", "2 / 4"],
+    ]);
+    expect(rowsOf()[2]).toContainElement(bands[0]!);
+    expect(rowsOf()[3]).toContainElement(bands[1]!);
+  });
+
+  it("rings the busiest day and says it, then the busiest month with Twitch's start under it", () => {
+    const { container } = render(bookCard("page"));
+    const rings = container.querySelectorAll<HTMLElement>("[data-testid='busiest-ring']");
+    expect(rings).toHaveLength(1);
+    const ring = rings[0]!;
+    expect(dayOf("2026-08-15")).toHaveAttribute("data-busiest", "true");
+    expect(dayOf("2026-08-15")).toContainElement(ring);
+    // The mockup's ring: 2 px of amber, 1.5 px off the dot. It is inside the dot, so it lands with it.
+    expect(ring).toHaveClass("absolute", "rounded-full", "border-2", "border-[#F59E0B]", "-inset-[3.5px]");
+    expect(ring).toHaveAttribute("aria-hidden", "true");
+    expect(ring.closest(".recap-stamp")).toBe(dayOf("2026-08-15"));
+    const busiest = screen.getByTestId("book-busiest");
+    expect(byWholeText("8/15 播最久，2 場加起來 13.2 小時", busiest)).toHaveClass("text-balance", "break-keep");
+    expect(gluedIn(busiest)).toEqual(["8/15 播", "2 場", "13.2 小時"]);
+    expect(busiest).toHaveClass("text-[14px]", "flex", "items-center");
+    const mark = within(busiest).getByTestId("busiest-mark");
+    expect(mark).toHaveClass("rounded-full", "border-[2.5px]", "border-[#F59E0B]", "flex-none");
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+    const month = byWholeText("10 月開得最多，有 22 場。");
+    expect(month).toHaveClass("text-[14px]", "text-recap-strong", "text-balance", "break-keep");
+    expect(gluedIn(month)).toEqual(["10 月", "22 場"]);
+    const twitch = byWholeText("Twitch 從 10/1 起才算進來。");
+    expect(twitch).toHaveClass("text-[14px]", "text-recap-strong", "text-balance", "break-keep");
+    expect(gluedIn(twitch)).toEqual(["10/1 起"]);
+    // Under the book, in this order.
+    const order = [screen.getByTestId("book"), busiest, month, twitch];
+    for (const [before, after] of order.slice(0, -1).map((element, index) => [element, order[index + 1]!] as const)) {
+      expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  // The busiest day may be one of the streak's: it is ringed and banded both, its dot above the band and the ring on its dot.
+  it("rings the busiest day and bands it when it falls inside the streak", () => {
+    const doc = yearDocument();
+    doc.records!.busiestDay = { date: "2026-03-08", minutes: 300, sessions: 1 };
+    const { container } = render(bookCard("page", recapContext(doc)));
+    const day = dayOf("2026-03-08");
+    expect(day).toHaveAttribute("data-busiest", "true");
+    expect(day).toHaveAttribute("data-streak", "true");
+    expect(day).toHaveClass("bg-recap-bar", "z-10");
+    const rings = [...container.querySelectorAll<HTMLElement>("[data-testid='busiest-ring']")];
+    expect(rings).toHaveLength(1);
+    expect(day).toContainElement(rings[0]!);
+    const bands = bandsIn(container);
+    expect(bands.map((band) => [band.dataset.from, band.dataset.to])).toEqual([["2026-03-02", "2026-03-15"]]);
+    expect(rowsOf()[2]).toContainElement(bands[0]!);
+    expect(bands[0]!.parentElement).toHaveClass("z-0");
+    // The day's column, the 9th (3/8, after the month's name), lies within the band's, from the 3rd up to the 17th.
+    expect(day.style.gridColumn).toBe("9");
+    expect(bands[0]!.style.gridColumn).toBe("3 / 17");
+    expect(screen.getByTestId("book-busiest").textContent).toMatch(/^3\/8\s播最久/);
+  });
+
+  // Review Focus 1: the busiest day is `records.busiestDay`, so a year whose VTuber hid the records card has neither the ring nor the line. The rest
+  // of the book is there, and the busiest month still is, with Twitch's start.
+  it("leaves out the ring and the busiest line when the records card is hidden", () => {
+    const { container } = render(bookCard("page", recapContext(yearEdgeDocument())));
+    expect(container.querySelector("[data-testid='busiest-ring']")).toBeNull();
+    expect(container.querySelector("[data-testid='busiest-mark']")).toBeNull();
+    expect(screen.queryByTestId("book-busiest")).toBeNull();
+    expect(screen.queryByText(/播最久/)).toBeNull();
+    expect(screen.getAllByTestId(/^day-/).filter((dot) => dot.dataset.busiest === "true")).toEqual([]);
+    expect(screen.getByRole("heading", { name: "2026 年有 157 天開台" })).toBeInTheDocument();
+    expect(screen.getByTestId("book-streak").textContent).toBe("3/2 到 3/15 連開 14 天");
+    expect(byWholeText("10 月開得最多，有 22 場。")).toBeInTheDocument();
+    expect(byWholeText("Twitch 從 10/1 起才算進來。")).toBeInTheDocument();
+  });
+
+  // Review Focus 1: a day before `coverage.youtube.from` is one that nobody counted, so the book draws no dot for it, and does not draw it as a
+  // day without a stream. The days after it stand in the columns of their dates all the same.
+  it("draws no dot for a day before the channel's coverage starts", () => {
+    const { container } = render(bookCard("page", recapContext(yearEdgeDocument())));
+    const january = rowsOf()[0]!;
+    expect(within(january).getByTestId("book-label").textContent).toBe("1 月");
+    expect(within(january).queryAllByTestId(/^day-/)).toEqual([]);
+    expect(screen.queryByTestId("day-2026-01-01")).toBeNull();
+    expect(screen.queryByTestId("day-2026-01-31")).toBeNull();
+    expect(dotsIn(container)).toHaveLength(365 - 31);
+    expect(dayOf("2026-02-01")).toHaveAttribute("data-stamped", "false");
+    expect(dayOf("2026-02-01")).toHaveClass("bg-[var(--recap-light-dots)]");
+    expect(dayOf("2026-02-01").style.gridColumn).toBe("2");
+    expect(rowsOf()).toHaveLength(12);
+  });
+
+  // Within a month as well: coverage that starts on 2/10 leaves 2/1 to 2/9 without a dot, and the days from 2/10 on stand under their dates, as the view
+  // marks them (views-time.test.ts). The Worker covers a channel from its first stream, so none was counted before it: the days before have no minute.
+  it("draws no dot before a coverage that starts within a month, and the days after it under their dates", () => {
+    const doc = yearEdgeDocument();
+    doc.coverage.youtube.from = "2026-02-10";
+    doc.calendar!.dayMinutes.fill(0, 31, 40); // 2/1 to 2/9
+    const { container } = render(bookCard("page", recapContext(doc)));
+    const february = rowsOf()[1]!;
+    expect(within(february).getByTestId("book-label").textContent).toBe("2 月");
+    for (let date = 1; date <= 9; date++) expect(screen.queryByTestId(`day-2026-02-0${date}`), String(date)).toBeNull();
+    const days = within(february).getAllByTestId(/^day-/);
+    expect(days).toHaveLength(19);
+    expect(days[0]).toBe(dayOf("2026-02-10"));
+    expect(dayOf("2026-02-10")).toHaveAttribute("data-stamped", "false");
+    expect(dayOf("2026-02-10").style.gridColumn).toBe("11");
+    expect(dayOf("2026-02-11")).toHaveAttribute("data-stamped", "true");
+    expect(dayOf("2026-02-11").style.gridColumn).toBe("12");
+    expect(dayOf("2026-02-28").style.gridColumn).toBe("29");
+    expect(dotsIn(container)).toHaveLength(365 - 31 - 9);
+  });
+
+  // Spec §10: on the page the book stamps a row at a time when it comes into view, 60 ms after the row before, and is done within 900 ms; an image
+  // draws the final state.
+  describe("the rows that are stamped one by one", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("stamps row by row 60 ms apart on the page, within 900 ms, and draws every row in a share image", () => {
+      const browser = stubBrowser();
+      const page = render(bookCard("page"));
+      const root = page.container.querySelector("[data-motion]")!;
+      expect(root).toBe(screen.getByTestId("stampbook"));
+      expect(root).toHaveAttribute("data-motion", "pending");
+      // Every dot of a row lands with its row, the stamped and the pale alike, and the month's name and the band are there from the start.
+      const delays = bookRowDelays(12);
+      rowsOf().forEach((row, index) => {
+        const dots = within(row).getAllByTestId(/^day-/);
+        for (const dot of dots) {
+          expect(dot, row.textContent ?? "").toHaveClass("recap-stamp");
+          expect(dot.style.animationDelay, `${index}`).toBe(`${delays[index]}ms`);
+        }
+        expect(within(row).getByTestId("book-label")).not.toHaveClass("recap-stamp");
+      });
+      expect(dayOf("2026-01-31").style.animationDelay).toBe("0ms");
+      expect(dayOf("2026-02-01").style.animationDelay).toBe("60ms");
+      expect(dayOf("2026-12-01").style.animationDelay).toBe("660ms");
+      expect(660 + STAMP_MS).toBeLessThanOrEqual(900);
+      for (const band of bandsIn(page.container)) expect(band.closest(".recap-stamp")).toBeNull();
+      browser.seeAll();
+      expect(root).toHaveAttribute("data-motion", "play");
+      page.unmount();
+      // A share frame draws its own copy of the card, which is still: every row is there at once, whatever the page does.
+      for (const mode of ["story", "post"] as const) {
+        const frame = render(bookCard(mode));
+        expect(frame.container.querySelectorAll("[data-motion]")).toHaveLength(1);
+        expect(frame.container.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+        expect(dotsIn(frame.container)).toHaveLength(365);
+        expect(rowsOf()).toHaveLength(12);
+        frame.unmount();
+      }
+    });
+
+    it("draws every row at once for a reader who asked for less motion", () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+      const { container } = render(bookCard("page"));
+      expect(container.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
+      expect(dotsIn(container)).toHaveLength(365);
     });
   });
 
-  it("lays the months out 4 across and 3 down, each a week at a time from Sunday", () => {
-    render(calendarCard("page"));
-    expect(monthsOf()[0]!.parentElement).toHaveClass("grid", "grid-cols-4");
-    const october = monthsOf()[9]!;
-    const cells = [...within(october).getByTestId("day-2026-10-01").parentElement!.children];
-    expect(cells[0]!.parentElement).toHaveClass("grid", "grid-cols-7");
-    // 10/1/2026 is a Thursday: four blanks, then the days, five weeks in all.
-    expect(cells).toHaveLength(35);
-    expect(cells.indexOf(dayOf("2026-10-01"))).toBe(4);
-    expect(cells.slice(0, 4).every((cell) => !cell.hasAttribute("data-testid") && cell.getAttribute("aria-hidden") === "true")).toBe(true);
-    // 3/1/2026 is a Sunday, the first column.
-    expect([...dayOf("2026-03-01").parentElement!.children].indexOf(dayOf("2026-03-01"))).toBe(0);
-    // 5/2026 starts on a Friday and runs to six weeks.
-    expect(dayOf("2026-05-01").parentElement!.children).toHaveLength(42);
-  });
-
-  it.each([
-    ["2026-03-01", 0, "bg-[rgba(255,255,255,0.08)]"],
-    ["2026-01-06", 1, "bg-[#DB2777]"],
-    ["2026-01-03", 2, "bg-[#EC4899]"],
-    ["2026-03-05", 3, "bg-[#F472B6]"],
-    ["2026-03-08", 4, "bg-[#F9A8D4]"],
-    ["2026-08-15", 5, "bg-[#FCE7F3]"],
-  ])("colors %s by its hours: level %i, %s", (date, level, color) => {
-    render(calendarCard("page"));
-    expect(dayOf(date)).toHaveAttribute("data-level", String(level));
-    expect(dayOf(date)).toHaveClass(color, "aspect-square", "rounded-[2px]");
-  });
-
-  // The review of Task 15, Ruling R40: WebKit draws a whole share image at low resolution when anything in it has a box-shadow, so the
-  // ring of a streak is an outline, which takes no room either; the same ring, drawn by an outline, measured as sharp as an image with
-  // none. It is outside the cell, as the shadow was.
-  it.each(MODES)("draws no shadow in the %s calendar, and rings the days of the streak with a 1 px outline", (mode) => {
-    const { container } = render(calendarCard(mode));
-    expect(container.innerHTML).not.toMatch(/shadow/i);
-    const ringed = container.querySelectorAll("[data-streak='true']");
-    expect(ringed).toHaveLength(14);
-    for (const day of ringed) expect(day).toHaveClass("outline", "outline-1", "outline-[#F8FAFC]");
-  });
-
-  it("outlines the days of the streak in #F8FAFC, 1 px, and no other day", () => {
-    render(calendarCard("page"));
-    const outlined = screen.getAllByTestId(/^day-/).filter((day) => day.classList.contains("outline-[#F8FAFC]"));
-    expect(outlined.map((day) => day.getAttribute("data-testid"))).toEqual(
-      Array.from({ length: 14 }, (_, index) => `day-2026-03-${String(index + 2).padStart(2, "0")}`),
-    );
-    for (const day of outlined) expect(day).toHaveAttribute("data-streak", "true");
-    expect(screen.getAllByTestId(/^day-/).filter((day) => day.getAttribute("data-streak") === "true")).toHaveLength(14);
-    expect(dayOf("2026-03-01")).toHaveAttribute("data-streak", "false");
-    expect(dayOf("2026-03-16")).toHaveAttribute("data-streak", "false");
-  });
-
-  it("outlines no day for a streak of a single day", () => {
-    const doc = yearDocument();
-    doc.calendar!.streak = { days: 1, from: "2026-03-05", to: "2026-03-05" };
-    render(calendarCard("page", recapContext(doc)));
-    expect(screen.getAllByTestId(/^day-/).filter((day) => day.getAttribute("data-streak") === "true")).toHaveLength(0);
-    expect(screen.getByRole("heading", { name: "10 月開得最多，有 22 場" })).toBeInTheDocument();
-  });
-
-  it("tells the hours of the day that is pressed, and says so when it had no stream", async () => {
-    render(calendarCard("page"));
-    const tip = screen.getByTestId("chart-tip");
-    expect(tip).toBeEmptyDOMElement();
-    await userEvent.click(dayOf("2026-03-05"));
-    expect(byWholeText("3/5（四）· 4.2 小時")).toBeInTheDocument();
-    expect(gluedIn(byWholeText("3/5（四）· 4.2 小時"))).toEqual(["4.2 小時"]);
-    expect(dayOf("2026-03-05")).toHaveAttribute("data-streak", "true");
-    await userEvent.hover(dayOf("2026-03-01"));
-    expect(tip).toHaveTextContent("3/1（日）· 沒開台");
-    await userEvent.unhover(dayOf("2026-03-01"));
-    expect(tip).toBeEmptyDOMElement();
-  });
-
-  it("tells the hours of a day that is tapped, which has no pointer to leave", () => {
-    render(calendarCard("page"));
-    fireEvent.click(dayOf("2026-08-15"));
-    expect(screen.getByTestId("chart-tip")).toHaveTextContent("8/15（六）· 13.2 小時");
-  });
-
-  it("explains the colors in words: no stream, from less to more in five steps, and the days in a row", () => {
-    render(calendarCard("page"));
-    for (const text of ["沒開台", "播得少", "播得多", "連續開台"]) expect(screen.getByText(text)).toBeInTheDocument();
-    const legend = screen.getByTestId("calendar-legend");
-    expect(legend).toHaveTextContent(/^沒開台播得少播得多連續開台$/);
-    const swatches = [...legend.querySelectorAll<HTMLElement>("[data-level]")];
-    expect(swatches.map((swatch) => swatch.getAttribute("data-level"))).toEqual(["0", "1", "2", "3", "4", "5", "3"]);
-    expect(swatches[0]).toHaveClass("bg-[rgba(255,255,255,0.08)]");
-    expect(swatches.slice(1, 6).map((swatch) => swatch.className.match(/bg-\[(#\w+)\]/)?.[1])).toEqual(["#DB2777", "#EC4899", "#F472B6", "#F9A8D4", "#FCE7F3"]);
-    expect(swatches[6]).toHaveClass("outline", "outline-1", "outline-[#F8FAFC]");
-    // The words are the legend; the squares are for the eye.
-    expect(legend).toHaveAttribute("aria-hidden", "true");
-  });
-
-  it("keeps each part of the legend whole, so that a narrow screen breaks it between the parts", () => {
-    render(calendarCard("page"));
-    for (const group of screen.getByTestId("calendar-legend").children) expect(group).toHaveClass("whitespace-nowrap");
-  });
-
-  it("gives a screen reader the sessions and hours of each month in a table, and hides the drawing", () => {
-    render(calendarCard("page"));
+  // Spec §13: the book is one picture to a screen reader, named by the headline, and the numbers it does not draw, each month's streams and
+  // hours, are in a table beside it, in a block that `sr-only` can hold to 1 px, which a table cannot be. Only the page has it.
+  it("keeps each month's streams and hours for a screen reader, in a wrapped table", () => {
+    render(bookCard("page"));
+    const book = screen.getByRole("img", { name: "2026 年有 168 天開台" });
     const table = screen.getByRole("table", { name: "每個月開了幾場、播了多久" });
+    expect(table.parentElement).toHaveClass("sr-only");
+    expect(table.parentElement!.tagName).toBe("DIV");
+    expect(book).not.toContainElement(table);
     expect(table.closest("[aria-hidden='true']")).toBeNull();
-    expect(table).toHaveClass("sr-only");
     expect(within(table).getAllByRole("row")).toHaveLength(13);
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["月份", "場數", "播了多久"]);
     const october = within(table).getByRole("row", { name: "10 月 22 場 59 小時" });
     expect(within(october).getByRole("rowheader")).toHaveTextContent("10 月");
     expect(within(october).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["22 場", "59 小時"]);
-    expect(monthsOf()[0]!.closest("[aria-hidden='true']")).not.toBeNull();
-  });
-
-  it("balances the headline and the line under it, and keeps every number with its unit", () => {
-    render(calendarCard("page"));
-    const headline = screen.getByRole("heading", { name: "最長連續開了 14 天" });
-    expect(headline).toHaveClass("text-balance", "break-keep");
-    expect(gluedIn(headline)).toEqual(["14 天"]);
-    const sub = byWholeText("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。");
-    expect(sub).toHaveClass("text-balance");
-    expect(gluedIn(sub)).toEqual(["3/2 到", "3/15 天", "10 月", "22 場", "10/1 起"]);
-    expect(screen.getByText("年曆")).toHaveClass("text-balance");
-  });
-
-  it("keeps a month's name and its sessions on one line, and lets the sessions drop under the name when they do not fit", () => {
-    render(calendarCard("page"));
-    for (const month of monthsOf()) {
-      const row = within(month).getByTestId("month-name").parentElement!;
-      expect(row).toHaveClass("flex", "flex-wrap", "whitespace-nowrap");
+    expect(within(table).getByRole("row", { name: "1 月 12 場 25 小時" })).toBeInTheDocument();
+    for (const mode of ["story", "post"] as const) {
+      const { container, unmount } = render(bookCard(mode));
+      expect(container.querySelector("table, .sr-only"), mode).toBeNull();
+      unmount();
     }
   });
 
-  it("draws the panel of the months", () => {
-    render(calendarCard("page"));
-    expect(monthsOf()[0]!.parentElement!.parentElement).toHaveClass("bg-[rgba(255,255,255,0.06)]", "border-[rgba(255,255,255,0.12)]", "rounded-[24px]");
-  });
-
-  it.each(["story", "post"] as const)("draws the %s image with the months and the legend, and nothing to press or to read out", async (mode) => {
-    const { container } = render(calendarCard(mode));
-    expect(screen.getByRole("heading", { name: "最長連續開了 14 天" })).toBeInTheDocument();
-    expect(monthsOf()).toHaveLength(12);
-    expect(within(monthsOf()[9]!).getByText("22 場")).toBeInTheDocument();
-    expect(screen.getByTestId("calendar-legend")).toBeInTheDocument();
+  // The table is the months' numbers (`byMonth`), which the Worker writes for a year and leaves null for a month. A calendar without them has
+  // nothing to read, so the card draws no table rather than a caption and headers over no rows.
+  it("draws no table for a screen reader when the months have no numbers", () => {
+    const doc = yearDocument();
+    doc.calendar!.byMonth = null;
+    const { container } = render(bookCard("page", recapContext(doc)));
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.queryByTestId("chart-tip")).toBeNull();
-    expect(container.querySelectorAll("a, button")).toHaveLength(0);
-    await userEvent.click(dayOf("2026-03-05"));
-    expect(container.textContent).not.toContain("4.2 小時");
+    expect(container.querySelector(".sr-only")).toBeNull();
+    expect(screen.getByRole("img", { name: "2026 年有 168 天開台" })).toBeInTheDocument();
+    expect(rowsOf()).toHaveLength(12);
   });
 
-  it("gives the story the line under the headline, and the post only the headline", () => {
-    const story = render(calendarCard("story"));
-    expect(byWholeText("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。")).toBeInTheDocument();
+  // A share image carries facts, not explanations, so the Twitch note is on the page alone. Spec §11: a post keeps the lead, the number and a
+  // smaller book, and none of the sentences; the pill is not in its list either, as the month's stamp card has it.
+  it("leaves the Twitch note off every share image, and every sentence off a post", () => {
+    const story = render(bookCard("story"));
+    expect(screen.getByTestId("book-lead").textContent).toBe("2026 年，汐月ミナ有");
+    expect(screen.getByTestId("book-streak").textContent).toBe("3/2 到 3/15 連開 14 天");
+    expect(byWholeText("8/15 播最久，2 場加起來 13.2 小時")).toBeInTheDocument();
+    expect(byWholeText("10 月開得最多，有 22 場。")).toBeInTheDocument();
+    expect(screen.queryByText(/Twitch/)).toBeNull();
+    expect(story.container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
     story.unmount();
-    render(calendarCard("post"));
-    expect(screen.queryByText(/天天開台/)).toBeNull();
-    expect(screen.getByRole("heading", { name: "最長連續開了 14 天" })).toHaveClass("whitespace-nowrap");
+    const post = render(bookCard("post"));
+    expect(screen.getByTestId("book-lead").textContent).toBe("2026 年，汐月ミナ有");
+    expect(screen.getByRole("heading", { name: "2026 年有 168 天開台" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "2026 年有 168 天開台" })).toBeInTheDocument();
+    expect(dotsIn(post.container)).toHaveLength(365);
+    for (const gone of [/Twitch/, /播最久/, /開得最多/, /連開/]) expect(screen.queryByText(gone)).toBeNull();
+    expect(screen.queryByTestId("book-streak")).toBeNull();
+    expect(screen.queryByTestId("book-busiest")).toBeNull();
+    // Without the sentence there is no mark for it, but the book keeps its band and its ring.
+    expect(post.container.querySelector("[data-testid='busiest-mark']")).toBeNull();
+    expect(bandsIn(post.container)).toHaveLength(1);
+    expect(post.container.querySelectorAll("[data-testid='busiest-ring']")).toHaveLength(1);
+    expect(post.container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
   });
 
-  it("makes the cells of a post shorter than square, to leave the room that a post does not have", () => {
-    const post = render(calendarCard("post"));
-    expect(dayOf("2026-03-05")).toHaveClass("h-[5px]");
-    expect(dayOf("2026-03-05")).not.toHaveClass("aspect-square");
-    post.unmount();
-    render(calendarCard("story"));
-    expect(dayOf("2026-03-05")).toHaveClass("aspect-square");
-  });
-});
-
-describe("the calendar card of a month", () => {
-  const month = () => recapContext(monthDocument());
-  const dayOf = (date: string) => screen.getByTestId(`day-${date}`);
-
-  it("shows the streak as the headline and one grid of the days of the month, each with its number", () => {
-    render(calendarCard("page", month()));
-    expect(screen.getByText("月曆")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "最長連續開了 8 天" })).toBeInTheDocument();
-    expect(byWholeText("11/14 到 11/21 天天開台。")).toBeInTheDocument();
-    expect(screen.getAllByTestId("calendar-month")).toHaveLength(1);
-    const days = screen.getAllByTestId(/^day-/);
-    expect(days).toHaveLength(30);
-    expect(days.map((day) => day.textContent)).toEqual(Array.from({ length: 30 }, (_, index) => String(index + 1)));
-  });
-
-  it("has no month name, busiest-month badge or table, which a month does not have", () => {
-    render(calendarCard("page", month()));
-    expect(screen.queryByTestId("month-name")).toBeNull();
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(within(screen.getByTestId("calendar-month")).queryByText(/場/)).toBeNull();
-  });
-
-  it("starts the weeks on a Sunday: 11/1 is the first cell, and the last week is padded to seven", () => {
-    render(calendarCard("page", month()));
-    const grid = screen.getByTestId("calendar-month").querySelector(".grid-cols-7")!;
-    expect(grid.children).toHaveLength(35);
-    expect([...grid.children].indexOf(dayOf("2026-11-01"))).toBe(0);
-    expect([...grid.children].indexOf(dayOf("2026-11-30"))).toBe(29);
+  // An image is drawn from a copy of its frame that is laid out in whole pixels: dots of 5.5 px came out 5 and 6 px wide in turn, and one of 6.02 px
+  // came out 7 (measured in the task's images). The frames are of a fixed width, so their dots are whole pixels, and so is the room round the ring.
+  it("draws the story as the page is, with dots of whole pixels, and the post smaller: the number, the rows and the dots", () => {
+    /** The size in px that a class of the element gives its width: `w-[6px]`, or `max-w-[7px]` beside `w-full`. */
+    const widthOf = (element: Element) => Number(/(?:^|\s)(?:max-)?w-\[(\d+(?:\.\d+)?)px\]/.exec(element.className)![1]);
+    const heightOf = (element: Element) => Number(/(?:^|\s)h-\[(\d+(?:\.\d+)?)px\]/.exec(element.className)![1]);
+    const page = render(bookCard("page"));
+    expect(dayOf("2026-01-01")).toHaveClass("w-full", "max-w-[7px]");
+    page.unmount();
+    const story = render(bookCard("story"));
+    expect(within(screen.getByRole("heading", { name: "2026 年有 168 天開台" })).getByText("168")).toHaveClass("text-[76px]");
+    expect(heightOf(rowsOf()[0]!)).toBe(12);
+    expect(dayOf("2026-01-01")).toHaveClass("w-[6px]");
+    expect(dayOf("2026-01-01")).not.toHaveClass("w-full");
+    expect(story.container.querySelector("[data-testid='busiest-ring']")).toHaveClass("-inset-[3px]");
+    story.unmount();
+    const post = render(bookCard("post"));
+    expect(within(screen.getByRole("heading", { name: "2026 年有 168 天開台" })).getByText("168")).toHaveClass("text-[60px]");
+    expect(heightOf(rowsOf()[0]!)).toBeLessThan(12);
+    expect(widthOf(dayOf("2026-01-01"))).toBe(5);
+    expect(rowsOf()[0]!.parentElement).toHaveClass("gap-y-[3px]");
+    expect(post.container.querySelector("[data-testid='busiest-ring']")).toHaveClass("-inset-[3px]");
+    // Every size of a dot, a row and the room between rows in an image is a whole number of pixels.
+    for (const mode of ["story", "post"] as const) {
+      const { container, unmount } = render(bookCard(mode));
+      const looks = [...container.querySelectorAll("[data-testid^='day-'], [data-testid='book-row'], [data-testid='busiest-ring']")].map((element) => element.className).join(" ");
+      expect(looks.match(/(?:^|\s)-?(?:w|h|max-w|inset|gap-y)-\[\d+\.\d+px\]/g), mode).toBeNull();
+      unmount();
+    }
   });
 
-  it("draws each day a cell of about 40 px: square, 7 across, with its number in a color that can be read on its fill", () => {
-    render(calendarCard("page", month()));
-    const grid = screen.getByTestId("calendar-month").querySelector(".grid-cols-7")!;
-    expect(grid).toHaveClass("grid", "gap-1");
-    const cell = dayOf("2026-11-14");
-    expect(cell).toHaveClass("aspect-square", "text-[12px]", "font-bold", "rounded-[8px]", "bg-[#F472B6]");
-    // The darkest pink takes white, the lighter ones the night, a day with no stream the light of the text on the panel.
-    expect(dayOf("2026-11-01")).toHaveClass("bg-[#EC4899]", "text-[#0B0818]");
-    expect(dayOf("2026-11-22")).toHaveClass("bg-[#FCE7F3]", "text-[#0B0818]");
-    expect(dayOf("2026-11-02")).toHaveClass("bg-[rgba(255,255,255,0.08)]", "text-[#CBD5E1]");
+  // Spec §12: no text under 11 px on the page, or under 10 px in an image, where a pixel is three of the picture.
+  it.each(MODES)("sets no text under the least size, in the %s", (mode) => {
+    for (const ctx of [recapContext(), named(NAME_BEYOND)]) {
+      const { container, unmount } = render(bookCard(mode, ctx));
+      expectNoTextUnder(container, mode === "page" ? 11 : 10, mode);
+      unmount();
+    }
   });
 
-  it("sets the number of the darkest pink in white, which is what reads on it", () => {
-    const doc = monthDocument();
-    doc.calendar!.dayMinutes[1] = 60; // 11/2, which had no stream: one hour is level 1
-    render(calendarCard("page", recapContext(doc)));
-    expect(dayOf("2026-11-02")).toHaveClass("bg-[#DB2777]", "text-white");
+  // A name is set as the rhythm card's lead and the month's stamp card's title bar set it (NameLead). Every name that is published is set whole,
+  // up to the longest (NAME_22). A wider name than 7 full-width characters sets the post's lead a step smaller, 14 px for 15, and the title a step
+  // smaller in every mode; the title then takes a second line where it needs one, and the bar grows with it. Only a name beyond the longest cuts
+  // the lead, to two lines on the page and in a story and one in a post, and the title, to two lines, with the whole of each in its `title`.
+  it.each(MODES)("sets a long name whole, a step smaller, and cuts only a name beyond the longest that is published, in the %s", (mode) => {
+    const [full, long] = { page: ["text-[18px]", "text-[18px]"], story: ["text-[18px]", "text-[18px]"], post: ["text-[15px]", "text-[14px]"] }[mode];
+    const [fullTitle, longTitle] = { page: ["text-[14px]", "text-[12px]"], story: ["text-[14px]", "text-[12px]"], post: ["text-[12px]", "text-[11px]"] }[mode];
+    for (const [name, size, titleSize] of [["汐月ミナ", full!, fullTitle!], [NAME_22, long!, longTitle!]] as const) {
+      const { unmount } = render(bookCard(mode, named(name)));
+      const lead = screen.getByTestId("book-lead");
+      expect(lead.textContent, name).toBe(`2026 年，${name}有`);
+      expect(lead.className.match(/text-\[\d+px\]/g), name).toEqual([size]);
+      expect(lead.className, name).not.toMatch(/line-clamp/);
+      expect(lead, name).not.toHaveAttribute("title");
+      const title = screen.getByTitle(`${name} 集點冊`);
+      expect(title.textContent, name).toBe(`${name.replace(" /", "\u00a0/")} 集點冊`);
+      expect(title.className.match(/text-\[\d+px\]/g), name).toEqual([titleSize]);
+      expect(title, name).toHaveClass("min-w-0", ...HEADLINE.split(" "));
+      expect(title.className, name).not.toMatch(/truncate|line-clamp|text-ellipsis|overflow-|whitespace-/);
+      const bar = screen.getByTestId("book-bar");
+      expect(bar.className, name).toMatch(/(?:^|\s)min-h-/);
+      expect(bar.className, name).not.toMatch(/(?:^|\s)h-\d/);
+      unmount();
+    }
+    render(bookCard(mode, named(NAME_BEYOND)));
+    const lead = screen.getByTestId("book-lead");
+    expect(lead).toHaveClass(long!, mode === "post" ? "line-clamp-1" : "line-clamp-2");
+    expect(lead).toHaveAttribute("title", `2026 年，${NAME_BEYOND}有`);
+    expect(lead.childElementCount).toBe(0);
+    const title = screen.getByTitle(`${NAME_BEYOND} 集點冊`);
+    expect(title).toHaveClass(longTitle!, "line-clamp-2", "break-keep");
+    expect(title.childElementCount).toBe(0);
+    expect(title.textContent).toBe(`${NAME_BEYOND.replace(" /", "\u00a0/")} 集點冊`);
   });
 
-  it("outlines the eight days of the streak, and tells the hours of a day that is pressed", async () => {
-    render(calendarCard("page", month()));
-    const outlined = screen.getAllByTestId(/^day-/).filter((day) => day.classList.contains("outline-[#F8FAFC]"));
-    expect(outlined.map((day) => day.textContent)).toEqual(["14", "15", "16", "17", "18", "19", "20", "21"]);
-    await userEvent.click(dayOf("2026-11-14"));
-    expect(byWholeText("11/14（六）· 4.0 小時")).toBeInTheDocument();
-    expect(dayOf("2026-11-14")).toHaveAttribute("data-streak", "true");
-    expect(dayOf("2026-11-22")).toHaveAttribute("data-streak", "false");
+  it("hides the picture of the star from a screen reader, and draws the mockup's one gold star", () => {
+    const { container } = render(bookCard("page"));
+    expectSparkles(container, 1, 1);
+    const star = container.querySelector("[data-sparkle]")!;
+    expect(star).toHaveAttribute("aria-hidden", "true");
+    // The light card keeps the yellows of its mockup.
+    expect(star.getAttribute("style")).toMatch(/fill:\s*(?:#FBBF24|rgb\(251,\s*191,\s*36\))/i);
   });
 
-  it("explains the colors with the same legend", () => {
-    render(calendarCard("page", month()));
-    for (const text of ["沒開台", "播得少", "播得多", "連續開台"]) expect(screen.getByText(text)).toBeInTheDocument();
+  // The colours of the card are the roles of the palette, whatever the palette; the only ones it writes itself are the amber of the ring and
+  // white. Spec §12: no bold, and a share image has no shadow, no backdrop, no blend and no clipped gradient.
+  it.each(MODES)("is made of the palette's roles and the fixed colours alone, with nothing an image cannot draw, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(yearEdgeDocument())]) {
+      const { container, unmount } = render(bookCard(mode, ctx));
+      expectOnlyRolesAndFixedColours(container);
+      expectImageSafe(container, mode);
+      unmount();
+    }
   });
 
-  it.each(["story", "post"] as const)("draws the %s image of a month with no tip and nothing to press", async (mode) => {
-    const { container } = render(calendarCard(mode, month()));
-    expect(screen.getAllByTestId(/^day-/)).toHaveLength(30);
-    expect(screen.queryByTestId("chart-tip")).toBeNull();
-    expect(container.querySelectorAll("a, button")).toHaveLength(0);
-    await userEvent.click(dayOf("2026-11-14"));
-    expect(container.textContent).not.toContain("4.0 小時");
-  });
-
-  it("makes the cells of a post shorter than square", () => {
-    render(calendarCard("post", month()));
-    expect(dayOf("2026-11-14")).toHaveClass("h-[22px]");
-    expect(dayOf("2026-11-14")).not.toHaveClass("aspect-square");
-  });
-
-  it("names the days that ran when the streak is short, and the days of a month with no streak at all", () => {
-    const doc = monthDocument();
-    doc.calendar!.streak = { days: 2, from: "2026-11-14", to: "2026-11-15" };
-    render(calendarCard("page", recapContext(doc)));
-    expect(screen.getByRole("heading", { name: "11 月有 17 天開台" })).toBeInTheDocument();
-    expect(screen.queryByText(/天天開台/)).toBeNull();
+  it("is the card the deck draws for the calendar of a year, on the light surface", () => {
+    const ctx = recapContext();
+    const view = cardViews(ctx).find((candidate) => candidate.id === "calendar")!;
+    expect(view).toMatchObject({ variant: "book", label: "集點冊" });
+    expect(surfaceOf(view)).toBe("light");
+    render(<CardBody view={view} mode="page" ctx={ctx} />);
+    expect(screen.getByTestId("stampbook")).toHaveClass("text-surface-fg");
+    expect(screen.getByTestId("book")).toBeInTheDocument();
   });
 });
 
 describe("the cards together", () => {
   const CARDS: Record<string, (ctx: RecapContext, mode: CardMode) => ReactElement> = {
     rhythm: (ctx, mode) => rhythmCard(mode, ctx),
-    calendar: (ctx, mode) => calendarCard(mode, ctx),
+    calendar: (ctx, mode) => bookCard(mode, ctx),
     longest: (ctx, mode) => longestCard(mode, ctx),
     night: (ctx, mode) => nightCard(mode, ctx),
   };
   /** The cards that draw a picture of a stream (a ticket's thumbnail or avatar), which an image of the card has to wait for. */
   const PICTURED = ["longest"];
-  /** A month has no rhythm card, so only the cards it has are drawn from it. */
+  /**
+   * A month has no rhythm card, and its calendar is the stamp card (cards-stamps.test.tsx), so only the cards it has here are drawn from it. The stamp
+   * book is drawn from the edge year as well, which has no records and is covered from 2/1.
+   */
   const contexts = (id: string): [string, RecapContext][] =>
-    id === "rhythm" ? [["the year", recapContext()]] : [["the year", recapContext()], ["a month", recapContext(monthDocument())]];
+    id === "rhythm" ? [["the year", recapContext()]]
+      : id === "calendar" ? [["the year", recapContext()], ["the edge year", recapContext(yearEdgeDocument())]]
+        : [["the year", recapContext()], ["a month", recapContext(monthDocument())]];
 
   // UI §7.4: the story image shows what the page does, as plain text, and the post image never shows more than the story.
   it.each(Object.keys(CARDS))("shows the %s image no more than the page, and the post no more than the story", (id) => {
@@ -835,36 +1059,19 @@ describe("the panel classes", () => {
     expect(PANEL).toBe("border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)]");
     expect(PANEL_PILL).toBe("rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[rgba(255,255,255,0.08)]");
   });
-
-  // The cover and the totals are drawn on their own surfaces now (Task 8), and so is the summary, which is the collector's card (Task 12), with the
-  // palette's colours: they have no panel of the night's. Nor has the rhythm (release 2's Task 4), whose chart is on a white panel of its own.
-  it("are what every card that has a panel or a pill is made with", () => {
-    const cards: [string, ReactElement][] = [
-      ["calendar", calendarCard("page")],
-    ];
-    for (const [id, card] of cards) {
-      const { container, unmount } = render(card);
-      const made = [...container.querySelectorAll("[class]")].filter((element) => {
-        const classes = element.getAttribute("class") ?? "";
-        return classes.includes(PANEL) || classes.includes(PANEL_PILL);
-      });
-      expect(made.length, id).toBeGreaterThan(0);
-      unmount();
-    }
-  });
 });
 
 describe("the card body", () => {
-  it("draws the rhythm, the calendar, the longest stream and the late night from their views", () => {
+  it("draws the rhythm, the stamp book, the longest stream and the late night from their views", () => {
     const ctx = recapContext();
     const rhythm = render(<CardBody view={rhythmView(ctx)} mode="page" ctx={ctx} />);
     expect(screen.getByRole("heading", { name: "最常在晚上 9 點開台" })).toBeInTheDocument();
     expect(screen.getByTestId("hour-bar-22")).toBeInTheDocument();
     rhythm.unmount();
-    const calendar = render(<CardBody view={calendarView(ctx)} mode="page" ctx={ctx} />);
-    expect(screen.getByRole("heading", { name: "最長連續開了 14 天" })).toBeInTheDocument();
-    expect(screen.getAllByTestId("calendar-month")).toHaveLength(12);
-    calendar.unmount();
+    const book = render(<CardBody view={stampBookView(ctx)} mode="page" ctx={ctx} />);
+    expect(screen.getByRole("heading", { name: "2026 年有 168 天開台" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("book-row")).toHaveLength(12);
+    book.unmount();
     const longest = render(<CardBody view={longestView(ctx)} mode="page" ctx={ctx} />);
     expect(screen.getByRole("heading", { name: "11.6 小時" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "看這一場" })).toBeInTheDocument();
@@ -876,7 +1083,7 @@ describe("the card body", () => {
 
   it("passes the mode on to each card", () => {
     const ctx = recapContext();
-    for (const view of [rhythmView(ctx), calendarView(ctx), longestView(ctx), nightView(ctx)!]) {
+    for (const view of [rhythmView(ctx), stampBookView(ctx), longestView(ctx), nightView(ctx)!]) {
       const { container, unmount } = render(<CardBody view={view} mode="story" ctx={ctx} />);
       expect(container.querySelectorAll("a, button")).toHaveLength(0);
       expect(screen.queryByTestId("chart-tip")).toBeNull();
