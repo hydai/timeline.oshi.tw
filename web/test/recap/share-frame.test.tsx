@@ -361,9 +361,10 @@ describe("who it is", () => {
     doc.channel.displayName = "汐月ミナ 2 號機 / Shiozuki Mina 2nd Season Official";
     const identity = within(frame("post", "rhythm", recapContext(doc))).getByTestId("share-identity");
     const name = identity.querySelector<HTMLElement>(".line-clamp-2")!;
-    // A clamp holds nothing but text (Ruling R39), so the number is held to its unit by a no-break space and not by a span.
+    // A clamp holds nothing but text (Ruling R39), so the number is held to its unit by a no-break space and not by a span, and so is the
+    // slash to the character before it (M6).
     expect(name.childElementCount).toBe(0);
-    expect(name.textContent).toBe("汐月ミナ 2\u00a0號機 / Shiozuki Mina 2nd Season Official");
+    expect(name.textContent).toBe("汐月ミナ 2\u00a0號機\u00a0/ Shiozuki Mina 2nd Season Official");
     expect(name).toHaveClass("text-balance", "break-keep");
   });
 
@@ -664,19 +665,20 @@ describe("the landscape image", () => {
     const whole = within(landscape(named(NAME_22))).getByTestId("landscape-name");
     expect(whole).toHaveClass("text-balance", "break-keep", "wrap-anywhere");
     expect(whole).not.toHaveClass("line-clamp-2");
-    expect(whole.textContent).toBe(NAME_22);
+    // M6: the space before the slash is a no-break space, so that no line starts with the slash.
+    expect(whole.textContent).toBe(NAME_22.replace(" /", "\u00a0/"));
     cleanup();
     const beyond = within(landscape(named(NAME_BEYOND))).getByTestId("landscape-name");
     expect(beyond).toHaveClass("line-clamp-2", "text-balance", "break-keep", "wrap-anywhere");
     expect(beyond.childElementCount).toBe(0);
-    expect(beyond.textContent).toBe(NAME_BEYOND);
+    expect(beyond.textContent).toBe(NAME_BEYOND.replace(" /", "\u00a0/"));
     expect(beyond).toHaveAttribute("title", NAME_BEYOND);
   });
 
   it("holds a number in a long name to its unit, in the same piece of text", () => {
     const name = within(landscape(named("星見ミナ 2 號機 / Mina Unit 2"))).getByTestId("landscape-name");
     expect(name.childElementCount).toBe(0);
-    expect(name.textContent).toBe("星見ミナ 2 號機 / Mina Unit 2");
+    expect(name.textContent).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2");
   });
 
   it("draws the channel's initial where the avatar is not there", () => {

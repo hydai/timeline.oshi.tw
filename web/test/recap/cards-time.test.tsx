@@ -935,7 +935,8 @@ describe("the stamp card of a month", () => {
       for (const name of NAMES_UP_TO_LONGEST) {
         const { unmount } = render(stampsCard(mode, named(name)));
         const title = titleOf(name);
-        expect(title.textContent, name).toBe(`${name} 集點卡`);
+        // M6: the space before a slash is a no-break space, so that no line starts with the slash.
+        expect(title.textContent, name).toBe(`${name.replace(" /", "\u00a0/")} 集點卡`);
         expect(title.className, name).not.toMatch(/truncate|line-clamp|text-ellipsis|text-clip|overflow-|whitespace-/);
         // It wraps between words, balanced, as a headline does (R25): never inside a run of kana or Chinese characters, and inside a run
         // only where the run cannot fit a line, which no published name does here.
@@ -958,7 +959,7 @@ describe("the stamp card of a month", () => {
       expect(title).toHaveAttribute("title", `${NAME_BEYOND} 集點卡`);
       // The clamp of an image shows its 「…」 only on an element that holds nothing but text.
       expect(title.children).toHaveLength(0);
-      expect(title.textContent).toBe(`${NAME_BEYOND} 集點卡`);
+      expect(title.textContent).toBe(`${NAME_BEYOND.replace(" /", "\u00a0/")} 集點卡`);
     });
 
     // R25. Spec §12: a line breaks only between words, with `keep-all` for CJK. A text that carries the VTuber's name takes the line breaking of

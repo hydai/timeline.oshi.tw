@@ -1134,14 +1134,15 @@ describe("the collector's card", () => {
     expect(clamped).toHaveClass("line-clamp-2", "text-balance");
     expect(clamped).toHaveAttribute("title", NAME_BEYOND);
     expect(clamped.childElementCount).toBe(0);
-    expect(clamped.textContent).toBe(NAME_BEYOND);
+    // M6: the space before the slash is a no-break space, so that no line starts with the slash.
+    expect(clamped.textContent).toBe(NAME_BEYOND.replace(" /", "\u00a0/"));
     beyond.unmount();
     render(collector(mode, named(NAME_22)));
     const whole = screen.getByTestId("summary-name");
     expect(whole).not.toHaveClass("line-clamp-2");
     expect(whole).toHaveClass("text-balance");
     expect(whole).toHaveAttribute("title", NAME_22);
-    expect(whole.textContent).toBe(NAME_22);
+    expect(whole.textContent).toBe(NAME_22.replace(" /", "\u00a0/"));
     expect(screen.getByRole("heading")).toHaveAttribute("aria-label", `${NAME_22}的 2026 年 11 月`);
   });
 
@@ -1159,7 +1160,7 @@ describe("the collector's card", () => {
     render(collector("page", named("星見ミナ 2 號機 / Mina Unit 2")));
     const name = screen.getByTestId("summary-name");
     expect(name.childElementCount).toBe(0);
-    expect(name.textContent).toBe("星見ミナ 2 號機 / Mina Unit 2");
+    expect(name.textContent).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2");
     // The label of the heading and the title are the plain words.
     expect(screen.getByRole("heading")).toHaveAttribute("aria-label", "星見ミナ 2 號機 / Mina Unit 2的 2026 年 11 月");
     expect(name).toHaveAttribute("title", "星見ミナ 2 號機 / Mina Unit 2");

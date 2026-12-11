@@ -196,6 +196,32 @@ describe("NoBreakUnits", () => {
     }
   });
 
+  // M6 (ledger L237): a name of two spellings has a slash between them, 「汐月ルナル / Shiotsu Runaru」, and a line broke at the space before
+  // the slash and started with it. The character before that space is held to the slash, as the two before a closing bracket are held to it,
+  // so that a line breaks after the slash instead, and the slash ends the line of the spelling before it. A number keeps its unit.
+  const SLASHES: Array<[string, string[]]> = [
+    ["汐月ルナル / Shiotsu Runaru", ["ル /"]],
+    ["汐月ミナ / 夜更部", ["ナ /"]],
+    ["汐月ミナ 2 號機 / Mina", ["2 號", "機 /"]],
+    ["汐月ミナ 2 號 / Mina", ["2 號 /"]],
+    ["A / B / C", ["A /", "B /"]],
+    ["夜更部🌙 / Yofukebu", ["🌙 /"]],
+  ];
+
+  it.each(SLASHES)("holds a slash with a space before it to the character before that space, in 「%s」, so that no line starts with it", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+  });
+
+  it("leaves a slash as it is where no space comes before it, or nothing comes before the space: a line does not break before it", () => {
+    for (const text of ["timeline.oshi.tw/recap/mina", "AC/DC", "N 場紀念／N 小時紀念", " / 開頭"]) {
+      const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
+      expect(container.querySelectorAll("span"), text).toHaveLength(0);
+      unmount();
+    }
+  });
+
   it("leaves a closing bracket with nothing before it as it is", () => {
     const { container } = render(<p><NoBreakUnits text=" 〉" /></p>);
     expect(container.querySelectorAll("span")).toHaveLength(0);
@@ -320,12 +346,22 @@ describe("glueUnits", () => {
     }
   });
 
+  // M6: the space before a name's slash is a no-break space, where the component holds the character before it to the slash: a line breaks
+  // after the slash, and never starts with it.
+  it("writes a no-break space before a slash that has a space and a character before it, and leaves every other slash as it is", () => {
+    expect(glueUnits("汐月ルナル / Shiotsu Runaru")).toBe(`汐月ルナル${NBSP}/ Shiotsu Runaru`);
+    expect(glueUnits("A / B / C")).toBe(`A${NBSP}/ B${NBSP}/ C`);
+    expect(glueUnits("汐月ミナ 2 號機 / Mina")).toBe(`汐月ミナ 2${NBSP}號機${NBSP}/ Mina`);
+    for (const text of ["timeline.oshi.tw/recap/mina", "AC/DC", "N 場紀念／N 小時紀念", " / 開頭"]) expect(glueUnits(text)).toBe(text);
+  });
+
   it("holds the same pairs as the component does, which holds the unit by a span that does not wrap and writes no word joiner", () => {
     const viaSpans = (text: string) => {
       const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
       expect(container.textContent).not.toContain(WJ);
       const written = [...container.firstElementChild!.childNodes]
-        .map((node) => (node instanceof HTMLElement ? node.textContent!.replace(" ", NBSP) : node.textContent))
+        // Every space in a held run is one that a line does not break at: a number's, and the one before a slash (「2 號 /」 has both).
+        .map((node) => (node instanceof HTMLElement ? node.textContent!.replaceAll(" ", NBSP) : node.textContent))
         .join("");
       unmount();
       return written;
@@ -334,7 +370,7 @@ describe("glueUnits", () => {
       "最常在晚上 9 點開台", "等於不吃不睡，連續播了 21 天又 8 小時", "2026 年 11 月直播回顧", "YouTube 全年 · Twitch 10/1 起", "累計 1,000,000 場",
       "12/28 在 timeline 上累計到 5,000 小時", "10/1 到 12/31 的直播", "來了 4.1 小朋友", "出道 3 週年，那天播了 8 小時", "過了 2 週末，才滿 3 週年",
       "8/15（六）19:00 開台〈【3 週年】3D 新衣裝初公開 × 3 週年紀念〉", "第 3, 5 場", "往上滑，一張一張看", "",
-      "【雜談】12月的最後一天，24小時耐久", "12月 和 12 月",
+      "【雜談】12月的最後一天，24小時耐久", "12月 和 12 月", "汐月ルナル / Shiotsu Runaru", "汐月ミナ 2 號 / Mina", "A / B / C",
     ]) {
       // The joiner is the one difference: it is invisible, and the pairs are the same.
       expect(glueUnits(text).replaceAll(WJ, "")).toBe(viaSpans(text));

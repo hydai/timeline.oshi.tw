@@ -42,8 +42,8 @@ describe("the landscape headline, written for its lines", () => {
     expect(headline("汐月ミナ", "的 2026 年 11 月")).toBe("汐月ミナ的\u00a02026\u00a0年\u00a011\u00a0月");
   });
 
-  it("holds a number in the name to its unit, and leaves the other spaces of the name plain", () => {
-    expect(headline("星見ミナ 2 號機 / Mina Unit 2", "的 2026")).toBe("星見ミナ 2\u00a0號機 / Mina Unit 2的\u00a02026");
+  it("holds a number in the name to its unit and its slash to the character before it, and leaves the other spaces of the name plain", () => {
+    expect(headline("星見ミナ 2 號機 / Mina Unit 2", "的 2026")).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2的\u00a02026");
   });
 
   it("holds the two characters of 「週年」 and 「小時」 to each other with a word joiner, or with the one that a link preview asks for", () => {
