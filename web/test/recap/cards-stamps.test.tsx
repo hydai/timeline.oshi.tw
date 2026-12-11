@@ -10,7 +10,7 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { stampsView } from "@/lib/recap/views/time";
 import { NAME_BEYOND, monthDocument, recapContext } from "../fixtures/recap";
-import { stubBrowser } from "./card-helpers";
+import { NOT_IN_AN_IMAGE, stubBrowser } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
@@ -567,7 +567,8 @@ describe("the stamp card of a month", () => {
     for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"]).toContain(hex);
     const rgbs = [...written.matchAll(/rgba?\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
     for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)"]).toContain(rgb);
-    expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|\bshadow|backdrop|mix-blend|bg-clip|recap-gradient-text|text-shadow|filter|blur/);
+    expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|filter|blur/);
+    expect(written).not.toMatch(NOT_IN_AN_IMAGE);
   });
 
   it("draws every stamp of a month of six rows too, in every mode", () => {

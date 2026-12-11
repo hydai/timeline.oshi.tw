@@ -8,9 +8,18 @@ import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import type { DeckCardId, RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView, type CardView } from "@/lib/recap/views/labels";
 import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument } from "../fixtures/recap";
-import { expectOnlyRolesAndFixedColours, sizesIn, styleSizesIn } from "./card-helpers";
+import {
+  RING_UTILITY,
+  expectImageSafe,
+  expectNoTextUnder,
+  expectOnlyRolesAndFixedColours,
+  expectSparkles,
+  namingWhatAnImageCannotHave,
+  sizesIn,
+  styleSizesIn,
+} from "./card-helpers";
 import { allDeclarationsOf, selectorsContaining } from "./css";
-import { byWholeText } from "./text-queries";
+import { byWholeText, textsOf } from "./text-queries";
 import { untitledMonthDocument } from "./untitled-month";
 
 // The frame every share image shares (spec §11): the card itself on its own surface, with who it is on top and the address and the note
@@ -297,7 +306,7 @@ describe("the header", () => {
       for (const view of cardViews(ctx)) {
         const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
         expect(within(container).queryByTestId("share-header"), `${view.id} ${size}`).toBeNull();
-        expect(container.outerHTML, `${view.id} ${size}`).not.toMatch(/recap-gradient-text|shadow-|backdrop-|mix-blend|bg-clip|background-clip/);
+        expectImageSafe(container, `${view.id} ${size}`);
         expect(within(container).queryByText("timeline.oshi.tw")).toBeNull();
         cleanup();
       }
@@ -310,7 +319,7 @@ describe("the header", () => {
     for (const context of [ctx, monthCtx]) {
       const { container } = render(<ShareFrame ctx={context} size="landscape" view={viewOf("summary", context)} />);
       expect(within(container).queryByTestId("share-header")).toBeNull();
-      expect(container.outerHTML).not.toMatch(/recap-gradient-text|shadow-|backdrop-|mix-blend|bg-clip|background-clip/);
+      expectImageSafe(container);
       expect(within(container).getByTestId("landscape-hours").firstElementChild).toHaveClass("recap-num", "text-recap-strong");
       cleanup();
     }
@@ -773,7 +782,7 @@ describe("no box-shadow", () => {
         frames += 1;
         expect(container.innerHTML, where).not.toMatch(/shadow/i);
         // A ring utility is a box-shadow too (`ring-2`, `inset-ring`): it does not say "shadow" anywhere in the markup.
-        const rings = [...container.querySelectorAll("[class]")].flatMap((element) => [...element.classList].filter((token) => /^(?:[\w-]+:)*(?:inset-)?ring(?:-|$)/.test(token)));
+        const rings = [...container.querySelectorAll("[class]")].flatMap((element) => [...element.classList].filter((token) => RING_UTILITY.test(token)));
         expect(rings, where).toEqual([]);
       });
     }
@@ -783,7 +792,7 @@ describe("no box-shadow", () => {
   it("catches a ring utility, which is a box-shadow that does not say so", () => {
     const element = document.createElement("div");
     element.className = "rounded-full focus-visible:ring-2 inset-ring-1 ring-white/10 ringed";
-    const rings = [...element.classList].filter((token) => /^(?:[\w-]+:)*(?:inset-)?ring(?:-|$)/.test(token));
+    const rings = [...element.classList].filter((token) => RING_UTILITY.test(token));
     expect(rings).toEqual(["focus-visible:ring-2", "inset-ring-1", "ring-white/10"]);
   });
 
@@ -862,11 +871,10 @@ describe("the browser's text size", () => {
 });
 
 describe("no backdrop-filter", () => {
-  // UI §11: snapdom draws a hole where one is.
+  // UI §11: snapdom draws a hole where one is. The frame is held to the whole of what an image cannot have, a backdrop among it.
   it("is nowhere in the frame", () => {
     for (const size of ["story", "post", "landscape"] as const) {
-      const node = frame(size, "summary");
-      expect(node.outerHTML).not.toMatch(/backdrop/);
+      expectImageSafe(frame(size, "summary"));
       cleanup();
     }
   });
@@ -875,107 +883,47 @@ describe("no backdrop-filter", () => {
 // Task 14's guards on the share images of a month. A frame is a picture that snapdom draws and the reader keeps (spec §11, §12), so what the
 // cards put in it is held to what snapdom can draw and to the smallest type that an image has, for every card of a month and each frame it
 // has, whatever a later task redraws. Each frame is drawn on its own, as the share panel's stage draws it, and never inside a page card's
-// `[data-motion]`: a frame draws the final state, which a page card that is still counting does not.
+// `[data-motion]`: a frame draws the final state, which a page card that is still counting does not. The guards themselves are in card-helpers.ts.
 describe("the share images of a month", () => {
-  /** What an element says about how it looks, as the markup has it: its classes and its inline style. */
-  const lookOf = (element: Element) => `${element.getAttribute("class") ?? ""} ${element.getAttribute("style") ?? ""}`;
-
-  /**
-   * What no image can have, which snapdom draws as a hole, a block or a box of text (spec §11, §12): a shadow, a backdrop, a blend of colours
-   * and a gradient clipped to its text. `background-clip` is how an inline style says `bg-clip-text`.
-   */
-  const NOT_IN_AN_IMAGE = /shadow|backdrop|mix-blend|bg-clip-text|background-clip|recap-gradient-text/i;
-
-  /** The elements of a render, the root of it among them, that name something an image cannot have in a class or in an inline style, with what they name. */
-  const namingWhatAnImageCannotHave = (container: HTMLElement) =>
-    [...container.querySelectorAll("*")].flatMap((element) => {
-      const named = NOT_IN_AN_IMAGE.exec(lookOf(element));
-      return named ? [`<${element.tagName.toLowerCase()}> names ${named[0]}`] : [];
-    });
-
-  /** The sizes in px that an element names for its own text: its `text-[Npx]` classes (a variant's too) and an inline `font-size`. */
-  const sizesNamedBy = (element: Element): number[] =>
-    [
-      ...(element.getAttribute("class") ?? "").matchAll(/\btext-\[(\d+(?:\.\d+)?)px\]/g),
-      ...(element.getAttribute("style") ?? "").matchAll(/\bfont-size:\s*(\d+(?:\.\d+)?)px/g),
-    ].map((match) => Number(match[1]));
-
-  /**
-   * The sizes that a piece of text is set in: what the nearest element at or above it that names a size says, since a size is inherited, up to
-   * the root of the render. `null` where none does, which is a text in the size of the page that it is drawn on.
-   */
-  function sizesOfText(text: Text, root: HTMLElement): number[] | null {
-    for (let element = text.parentElement; element !== null; element = element === root ? null : element.parentElement) {
-      const named = sizesNamedBy(element);
-      if (named.length > 0) return named;
-    }
-    return null;
-  }
-
-  /** Every piece of text of a render that has something in it, one for each text node, with the sizes it is set in. */
-  function textsSetIn(container: HTMLElement) {
-    const texts: Array<{ text: string; sizes: number[] | null }> = [];
-    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      const text = node.textContent!.trim();
-      if (text !== "") texts.push({ text, sizes: sizesOfText(node, container) });
-    }
-    return texts;
-  }
-
   it("is the nine cards that a month has, so that nothing below is an empty search", () => {
     expect(cardViews(monthCtx).map((view) => view.id)).toEqual(["cover", "tease", "totals", "calendar", "longest", "night", "bookends", "highlight", "summary"]);
   });
 
-  it("names no shadow, backdrop, blend or clipped gradient in a class or an inline style, in any frame of any card", () => {
+  it("names no shadow, ring, backdrop, blend or clipped gradient in a class or an inline style, in any frame of any card", () => {
     let frames = 0;
     let elements = 0;
     eachCard(monthCtx, (container, where) => {
       frames += 1;
       elements += container.querySelectorAll("*").length;
-      expect(namingWhatAnImageCannotHave(container), where).toEqual([]);
+      expectImageSafe(container, where);
     });
-    // Not an empty search: nine cards in a story and in a post, which is eighteen frames, and the summary's landscape image, which is the
-    // nineteenth, with some 800 elements in them.
+    // Not an empty search: a story and a post for every card of a month, and the summary's landscape image, with elements in them.
     expect(frames).toBe(19);
     expect(elements).toBeGreaterThan(500);
   });
 
-  // Spec §12: the smallest type of a frame is 10 px, which is 30 px of the image. A text is the size that its nearest element names, or the
-  // size of the element that it is inside, so every text node is read through the elements above it; and no element names a smaller size,
-  // whether it holds text of its own or only gives its size to what it holds.
+  // Spec §12: the smallest type of a frame is 10 px, which is 30 px of the image.
   it("sets no text under 10 px in any frame of any card", () => {
     let texts = 0;
-    let sized = 0;
     eachCard(monthCtx, (container, where) => {
-      for (const { text, sizes } of textsSetIn(container)) {
-        texts += 1;
-        if (sizes !== null) sized += 1;
-        for (const size of sizes ?? []) expect(size, `${where}: 「${text}」`).toBeGreaterThanOrEqual(10);
-      }
-      const named = [...sizesIn(container), ...styleSizesIn(container)];
-      expect(named.length, where).toBeGreaterThan(0);
-      for (const size of named) expect(size, where).toBeGreaterThanOrEqual(10);
+      texts += textsOf(container).length;
+      expectNoTextUnder(container, 10, where);
     });
-    // Not an empty search: some 330 pieces of text, each of which names the size that it is set in.
+    // Not an empty search: the frames hold pieces of text, and each frame names the sizes that it sets them in.
     expect(texts).toBeGreaterThan(200);
-    expect(sized).toBeGreaterThan(200);
   });
 
-  // Spec §6: a card has one to three four-point stars. The page is where they are counted, since a frame draws the same card with the same stars
-  // or fewer (a post has less room to put them round, R21).
+  // Spec §6: a card has one to three four-point stars, which are counted on the page.
   it("draws one to three sparkles on the page, on every card of a month", () => {
     for (const view of cardViews(monthCtx)) {
       const { container, unmount } = render(<CardBody view={view} mode="page" ctx={monthCtx} />);
-      const sparkles = container.querySelectorAll("[data-sparkle]").length;
-      expect(sparkles, view.id).toBeGreaterThanOrEqual(1);
-      expect(sparkles, view.id).toBeLessThanOrEqual(3);
+      expectSparkles(container, 1, 3, view.id);
       unmount();
     }
   });
 
   // What a guard looks for it must be able to find, so each is held to markup that has what it is looking for.
-  it("finds what it looks for: a shadow, a backdrop, a blend and a clipped gradient, in a class or in an inline style", () => {
+  it("finds what it looks for: a shadow, a ring, a backdrop, a blend and a clipped gradient, in a class or in an inline style", () => {
     const { container } = render(
       <div>
         <p className="shadow-md">a</p>
@@ -987,23 +935,28 @@ describe("the share images of a month", () => {
         <p style={{ backdropFilter: "blur(4px)" }}>g</p>
         <p style={{ mixBlendMode: "multiply" }}>h</p>
         <p style={{ backgroundClip: "text" }}>i</p>
-        <p className="text-[12px] rounded-full bg-recap-base" style={{ fontSize: 12 }}>fine</p>
+        <p className="inset-ring-1">j</p>
+        <p className="rounded-full max-[359px]:ring-2">k</p>
+        <p className="text-[12px] rounded-full bg-recap-base ringed spring-4" style={{ fontSize: 12 }}>fine</p>
       </div>,
     );
     expect(namingWhatAnImageCannotHave(container)).toEqual([
       "<p> names shadow",
       "<p> names backdrop",
       "<p> names mix-blend",
-      "<p> names bg-clip-text",
+      "<p> names bg-clip",
       "<p> names recap-gradient-text",
       "<p> names shadow",
       "<p> names backdrop",
       "<p> names mix-blend",
       "<p> names background-clip",
+      "<p> names inset-ring",
+      "<p> names ring",
     ]);
+    expect(() => expectImageSafe(container)).toThrow();
   });
 
-  it("finds what it looks for: a text under 10 px, whatever it is named by or inherits", () => {
+  it("finds what it looks for: a size under 10 px, named by a class or by an inline style, on a text or on what only gives its size to one", () => {
     const { container } = render(
       <div>
         <p className="text-[9.5px]">named</p>
@@ -1023,15 +976,10 @@ describe("the share images of a month", () => {
         </p>
       </div>,
     );
-    const texts = textsSetIn(container);
-    expect(texts).toEqual([
-      { text: "named", sizes: [9.5] },
-      { text: "styled", sizes: [9] },
-      { text: "inherited", sizes: [9] },
-      { text: "sized", sizes: [11] },
-      { text: "unsized", sizes: null },
-    ]);
-    expect(texts.filter(({ sizes }) => sizes?.some((size) => size < 10)).map(({ text }) => text)).toEqual(["named", "styled", "inherited"]);
     expect([...sizesIn(container), ...styleSizesIn(container)].filter((size) => size < 10)).toEqual([9.5, 9, 9]);
+    expect(() => expectNoTextUnder(container, 10)).toThrow();
+    expect(() => expectNoTextUnder(container, 9)).not.toThrow();
+    // A frame that names no size is one that the guard has not read, and it fails.
+    expect(() => expectNoTextUnder(render(<p>no size named</p>).container, 10)).toThrow();
   });
 });
