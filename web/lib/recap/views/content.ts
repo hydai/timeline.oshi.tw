@@ -1,32 +1,62 @@
 // The view models of the series, platforms and milestones cards (UI §6.7, §6.9 and §6.10). Each holds every string and chart
 // value its card shows, so the page, the share images and the share text cannot disagree. Each view narrows `id` to its own
 // card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
-import { BOTH_SEGMENT_MIN_SHARE } from "../config";
+import { BOOK_MIN_HEIGHT, BOTH_SEGMENT_MIN_SHARE } from "../config";
 import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, wholeHours } from "../format";
 import type { Crossed, MilestoneEntry, Period, PlatformCount, StreamRef } from "../types";
 import { periodWords, streamLink, windowStart, type CardBase, type RecapContext, type StreamLink } from "./context";
 
-/** One row of a bar list: its name, the number written at its right, and how long its bar runs, from 0 to 1. */
-export interface Bar { label: string; value: string; ratio: number }
+/**
+ * A book on the series card's shelf (spec §8.4): a show and its sessions, or a category and its hours. `height` is how tall it stands against
+ * the tallest book, from BOOK_MIN_HEIGHT to 1, and `value` is its own number all the same.
+ */
+export interface Book { name: string; value: string; height: number }
 
-/** The rows as bars, each as long as its amount is against the largest amount in the list (UI §6.7). */
-function barsOf(rows: { label: string; value: string; amount: number }[]): Bar[] {
-  const most = Math.max(0, ...rows.map((row) => row.amount));
-  return rows.map(({ label, value, amount }) => ({ label, value, ratio: most > 0 ? amount / most : 0 }));
+/** The shelf holds the top three shows, or categories (spec §8.4). */
+const SHELF_BOOKS = 3;
+
+/** The categories' pills are the top three and the rest as one. */
+const PILLED_CATEGORIES = 3;
+
+/** The top rows, most first, as books: each as tall as its amount against the first's, and never under BOOK_MIN_HEIGHT of it. */
+function booksOf(rows: { name: string; value: string; amount: number }[]): Book[] {
+  const tallest = rows[0]?.amount ?? 0;
+  return rows.slice(0, SHELF_BOOKS).map(({ name, value, amount }) => ({
+    name, value, height: tallest > 0 ? Math.max(BOOK_MIN_HEIGHT, amount / tallest) : 1,
+  }));
 }
 
 export interface SeriesView extends CardBase {
-  id: "series"; headlineUser: string; sub: string | null; series: Bar[]; categories: { heading: string; bars: Bar[] } | null;
+  id: "series";
+  /** Who the card is about, which the lead carries (NameLead). */
+  name: string;
+  /** 「2026 年，汐月ミナ最常開的是」, or 「2026 年，汐月ミナ」 when the big words are the site's headline. */
+  lead: string;
+  /** What the card sets large: 「〈深夜雜談〉」, or the headline 「在 Twitch 上最常播 Just Chatting」 when there is no show. */
+  big: string;
+  /** The part of `big` that is the VTuber's own words, the show in its brackets or the category, which ends it and the headline both. */
+  headlineUser: string;
+  /** Whether `big` opens with a show's bracket, which a card hangs in the margin so that the words line up with the lead; the site's headline has none. */
+  hang: boolean;
+  /** 「這一年開了 41 場。」, for a show only. */
+  sub: string | null;
+  /** One to three books: the shows by sessions, or the categories by minutes when there is no show. */
+  books: Book[];
+  /** What the shelf says to a screen reader: every book whole, with its number, which a spine may cut. */
+  shelfLabel: string;
+  /** Twitch's top three categories and the rest, beside the shows; none when the books are the categories already. */
+  categories: { heading: string; pills: { name: string; hours: string }[] } | null;
 }
 
 /**
- * The headline is the show that ran the most, or the Twitch category with the most time when there is no show (UI §6.7).
- * Each list runs longest first, and rows with the same number keep the order of the document, which is how the Worker
- * broke the tie. The categories end with 「其他」, the time of the ones that did not make the top.
+ * The show that ran the most, set large after a lead that says who, or the Twitch category with the most time when there is no show, which
+ * the site's headline names (spec §8.4). Shows and categories run most first, and rows with the same number keep the order of the
+ * document, which is how the Worker broke the tie. The shelf has the top three shows as books, or the top three categories when there is no
+ * show; beside shows, the categories are pills, the top three and 「其他」, which is the time of the rest and the time with no category.
  *
- * `headlineUser` is the part of the headline that is the VTuber's own words, the show in its brackets or the category, and it is
- * what ends the headline either way. A card sets it apart from the rest, which is fixed copy: a headline is broken for copy of
- * a known length, and these words can be anything up to 24 characters.
+ * `headlineUser` is the part of the big words that is the VTuber's own, the show in its brackets or the category, and it is what ends the
+ * big words and the headline either way. A card sets it apart from the rest, which is fixed copy: a headline is broken for copy of a known
+ * length, and these words can be anything up to 24 characters.
  */
 export function seriesView(ctx: RecapContext): SeriesView {
   const { doc } = ctx;
@@ -36,18 +66,26 @@ export function seriesView(ctx: RecapContext): SeriesView {
   const categories = [...content.twitchCategories].sort((a, b) => b.minutes - a.minutes);
   const [topShow] = series;
   const [topCategory] = categories;
+  const name = doc.channel.displayName;
+  const words = periodWords(doc.period);
 
   let headline: string;
   let headlineUser: string;
+  let lead: string;
   let sub: string | null;
+  let books: Book[];
   if (topShow) {
     headlineUser = `〈${topShow.tag}〉`;
     headline = `最常開的是${headlineUser}`;
-    sub = `${periodWords(doc.period).span}開了 ${formatCount(topShow.sessions)} 場。`;
+    lead = `${words.when}，${name}最常開的是`;
+    sub = `${words.span}開了 ${formatCount(topShow.sessions)} 場。`;
+    books = booksOf(series.map((show) => ({ name: show.tag, value: `${formatCount(show.sessions)} 場`, amount: show.sessions })));
   } else if (topCategory) {
     headlineUser = topCategory.name;
     headline = `在 Twitch 上最常播 ${headlineUser}`;
+    lead = `${words.when}，${name}`;
     sub = null;
+    books = booksOf(categories.map((category) => ({ name: category.name, value: hoursPhrase(category.minutes), amount: category.minutes })));
   } else {
     throw new Error("recap card series has no data");
   }
@@ -55,16 +93,17 @@ export function seriesView(ctx: RecapContext): SeriesView {
   // Twitch is in the data only from `coverage.twitch.from`, so a category list that starts later than the period says when.
   const twitchFrom = doc.coverage.twitch?.from;
   const heading = twitchFrom && twitchFrom > doc.period.from ? `Twitch 上的分類 · ${monthDay(twitchFrom)} 起` : "Twitch 上的分類";
-  const rest = content.twitchOtherMinutes;
+  const rest = categories.slice(PILLED_CATEGORIES).reduce((minutes, category) => minutes + category.minutes, 0) + content.twitchOtherMinutes;
   return {
-    id: "series", label: "招牌節目", headline, headlineUser, shareLine: headline, sub,
-    series: barsOf(series.map((show) => ({ label: `〈${show.tag}〉`, value: `${formatCount(show.sessions)} 場`, amount: show.sessions }))),
-    categories: categories.length === 0 ? null : {
+    id: "series", label: "招牌節目", headline, shareLine: headline, name, lead, big: topShow ? headlineUser : headline, headlineUser,
+    hang: Boolean(topShow), sub, books,
+    shelfLabel: books.map((book) => `${book.name} ${book.value}`).join("、"),
+    categories: !topShow || categories.length === 0 ? null : {
       heading,
-      bars: barsOf([
-        ...categories.map((category) => ({ label: category.name, value: hoursPhrase(category.minutes), amount: category.minutes })),
-        ...(rest > 0 ? [{ label: "其他", value: hoursPhrase(rest), amount: rest }] : []),
-      ]),
+      pills: [
+        ...categories.slice(0, PILLED_CATEGORIES).map((category) => ({ name: category.name, hours: hoursPhrase(category.minutes) })),
+        ...(rest > 0 ? [{ name: "其他", hours: hoursPhrase(rest) }] : []),
+      ],
     },
   };
 }

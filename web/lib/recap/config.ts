@@ -18,6 +18,12 @@ export const SITE_HOST = "timeline.oshi.tw";
  */
 export const TYPICAL_START_MIN_SHARE = 0.2;
 
+/**
+ * The series card (spec §8.4) stands each book as tall as its number against the tallest's, but never under this share of it, so that
+ * its spine has room for a few characters. The number over the book is still its own.
+ */
+export const BOOK_MIN_HEIGHT = 0.35;
+
 /** The calendar card, the stamp card of a month and the stamp book of a year (spec §7.5, §8.3), names the longest streak on a pill from this many days on. */
 export const STREAK_HEADLINE_MIN_DAYS = 3;
 

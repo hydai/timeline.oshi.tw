@@ -785,7 +785,7 @@ describe("the views as one union", () => {
       case "night": return view.clock;
       case "bookends": return view.between;
       case "highlight": return view.medal.value;
-      case "series": return view.series.length;
+      case "series": return view.books.length;
       case "platforms": return view.segments.length;
       case "milestones": return view.items.length;
       case "archetype": return view.window;

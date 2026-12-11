@@ -4,7 +4,8 @@ import {
   milestonesView, platformsView, seriesView,
   type MilestonesView, type PlatformsView, type SeriesView,
 } from "@/lib/recap/views/content";
-import { monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { BOOK_MIN_HEIGHT } from "@/lib/recap/config";
+import { monthDocument, recapContext, recapIndex, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.7, §6.9, §6.10 and §12 and from plan decision 11, so a test never
@@ -41,17 +42,74 @@ function monthWithBlocks(): RecapDocument {
   return doc;
 }
 
+// The series card (spec §8.4, §13): a lead into the show that ran the most, set large, the line under it, the top three shows as books on a
+// shelf, each as tall as its sessions against the tallest's, and Twitch's categories as pills. A VTuber with no show has her categories on the shelf,
+// by hours, under the site's headline, and no pills. The numbers are 汐月ミナ's year, her year at its edges and the year she debuted.
 describe("the series card", () => {
-  it("names the show that ran the most, and bars the shows and the Twitch categories against their first", () => {
-    const series = seriesView(recapContext());
-    expect(series).toMatchObject({ label: "招牌節目", headline: "最常開的是〈深夜雜談〉", sub: "這一年開了 41 場。" });
-    expect(series.series).toEqual([
-      { label: "〈深夜雜談〉", value: "41 場", ratio: 1 }, { label: "〈早安台〉", value: "18 場", ratio: 18 / 41 }, { label: "〈耐久〉", value: "12 場", ratio: 12 / 41 }]);
-    expect(series.categories).toEqual({ heading: "Twitch 上的分類 · 10/1 起", bars: [
-      { label: "Just Chatting", value: "40 小時", ratio: 1 }, { label: "VALORANT", value: "15 小時", ratio: 900 / 2400 },
-      { label: "Minecraft", value: "4 小時", ratio: 0.1 }, { label: "其他", value: "4 小時", ratio: 0.1 }] });
-    const twitchOnly = yearDocument(); twitchOnly.content!.series = [];
-    expect(seriesView(recapContext(twitchOnly))).toMatchObject({ headline: "在 Twitch 上最常播 Just Chatting", sub: null, series: [] });
+  // A show opens the big words with its bracket, which the card hangs in the margin (`hang`), so that the card need not look for it in the words.
+  it("leads into the top show, and says how often it ran", () => {
+    expect(seriesView(recapContext())).toMatchObject({
+      id: "series", label: "招牌節目", lead: "2026 年，汐月ミナ最常開的是", name: "汐月ミナ", big: "〈深夜雜談〉", headlineUser: "〈深夜雜談〉",
+      headline: "最常開的是〈深夜雜談〉", shareLine: "最常開的是〈深夜雜談〉", sub: "這一年開了 41 場。", hang: true,
+    });
+  });
+
+  // A book is as tall as its sessions against the tallest's, and never under 35% of it, so that its spine has room for a few characters; the
+  // count over it keeps the true number. 早安台's 18 of 41 is 0.439, and 耐久's 12 of 41, 0.293, is raised to 0.35.
+  it("shelves the top three shows as books as tall as their sessions, never under 35% of the tallest", () => {
+    expect(BOOK_MIN_HEIGHT).toBe(0.35);
+    expect(seriesView(recapContext()).books).toEqual([
+      { name: "深夜雜談", value: "41 場", height: 1 },
+      { name: "早安台", value: "18 場", height: expect.closeTo(0.439, 3) },
+      { name: "耐久", value: "12 場", height: 0.35 },
+    ]);
+    // 2 of 30 is 0.067.
+    expect(seriesView(recapContext(yearEdgeDocument())).books).toEqual([
+      { name: "深夜雜談與歌回的長篇特別企劃第二季完全收錄版！！", value: "30 場", height: 1 },
+      { name: "早安", value: "2 場", height: 0.35 },
+    ]);
+    // The shelf holds three: a fourth show is not on it.
+    const four = yearDocument(); four.content!.series.push({ tag: "歌回", sessions: 10 });
+    expect(seriesView(recapContext(four)).books.map((book) => book.name)).toEqual(["深夜雜談", "早安台", "耐久"]);
+  });
+
+  // The card cuts a name that its spine has no room for, and the shelf's label names every book whole, with its count.
+  it("names every book whole, with its count, for a screen reader", () => {
+    expect(seriesView(recapContext()).shelfLabel).toBe("深夜雜談 41 場、早安台 18 場、耐久 12 場");
+    expect(seriesView(recapContext(yearEdgeDocument())).shelfLabel).toBe("深夜雜談與歌回的長篇特別企劃第二季完全收錄版！！ 30 場、早安 2 場");
+  });
+
+  // Review Focus 2: the top three categories by minutes, then 其他, which holds the fourth and later as well as the time with no category.
+  it("pills the top three Twitch categories with their hours, and the rest as 其他", () => {
+    expect(seriesView(recapContext()).categories).toEqual({
+      heading: "Twitch 上的分類 · 10/1 起",
+      pills: [
+        { name: "Just Chatting", hours: "40 小時" }, { name: "VALORANT", hours: "15 小時" }, { name: "Minecraft", hours: "4 小時" }, { name: "其他", hours: "4 小時" },
+      ],
+    });
+    // Art's 180 minutes and Music's 60, the fourth and the fifth, and the 120 with no category: 360 minutes, 6 hours.
+    expect(seriesView(recapContext(yearEdgeDocument())).categories).toEqual({
+      heading: "Twitch 上的分類 · 10/1 起",
+      pills: [
+        { name: "Just Chatting", hours: "40 小時" }, { name: "VALORANT", hours: "15 小時" }, { name: "Grand Theft Auto V: Roleplay Server", hours: "4 小時" },
+        { name: "其他", hours: "6 小時" },
+      ],
+    });
+  });
+
+  // Review Focus 1: with no show, the shelf is the top three categories by hours, under the site's headline, which has no bracket to hang,
+  // and pills would say them again.
+  it("shelves the categories by hours under the site's headline when there is no show, with no pills", () => {
+    const debut = seriesView(recapContext(yearDebutDocument()));
+    expect(debut).toMatchObject({
+      lead: "2026 年，汐月ミナ", big: "在 Twitch 上最常播 Just Chatting", headlineUser: "Just Chatting",
+      headline: "在 Twitch 上最常播 Just Chatting", shareLine: "在 Twitch 上最常播 Just Chatting", sub: null, categories: null, hang: false,
+      shelfLabel: "Just Chatting 20 小時、Minecraft 10 小時、VALORANT 5 小時",
+    });
+    // 600 of 1200 minutes is 0.5, and 300 of 1200, 0.25, is raised to 0.35.
+    expect(debut.books).toEqual([
+      { name: "Just Chatting", value: "20 小時", height: 1 }, { name: "Minecraft", value: "10 小時", height: 0.5 }, { name: "VALORANT", value: "5 小時", height: 0.35 },
+    ]);
   });
 
   it("is the view of the series card, and its headline is what the share text says", () => {
@@ -62,21 +120,22 @@ describe("the series card", () => {
     expect(seriesView(recapContext(twitchOnly)).shareLine).toBe("在 Twitch 上最常播 Just Chatting");
   });
 
-  // The card sets this part of the headline apart (it is the VTuber's own words, which a headline's line breaking suits badly), and
-  // finds it by where the headline ends, so it must be what ends the headline in both wordings.
-  it("gives the part of the headline that is the VTuber's own words, which is what ends it", () => {
+  // The card sets this part of the big words apart (it is the VTuber's own words, which a headline's line breaking suits badly), and finds it by
+  // where they end, so it must be what ends them, and the headline, in both wordings.
+  it("gives the part of the big words that is the VTuber's own, which is what ends them", () => {
     const show = seriesView(recapContext());
     expect(show.headlineUser).toBe("〈深夜雜談〉");
+    expect(show.big.endsWith(show.headlineUser)).toBe(true);
     expect(show.headline.endsWith(show.headlineUser)).toBe(true);
     const twitchOnly = yearDocument(); twitchOnly.content!.series = [];
     const category = seriesView(recapContext(twitchOnly));
     expect(category.headlineUser).toBe("Just Chatting");
-    expect(category.headline.endsWith(category.headlineUser)).toBe(true);
-    // A name that is in the words around it too: the words of the VTuber are still the last of the headline.
+    expect(category.big.endsWith(category.headlineUser)).toBe(true);
+    // A name that is in the words around it too: the words of the VTuber are still the last of them.
     twitchOnly.content!.twitchCategories[0]!.name = "Twitch";
     const named = seriesView(recapContext(twitchOnly));
-    expect(named).toMatchObject({ headline: "在 Twitch 上最常播 Twitch", headlineUser: "Twitch" });
-    expect(named.headline.lastIndexOf(named.headlineUser)).toBe("在 Twitch 上最常播 ".length);
+    expect(named).toMatchObject({ big: "在 Twitch 上最常播 Twitch", headlineUser: "Twitch" });
+    expect(named.big.lastIndexOf(named.headlineUser)).toBe("在 Twitch 上最常播 ".length);
   });
 
   it("adds the date Twitch starts to the categories' heading only when it starts after the period does", () => {
@@ -93,33 +152,27 @@ describe("the series card", () => {
     expect(seriesView(recapContext(wholeMonth)).categories!.heading).toBe("Twitch 上的分類");
   });
 
-  it("leaves out the 其他 row when there is no other time, and the list when no category has a name", () => {
+  it("leaves out the 其他 pill when there is no other time, and the pills when no category has a name", () => {
     const noRest = yearDocument(); noRest.content!.twitchOtherMinutes = 0;
-    expect(seriesView(recapContext(noRest)).categories!.bars.map((bar) => bar.label)).toEqual(["Just Chatting", "VALORANT", "Minecraft"]);
+    expect(seriesView(recapContext(noRest)).categories!.pills.map((pill) => pill.name)).toEqual(["Just Chatting", "VALORANT", "Minecraft"]);
     // Time with no category name is counted in twitchOtherMinutes and is never a category of its own.
     const unnamed = yearDocument(); unnamed.content!.twitchCategories = [];
     expect(seriesView(recapContext(unnamed)).categories).toBeNull();
     expect(seriesView(recapContext(unnamed))).toMatchObject({ headline: "最常開的是〈深夜雜談〉", sub: "這一年開了 41 場。" });
   });
 
-  it("measures every bar against the longest one, so the 其他 row never runs past the track", () => {
-    const bigRest = yearDocument();
-    bigRest.content!.twitchCategories = [{ name: "Just Chatting", sessions: 10, minutes: 600 }];
-    bigRest.content!.twitchOtherMinutes = 1200;
-    expect(seriesView(recapContext(bigRest)).categories!.bars).toEqual([
-      { label: "Just Chatting", value: "10 小時", ratio: 0.5 }, { label: "其他", value: "20 小時", ratio: 1 }]);
-  });
-
-  it("takes the lists longest first, and lets equal counts keep the order of the document", () => {
+  it("takes the shows and the categories most first, and lets equal counts keep the order of the document", () => {
     const messy = yearDocument();
     messy.content!.series = [{ tag: "耐久", sessions: 12 }, { tag: "早安台", sessions: 12 }, { tag: "深夜雜談", sessions: 41 }];
     messy.content!.twitchCategories = [{ name: "VALORANT", sessions: 5, minutes: 900 }, { name: "Just Chatting", sessions: 10, minutes: 2400 }];
     const view = seriesView(recapContext(messy));
     expect(view.headline).toBe("最常開的是〈深夜雜談〉");
-    expect(view.series.map((bar) => [bar.label, bar.ratio])).toEqual([["〈深夜雜談〉", 1], ["〈耐久〉", 12 / 41], ["〈早安台〉", 12 / 41]]);
-    expect(view.categories!.bars.map((bar) => bar.label)).toEqual(["Just Chatting", "VALORANT", "其他"]);
+    expect(view.books.map((book) => [book.name, book.height])).toEqual([["深夜雜談", 1], ["耐久", 0.35], ["早安台", 0.35]]);
+    expect(view.categories!.pills.map((pill) => pill.name)).toEqual(["Just Chatting", "VALORANT", "其他"]);
     messy.content!.series = [];
-    expect(seriesView(recapContext(messy)).headline).toBe("在 Twitch 上最常播 Just Chatting");
+    const categories = seriesView(recapContext(messy));
+    expect(categories.headline).toBe("在 Twitch 上最常播 Just Chatting");
+    expect(categories.books.map((book) => [book.name, book.height])).toEqual([["Just Chatting", 1], ["VALORANT", 0.375]]);
   });
 
   it("writes the counts with a comma and the hours whole, 不到 1 小時 under one", () => {
@@ -131,12 +184,15 @@ describe("the series card", () => {
     big.content!.twitchOtherMinutes = 0;
     const view = seriesView(recapContext(big));
     expect(view.sub).toBe("這一年開了 1,234 場。");
-    expect(view.series[0]!.value).toBe("1,234 場");
-    expect(view.categories!.bars.map((bar) => bar.value)).toEqual(["1,100 小時", "1 小時", "不到 1 小時"]);
+    expect(view.books).toEqual([{ name: "深夜雜談", value: "1,234 場", height: 1 }]);
+    expect(view.shelfLabel).toBe("深夜雜談 1,234 場");
+    expect(view.categories!.pills.map((pill) => pill.hours)).toEqual(["1,100 小時", "1 小時", "不到 1 小時"]);
+    big.content!.series = [];
+    expect(seriesView(recapContext(big)).books.map((book) => book.value)).toEqual(["1,100 小時", "1 小時", "不到 1 小時"]);
   });
 
   it("speaks of the month in a month", () => {
-    expect(seriesView(recapContext(monthWithBlocks())).sub).toBe("這個月開了 41 場。");
+    expect(seriesView(recapContext(monthWithBlocks()))).toMatchObject({ lead: "11 月，汐月ミナ最常開的是", sub: "這個月開了 41 場。" });
   });
 
   it("has nothing to show without a content block, or with neither a show nor a category", () => {
@@ -439,7 +495,7 @@ describe("the views as one union", () => {
   // every view's `id` is its own literal. The values are there so the cases run and the test is not empty.
   function ownField(view: SeriesView | PlatformsView | MilestonesView) {
     switch (view.id) {
-      case "series": return view.series.length;
+      case "series": return view.books.length;
       case "platforms": return view.segments.length;
       case "milestones": return view.items.length;
     }

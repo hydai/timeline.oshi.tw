@@ -218,7 +218,7 @@ describe("NoBreakUnits", () => {
     expect(container.textContent).toBe(text);
   });
 
-  // The release check (Task 20) found a show's name, 〈pokemonfirered〉, that `overflow-wrap: anywhere` (the bar list's) broke right before
+  // The release check (Task 20) found a show's name, 〈pokemonfirered〉, that `overflow-wrap: anywhere` (then the bar list's, now a headline's) broke right before
   // its closing bracket, which a 360 px screen left alone on the last line. That break takes no notice of a word joiner (Chromium 156,
   // WebKit 27.2); a span that does not wrap is never broken by it. Held to one character, the bracket made a last line of 「d〉」, which R26
   // forbids as well (a tail of one or two characters, punctuation included), so it is held to two.

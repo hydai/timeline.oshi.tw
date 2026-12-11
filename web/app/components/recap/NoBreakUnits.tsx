@@ -117,7 +117,7 @@ const GRAPHEME = /\p{RI}\p{RI}|\P{M}(?:\p{M}|\p{EMod}|[\u{E0020}-\u{E007F}]|‍\
  * The characters of `text` with where each starts, an emoji of several code points as one. Next.js builds for Firefox from 111, which
  * has Intl.Segmenter only from 125, so a browser that has none gets GRAPHEME's cut, and the module asks for it only when it needs it.
  */
-function charactersOf(text: string): Array<{ segment: string; index: number }> {
+export function charactersOf(text: string): Array<{ segment: string; index: number }> {
   if (typeof Intl.Segmenter === "function") return [...new Intl.Segmenter("zh-Hant", { granularity: "grapheme" }).segment(text)];
   return [...text.matchAll(GRAPHEME)].map((match) => ({ segment: match[0], index: match.index }));
 }
@@ -139,9 +139,10 @@ function charactersOf(text: string): Array<{ segment: string; index: number }> {
  * 「〈深夜雜談 〉」 holds 「雜談 〉」 and not a space and the bracket. A run that overlaps a number's run is one run with it: 「〈歌枠 3 週年〉」
  * holds 「3 週年〉」, and 「〈一場夢〉」 holds 「一場夢〉」.
  *
- * A paragraph that holds nothing but text (glueUnits) can hold no bracket so: no character keeps that break away.
+ * A paragraph that holds nothing but text (glueUnits) can hold no bracket so: no character keeps that break away. The series card counts the lines
+ * of the VTuber's words with these runs whole, as they are drawn (SeriesCard).
  */
-function heldRuns(text: string): Array<[number, number]> {
+export function heldRuns(text: string): Array<[number, number]> {
   const runs: Array<[number, number]> = [...text.matchAll(NUMBER_AND_UNIT)].map((match) => [match.index, match.index + match[0].length]);
   if (text.includes(CLOSING_BRACKET) || SPACED_SLASH.test(text)) {
     const characters = charactersOf(text);

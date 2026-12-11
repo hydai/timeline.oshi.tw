@@ -6,7 +6,9 @@ import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { LongestCard } from "@/app/components/recap/cards/LongestCard";
 import { NightCard } from "@/app/components/recap/cards/NightCard";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
+import { SeriesCard } from "@/app/components/recap/cards/SeriesCard";
 import { StampBookCard } from "@/app/components/recap/cards/StampBookCard";
+import { seriesView } from "@/lib/recap/views/content";
 import { longestView, nightView, rhythmView, stampBookView } from "@/lib/recap/views/time";
 import { monthDocument, recapContext } from "../fixtures/recap";
 import { byWholeText } from "./text-queries";
@@ -31,11 +33,13 @@ afterEach(() => {
 
 const CARDS: [string, (mode: CardMode) => ReactElement][] = [
   ["rhythm", (mode) => <RhythmCard view={rhythmView(recapContext())} mode={mode} />],
+  ["series", (mode) => <SeriesCard view={seriesView(recapContext())} mode={mode} />],
 ];
 
 /** The cards whose lead takes the line breaking of a headline, with the lead that each of them has. */
 const LEADS: [string, (mode: CardMode) => ReactElement, string][] = [
   ["stamp book", (mode) => <StampBookCard view={stampBookView(recapContext())} mode={mode} />, "2026 年，汐月ミナ有"],
+  ["series", (mode) => <SeriesCard view={seriesView(recapContext())} mode={mode} />, "2026 年，汐月ミナ最常開的是"],
   ["longest", (mode) => <LongestCard view={longestView(recapContext(monthDocument()))} mode={mode} />, "11 月最長的一場，播了"],
   ["night", (mode) => <NightCard view={nightView(recapContext(monthDocument()))!} mode={mode} />, "最晚的一次，播到"],
 ];
