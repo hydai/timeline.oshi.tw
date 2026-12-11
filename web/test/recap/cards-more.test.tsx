@@ -15,7 +15,7 @@ import type { Badge } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { milestonesView, platformsView, seriesView } from "@/lib/recap/views/content";
 import { archetypeView, badgesView, cardViews, summaryView, type ArchetypeView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
@@ -1032,10 +1032,6 @@ describe("the five cards together", () => {
 // card with no links, and a month that earns no title has none of that block. A month and a year are one card, so every case below is the month's unless
 // it says otherwise. jsdom lays nothing out, so what the browser does with the photo's room is shown in the task's screenshots and measurements.
 describe("the collector's card", () => {
-  /** The longest name that is published, 14.4 full-width characters wide (R19), and one beyond it (23.8), which is cut to two lines. */
-  const NAME_22 = "音魂ヒビク / Otodama Hibiku";
-  const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
-
   const collector = (mode: CardMode, ctx: RecapContext = recapContext(monthDocument())) => <SummaryCard view={summaryView(ctx)} mode={mode} />;
   /** The month of the fixture, with the VTuber's name changed. */
   const named = (name: string) => {

@@ -13,7 +13,7 @@ import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
-import { MINA_ID, recapIndex } from "../fixtures/recap";
+import { MINA_ID, NAME_22, recapIndex } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
 
 // The /recap hub (UI §9.3): the page that finds a VTuber's recap by period. It reads the published index and the timeline's
@@ -38,7 +38,6 @@ vi.mock("next/link", async () => {
 const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 const NOT_READABLE = "回顧暫時讀不到，請稍後再試";
 const NO_MATCH = "找不到符合的 VTuber";
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
 const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
 const YEAR_PILL = "YouTube 全年 · Twitch 10/1 起";

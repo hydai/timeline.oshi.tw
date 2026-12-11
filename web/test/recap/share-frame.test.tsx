@@ -7,7 +7,7 @@ import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import type { DeckCardId, RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView, type CardView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizesIn, styleSizesIn } from "./card-helpers";
 import { allDeclarationsOf, selectorsContaining } from "./css";
 import { byWholeText } from "./text-queries";
@@ -24,9 +24,6 @@ afterEach(() => {
 
 const ctx = recapContext();
 const monthCtx = recapContext(monthDocument());
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
-/** A name longer than any that is published (23.8 full-width characters), which is cut to two lines. */
-const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 
 /**
  * The view of a card of `context`, as the share panel hands it to the frame. The summary is built alone: the tests of its landscape take

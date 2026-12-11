@@ -7,7 +7,7 @@ import RecapDeck from "@/app/components/recap/RecapDeck";
 import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
+import { NAME_22, monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
 import { GLOBALS_CSS, allDeclarationsOf, declarationsOf, selectorsContaining } from "./css";
 
 // The share panel draws an image when it opens, with an engine that needs a real browser: here it draws a blob at once.
@@ -38,7 +38,6 @@ const YEAR_LAST = 13;
 const MONTH_LAST = 8;
 /** The cards that Tasks 8, 10, 11 and 12 redrew, which lie on their own surfaces whatever the night's list says. */
 const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
 const immediateFrames = (callback: FrameRequestCallback) => { callback(0); return 1; };

@@ -19,7 +19,7 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { bookendsView, coverView, teaseView, totalsView } from "@/lib/recap/views/basics";
 import { highlightView } from "@/lib/recap/views/highlight";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser, styleSizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
@@ -30,9 +30,6 @@ import { byWholeText, textsOf } from "./text-queries";
 // browser does with these classes (the balanced lines, the glued numbers) is shown in the task's screenshots, not here. The summary, which is the
 // collector's card (spec §7.10), has its own tests in cards-more.test.tsx, and is drawn here only with the rest, in the tests of the cards together.
 
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
-/** Beyond the longest name that is published (NAME_22 is of its shape): 4 kana and 36 other characters, 23.8 full-width characters wide. */
-const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 const MODES: CardMode[] = ["page", "story", "post"];
 /** U+2060 WORD JOINER: what `glueUnits` writes between two characters that a line does not break between. */
 const WJ = "\u2060";

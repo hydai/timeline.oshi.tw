@@ -16,7 +16,7 @@ import { surfaceOf } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { calendarView, longestView, nightView, rhythmView, stampsView } from "@/lib/recap/views/time";
-import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
+import { NAME_BEYOND, monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
@@ -868,8 +868,6 @@ describe("the stamp card of a month", () => {
     const NAME_SECOND = "星野ミナ / 月夜ユ";
     /** The structure of the third, 6.2 wide: 4 kana and 4 Latin letters, with no space. */
     const NAME_THIRD = "星野ミナMina";
-    /** Longer than any that is published: 23.8 wide. */
-    const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
     const NAMES_UP_TO_LONGEST = ["汐月ミナ", "ミ".repeat(7), "ミナ Mina", NAME_THIRD, NAME_NEXT, NAME_SECOND, NAME_LONG, NAME_LONGEST, "ミ".repeat(15)];
     /** The run structure of a name: W for a run of kana or Chinese characters, L for a run of Latin letters (each with its length), _ for a space, P for another mark. */
     const shapeOf = (name: string) => {

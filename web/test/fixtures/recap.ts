@@ -10,6 +10,14 @@ import type { RecapContext } from "@/lib/recap/views/context";
 export const MINA_ID = "UCminaFictional000000000";
 export const MINA_SLUG = "mina";
 
+/**
+ * A fictional name of the shape of the longest that is published: two Han characters and three kana, 「 / 」, and two Latin words of 7 and 6 letters,
+ * 22 characters and 14.35 full-width characters wide (nameUnits), each word as wide in Huninn as that name's (widthEm).
+ */
+export const NAME_22 = "愛海ヒソラ / Manaumi Hisora";
+/** Beyond the longest name that is published (NAME_22 is of its shape): two Han characters, two kana and 36 other characters, 23.8 full-width characters wide, which a card cuts to two lines. */
+export const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
+
 /** Written out, not imported: web tests never import Worker code. These are the values `rulesSnapshot()` in worker/src/recap/config.ts returns. */
 function rules(): RecapRulesSnapshot {
   return {
@@ -148,6 +156,101 @@ export function yearDocument(): RecapDocument {
     badges,
     summary: { longest: longest(), highlight: null },
   };
+}
+
+/**
+ * The 2026 recap of 汐月ミナ at the edges of what the year's cards draw: she hid the records card, and the longest stream and the marathon badge went
+ * with it; YouTube is covered from 2/1, so January has no minute and the first stream is in February; 600 minutes were live on both platforms; the
+ * typical start is too thin to be named; one show's name takes 24 characters and one Twitch category's 35; five categories are more than the pills
+ * hold; the anniversary has no stream; three thresholds were crossed; the archetype is 全天候 × 高頻 with the karaoke flavour; and eight badges were
+ * earned. What the Worker derives from the numbers is what it would write (the labels, the active days, the typical start's share and the weekly
+ * average), but the blocks do not add up with each other in other ways (the totals count 400 sessions, the months of the calendar 170): a view
+ * reads its own.
+ */
+export function yearEdgeDocument(): RecapDocument {
+  const doc = yearDocument();
+  doc.cards = doc.cards.filter((id) => id !== "records");
+  doc.records = null;
+  doc.summary.longest = null; // the longest stream is the records card's
+  doc.coverage.youtube.from = "2026-02-01";
+  doc.first = youtube("minaFirst02", "【雜談】二月的第一場直播", "2026-02-02T12:00:00Z", "2026-02-02T16:54:00Z"); // 2/2 is the first covered day with a stream
+  doc.calendar!.dayMinutes.fill(0, 0, 31); // January
+  doc.calendar!.byMonth![0] = [0, 0];
+  doc.totals.sessions = 400;
+  doc.totals.minutes = 97200;
+  doc.totals.activeDays = doc.calendar!.dayMinutes.filter((minutes) => minutes > 0).length; // the days with a minute: 157 once January is empty
+  // 360 + 40 sessions, and 94020 + 3780 − 600 minutes. Twitch's numbers are the platforms card's, since its data starts where the window does.
+  doc.totals.byPlatform = { youtube: { sessions: 360, minutes: 94020 }, twitch: { sessions: 40, minutes: 3780 }, bothMinutes: 600 };
+  doc.platforms!.twitch.sessions = 40;
+  doc.platforms!.bothMinutes = 600;
+  doc.rhythm!.typicalStart = { time: "21:00", sessions: 48, share: 0.12 }; // 48 of the 400 sessions
+  doc.content = {
+    series: [{ tag: "深夜雜談與歌回的長篇特別企劃第二季完全收錄版！！", sessions: 30 }, { tag: "早安", sessions: 2 }],
+    twitchCategories: [
+      { name: "Just Chatting", sessions: 10, minutes: 2400 },
+      { name: "VALORANT", sessions: 5, minutes: 900 },
+      { name: "Grand Theft Auto V: Roleplay Server", sessions: 2, minutes: 240 },
+      { name: "Art", sessions: 1, minutes: 180 },
+      { name: "Music", sessions: 1, minutes: 60 },
+    ],
+    twitchOtherMinutes: 120,
+  };
+  doc.milestones = [{ type: "anniversary", date: "2026-08-20", years: 3, stream: null }];
+  doc.lifetime!.crossed = [
+    { kind: "sessions", value: 300, date: "2026-04-02", stream: youtube("minaCross02", "【雜談】週四晚間閒聊", "2026-04-02T12:30:00Z", "2026-04-02T14:30:00Z") },
+    { kind: "hours", value: 1000, date: "2026-06-01", stream: youtube("minaCross03", "【歌回】六月第一天的歌回", "2026-06-01T11:00:00Z", "2026-06-01T14:00:00Z") },
+    { kind: "sessions", value: 500, date: "2026-11-24", stream: crossedStream() },
+  ];
+  // 全天候: no band reaches its threshold (morning 0.15, night 0.35, afternoon 0.35, prime 0.5). 高頻: 263 sessions in the 292 days of the window are
+  // 6.3 a week. The karaoke flavour is the operator's override, since 62 of the 400 sessions are less than the 0.4 that would give it.
+  doc.archetype = {
+    ...doc.archetype!,
+    time: "allday", cadence: "high", flavor: "karaoke", window: { from: "2026-03-15", to: "2026-12-31" },
+    evidence: { shares: { morning: 0.12, afternoon: 0.3, prime: 0.33, night: 0.25 }, sessions: 263, sessionsPerWeek: 6.3 },
+  };
+  // In the Worker's order. The marathon is not here, since it goes with the records card.
+  doc.badges = [
+    { id: "hours", tier: 2, value: 1620, from: null, to: null },
+    { id: "activeDays", tier: 1, value: doc.totals.activeDays, from: null, to: null },
+    { id: "streak", tier: 2, value: 14, from: "2026-03-02", to: "2026-03-15" },
+    { id: "karaoke", tier: 1, value: 62, from: null, to: null },
+    { id: "dualPlatform", tier: 1, value: 40, from: null, to: null },
+    { id: "newYear", tier: 1, value: null, from: null, to: null },
+    { id: "lifetimeSessions", tier: 4, value: 500, from: "2026-11-24", to: "2026-11-24" },
+    { id: "lifetimeHours", tier: 2, value: 1000, from: "2026-06-01", to: "2026-06-01" },
+  ];
+  return doc;
+}
+
+/**
+ * The 2026 recap of 汐月ミナ in the year she debuted, on 8/20: the debut and its stream are her one milestone and her first stream of the year, and
+ * the 70 streams since have crossed no threshold. She runs no show, only Twitch categories, and has neither a platforms card nor an archetype. Apart
+ * from the first stream, the blocks are a full year's and do not add up with each other: a view reads its own.
+ */
+export function yearDebutDocument(): RecapDocument {
+  const doc = yearDocument();
+  const debut = () => youtube("minaDebut01", "【初配信】はじめまして！", "2026-08-20T12:00:00Z", "2026-08-20T13:30:00Z"); // one object for each block
+  doc.cards = doc.cards.filter((id) => id !== "platforms" && id !== "archetype");
+  doc.platforms = null;
+  doc.archetype = null;
+  doc.first = debut();
+  doc.milestones = [{ type: "debut", date: "2026-08-20", years: 0, stream: debut() }];
+  doc.lifetime = { since: "2026-08-20", sessions: 70, minutes: 12000, crossed: [] };
+  doc.content = {
+    series: [],
+    twitchCategories: [
+      { name: "Just Chatting", sessions: 5, minutes: 1200 },
+      { name: "Minecraft", sessions: 3, minutes: 600 },
+      { name: "VALORANT", sessions: 2, minutes: 300 },
+    ],
+    twitchOtherMinutes: 0,
+  };
+  // In the Worker's order: the new year's badge comes before the debut's.
+  doc.badges = [
+    { id: "newYear", tier: 1, value: null, from: null, to: null },
+    { id: "debut", tier: 1, value: null, from: "2026-08-20", to: "2026-08-20" },
+  ];
+  return doc;
 }
 
 /** The 2026-11 recap of 汐月ミナ: the six cards of a month with 5 sessions or more. Every block of a card it does not list is null. */

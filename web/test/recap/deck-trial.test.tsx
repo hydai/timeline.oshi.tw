@@ -4,14 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import DeckTrial from "@/app/recap/trial/deck/DeckTrial";
 
-// The fixture deck (plan Task 5), where the cards of Tasks 8 to 12 are put next to their mockups before there is any real data: the
-// deck of the fictional 汐月ミナ's November, or of her year with ?doc=year, in the palette of ?palette=. Task 14 deletes it.
+// The fixture deck, where the cards are put next to their mockups before there is any real data: the deck of the fictional 汐月ミナ's
+// November, or of her year with ?doc=year, ?doc=year-edge (the year at its edges) or ?doc=year-debut, in the palette of ?palette=. Release 2's
+// Task 17 deletes it.
 
 // The fonts of the page come from next/font, whose loaders only the build can run.
 vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-variable nunito-variable" }));
 
 const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 const YEAR_COUNT = 14;
+/** The year at its edges: the year's, without the two cards of the records card, which its VTuber hid. */
+const YEAR_EDGE_LABELS = [
+  "封面", "猜猜看", "直播時數", "作息", "年曆", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
+];
+/** The debut year: the year's, without the platforms and archetype cards, which a debut year has no data for. */
+const YEAR_DEBUT_LABELS = [
+  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "里程碑", "成就", "收藏卡",
+];
 
 beforeEach(() => {
   vi.spyOn(console, "error");
@@ -47,6 +56,19 @@ describe("the fixture deck", () => {
     renderTrial("?doc=year");
     expect(labelsOf()).toHaveLength(YEAR_COUNT);
     expect(screen.getByText("1 / 14")).toBeInTheDocument();
+  });
+
+  // Both decks are twelve cards, and they are not the same twelve: the year at its edges has no records cards, the debut year no platforms
+  // and no archetype card.
+  it("shows the year's edge and debut decks", () => {
+    renderTrial("?doc=year-edge");
+    expect(labelsOf()).toEqual(YEAR_EDGE_LABELS);
+    expect(screen.getByText("1 / 12")).toBeInTheDocument();
+    cleanup();
+
+    renderTrial("?doc=year-debut");
+    expect(labelsOf()).toEqual(YEAR_DEBUT_LABELS);
+    expect(screen.getByText("1 / 12")).toBeInTheDocument();
   });
 
   it("is a month for any other ?doc=", () => {
