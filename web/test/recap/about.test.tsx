@@ -219,7 +219,8 @@ describe("the page", () => {
     expect(hours.textContent).toBe(
       "時數：每場從開始到結束的時間加起來，寫到整數小時；不到 1 小時，或整數會比最長一場還少的時候，才寫到小數一位。Twitch 的結束時間是估計的。",
     );
-    expect([...hours.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["1 小時"]);
+    // The 「最長一場」 and the 「小數一位」 of it are held to their units as well (hydai, 2026-12-11: a Chinese numeral stays with its unit).
+    expect([...hours.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["1 小時", "一場", "一位"]);
     expect(hours.textContent).not.toContain("只寫到整數小時");
   });
 
@@ -244,12 +245,13 @@ describe("the page", () => {
   });
 
   // M11: a number of the list is held to its unit, as every number the redesign writes is: no line of a title's condition ends on 「12」 with
-  // 「點」 at the start of the next. The words of the list are as they were.
+  // 「點」 at the start of the next. The words of the list are as they were. A Chinese numeral is held to its unit as well (hydai, 2026-12-11).
   it("holds every number of the titles' conditions to its unit", async () => {
     await openAbout();
     const list = within(region("稱號")).getByRole("list");
     expect([...list.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual([
-      "500 場", "14 天", "1 小時", "12 小時", "6 點", "20 天", "4 小時", "8 小時", "2 點", "3 場", "12 點", "3 場",
+      "一個", "500 場", "14 天", "1 小時", "一場", "12 小時", "六成", "四成", "6 點", "20 天", "一場", "4 小時", "一場", "8 小時", "2 點",
+      "3 場", "12 點", "3 場", "一週",
     ]);
     expect(items("稱號")).toEqual(TITLES);
   });
@@ -308,11 +310,13 @@ describe("the page", () => {
   it("holds every number of the older text to its unit", async () => {
     await openAbout();
     const glued = (name: string) => [...region(name).querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
-    expect(glued("算了哪些直播")).toEqual(["10/1 起", "3/2 起"]);
-    expect(glued("每個數字怎麼算")).toEqual(["1 小時", "24 小時", "12 點", "5 點", "30 分", "10 分", "24 小時"]);
-    expect(glued("型態")).toEqual(["5 點", "12 點", "12 點", "18 點", "18 點", "23 點", "23 點", "5 點", "5 場", "3 場", "8 週", "20 場"]);
+    expect(glued("算了哪些直播")).toEqual(["10/1 起", "一天", "3/2 起"]);
+    expect(glued("每個數字怎麼算")).toEqual([
+      "一位", "一場", "兩場", "1 小時", "一場", "一位", "一場", "一天", "24 小時", "12 點", "5 點", "30 分", "10 分", "24 小時",
+    ]);
+    expect(glued("型態")).toEqual(["5 點", "12 點", "12 點", "18 點", "18 點", "23 點", "23 點", "5 點", "5 場", "3 場", "四成", "兩個", "8 週", "20 場"]);
     expect(glued("成就")).toEqual([
-      "500 小時", "1,000 小時", "150 天", "200 天", "7 天", "14 天", "21 天", "12 小時", "50 場", "100 場", "20 場",
+      "一級", "500 小時", "1,000 小時", "150 天", "200 天", "7 天", "14 天", "21 天", "一場", "12 小時", "50 場", "100 場", "20 場", "一年", "一年",
       "100 場", "200 場", "300 場", "500 場", "1,000 場", "500 小時", "1,000 小時", "2,000 小時", "3,000 小時", "5,000 小時",
     ]);
     // The words are as they were.
@@ -320,6 +324,36 @@ describe("the page", () => {
     expect(items("每個數字怎麼算")).toEqual(NUMBERS);
     expect(items("型態")).toEqual(ARCHETYPE);
     expect(items("成就")).toEqual(BADGES);
+  });
+
+  // hydai, 2026-12-11 (option A): a Chinese numeral is held to its unit as an Arabic number is, and its 「最長的一場」 broke after the 「一」 at 360 px.
+  // So every paragraph and every item of the page that has one goes through NoBreakUnits, the ones that were plain text until now as well, each
+  // with the wrap class it had: a paragraph its own, an item the list's.
+  it("holds the Chinese numeral before a unit to it in the texts that were plain text, each keeping its wrap class", async () => {
+    await openAbout();
+    const heldIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+    const paragraph = (name: string, text: string) => [...region(name).querySelectorAll("p")].find((element) => element.textContent === text)!;
+    const item = (name: string, text: string) => within(region(name)).getAllByRole("listitem").find((element) => element.textContent === text)!;
+    const texts = [
+      [paragraph("這是什麼", WHAT), ["一年"]],
+      [item("每個數字怎麼算", NUMBERS[0]!), ["一位", "一場", "兩場"]],
+      [paragraph("稱號", TITLES_LEAD), ["一張", "一個", "一個"]],
+      [paragraph("數字不對怎麼辦", COLOURS), ["一個"]],
+      [paragraph("成就", BADGES_LEAD), ["一級"]],
+    ] as const;
+    for (const [element, held] of texts) expect(heldIn(element), element.textContent!).toEqual(held);
+    // The words are as they were, and each text is still balanced: its own class, or the list's that it takes it from.
+    for (const [element] of texts) expect(element.tagName === "LI" ? element.parentElement : element).toHaveClass("text-balance");
+    expect(item("每個數字怎麼算", NUMBERS[0]!).parentElement).toHaveClass("list-disc");
+    // And no paragraph or item of the page is left with a Chinese numeral before a unit that no span holds: a text added as plain text shows here.
+    const pair = /[零〇一二兩三四五六七八九十百千萬]+(?:小時|週年|[場天次週個年月日號點位種段張首集分成半級])/gu;
+    const everyText = [...screen.getByRole("main").querySelectorAll("p, li")];
+    expect(everyText.length).toBeGreaterThan(40);
+    for (const element of everyText) {
+      for (const [numeral] of element.textContent!.matchAll(pair)) {
+        expect(heldIn(element).some((held) => held.includes(numeral)), `「${numeral}」 in 「${element.textContent}」`).toBe(true);
+      }
+    }
   });
 
   it("asks the VTuber to write to a moderator, not in a public channel, to be left out", async () => {
@@ -498,6 +532,8 @@ describe("the thresholds that the build knows", () => {
     for (const line of [BADGES_LEAD, ...ARCHETYPE, ...BADGES]) expect(words).toContain(line);
     expect(html).toContain('<span class="whitespace-pre">1,000 小時</span>');
     expect(html).toContain('<span class="whitespace-pre">12 點</span>');
+    // The Chinese numerals of these lines and of the lead (hydai, 2026-12-11): 「最高的一級」, 「歌回佔四成以上」, 「只看兩個平台」.
+    for (const held of ["一級", "四成", "兩個", "一場", "一年"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
     // The first line of 型態 runs past six lines, which Chromium does not balance: the exported HTML says it is pretty, and it says so of that line alone.
     expect(html.match(/<li class="text-pretty">/g)).toHaveLength(1);
     expect(html).toContain('<li class="text-pretty">時段：');
@@ -610,6 +646,8 @@ describe("while the thresholds load, and in the exported page", () => {
     expect(html).not.toContain("500 小時");
     // L340: the older text is balanced and its numbers are held to their units in the HTML that is exported, as the redesign's are.
     for (const held of ["1 小時", "24 小時", "12 點", "5 點", "30 分", "10 分", "10/1 起", "3/2 起"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
+    // And the Chinese numerals (hydai, 2026-12-11): in the texts that were plain text as well as in the ones that held numbers already.
+    for (const held of ["一年", "一位", "一場", "兩場", "一天", "一張", "一個", "一週", "六成", "四成"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
     const texts = [...html.matchAll(/<(p|ul|ol) class="([^"]*)"/g)].filter(([, , classes]) => !classes!.includes("sr-only"));
     expect(texts).toHaveLength(14);
     expect(texts.filter(([, , classes]) => !classes!.includes("text-balance"))).toEqual([]);

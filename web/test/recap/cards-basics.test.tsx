@@ -34,6 +34,8 @@ const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 /** Beyond the longest name that is published (NAME_22 is of its shape): 4 kana and 36 other characters, 23.8 full-width characters wide. */
 const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 const MODES: CardMode[] = ["page", "story", "post"];
+/** U+2060 WORD JOINER: what `glueUnits` writes between two characters that a line does not break between. */
+const WJ = "\u2060";
 
 beforeEach(() => {
   vi.spyOn(console, "error");
@@ -1000,7 +1002,7 @@ describe("the first and last streams card", () => {
     const [first, last] = polaroids();
     expect(polaroids()).toHaveLength(2);
     expect(within(first!).getByText("11/1 第一場")).toBeInTheDocument();
-    expect(within(first!).getByText("【早安】十一月第一場")).toBeInTheDocument();
+    expect(byWholeText("【早安】十一月第一場", first!)).toBeInTheDocument();
     expect(within(last!).getByText("11/30 最後一場")).toBeInTheDocument();
     expect(within(last!).getByText("【晚安】月底雜談")).toBeInTheDocument();
     // The line is the one that the dashes make, and says what is between the two.
@@ -1013,7 +1015,7 @@ describe("the first and last streams card", () => {
     expect(screen.getByRole("heading", { name: "從 1/1 一路播到 12/31" })).toBeInTheDocument();
     const [first, last] = polaroids();
     expect(within(first!).getByText("1/1 第一場")).toBeInTheDocument();
-    expect(within(first!).getByText("【新年】2026 第一場直播！")).toBeInTheDocument();
+    expect(byWholeText("【新年】2026 第一場直播！", first!)).toBeInTheDocument();
     expect(within(last!).getByText("12/31 最後一場")).toBeInTheDocument();
     expect(within(last!).getByText("跨年倒數")).toBeInTheDocument();
     expect(byWholeText("中間還有 180 場")).toBeInTheDocument();
@@ -1031,7 +1033,7 @@ describe("the first and last streams card", () => {
     expect(screen.queryByText(/中間還有/)).toBeNull();
     // Nothing is first or last of one: the stream is named by its time alone.
     expect(within(polaroids()[0]!).getByText("11/1（日）09:00")).toBeInTheDocument();
-    expect(within(polaroids()[0]!).getByText("【早安】十一月第一場")).toBeInTheDocument();
+    expect(byWholeText("【早安】十一月第一場", polaroids()[0]!)).toBeInTheDocument();
     expect(screen.getAllByRole("link")).toHaveLength(1);
   });
 
@@ -1216,7 +1218,7 @@ describe("the first and last streams card", () => {
     doc.first = { ...doc.first!, title: words };
     render(bookends(mode, recapContext(doc)));
     const title = within(polaroids()[0]!).getByText((_, element) => element?.getAttribute("title") === words);
-    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久，謝謝大家一整年的陪伴與支持");
+    expect(title.textContent).toBe(`【雜談】12${WJ}月的最後一${WJ}天，24${WJ}小${WJ}時耐久，謝謝大家一整年的陪伴與支持`);
     expect(title.childElementCount).toBe(0);
     expect(title).toHaveClass("line-clamp-1", "text-pretty", "wrap-anywhere");
   });
@@ -1238,7 +1240,7 @@ describe("the first and last streams card", () => {
     const [first] = polaroids();
     const caption = within(first!).getByText("11/1 第一場");
     expect(caption).toHaveClass("block", "text-[15px]", "whitespace-nowrap");
-    expect(within(first!).getByText("【早安】十一月第一場")).toHaveClass("text-[12px]", "text-recap-strong");
+    expect(byWholeText("【早安】十一月第一場", first!)).toHaveClass("text-[12px]", "text-recap-strong");
   });
 
   it("says the headline in two phrases that a line breaks between, as the spec's 「從 11/2<br>一路播到 11/29」, at 32 px", () => {
@@ -1255,7 +1257,11 @@ describe("the first and last streams card", () => {
   it("keeps one stream's headline as text, which breaks after its comma and nowhere else", () => {
     render(bookends("page", oneStream()));
     const headline = screen.getByRole("heading", { name: "這個月的第一場，也是最後一場" });
-    expect(headline.children).toHaveLength(0);
+    // Text, and not phrases: what is inside it is the two 「一場」 that are held to their numerals (hydai, 2026-12-11), each inline in its line.
+    expect([...headline.children].map((child) => child.textContent)).toEqual(["一場", "一場"]);
+    for (const held of headline.children) expect(held).toHaveClass("whitespace-pre");
+    for (const held of headline.children) expect(held).not.toHaveClass("block");
+    expect(headline.textContent).toBe("這個月的第一場，也是最後一場");
     expect(headline).toHaveClass("text-[32px]", ...HEADLINE.split(" "));
   });
 
@@ -1280,7 +1286,7 @@ describe("the first and last streams card", () => {
     expect(screen.queryByText("看這一場")).toBeNull();
     expect(container.querySelectorAll("a, button")).toHaveLength(0);
     expect(polaroids()).toHaveLength(2);
-    expect(screen.getByText("【早安】十一月第一場")).toHaveClass("line-clamp-1");
+    expect(byWholeText("【早安】十一月第一場")).toHaveClass("line-clamp-1");
     expect(byWholeText("中間還有 16 場")).toBeInTheDocument();
   });
 
@@ -1291,7 +1297,7 @@ describe("the first and last streams card", () => {
       expect(polaroid).toHaveClass("w-[150px]");
       expect(within(polaroid).getByTestId("bookends-picture")).toHaveClass("h-[72px]");
     }
-    expect(screen.getByText("【早安】十一月第一場")).toHaveClass("line-clamp-1");
+    expect(byWholeText("【早安】十一月第一場")).toHaveClass("line-clamp-1");
     expect(screen.getByText("【晚安】月底雜談")).toHaveClass("line-clamp-1");
     expect(within(polaroids()[1]!).getByText("11/30 最後一場")).toBeInTheDocument();
     expect(byWholeText("中間還有 16 場")).toBeInTheDocument();
@@ -1547,7 +1553,7 @@ describe("the highlight card", () => {
     const words = "【雜談】12月的最後一天，24小時耐久，謝謝大家一整年的陪伴與支持";
     render(cardOf(SESSIONS, mode, (doc) => { doc.summary.highlight = { ...SESSIONS, stream: { ...SESSIONS.stream!, title: words } } as Highlight; }));
     const title = within(screen.getByTestId("highlight-stream")).getByText((_, element) => element?.getAttribute("title") === words);
-    expect(title.textContent).toBe("【雜談】12⁠月的最後一天，24⁠小⁠時耐久，謝謝大家一整年的陪伴與支持");
+    expect(title.textContent).toBe(`【雜談】12${WJ}月的最後一${WJ}天，24${WJ}小${WJ}時耐久，謝謝大家一整年的陪伴與支持`);
     expect(title.childElementCount).toBe(0);
     expect(title).toHaveClass(mode === "post" ? "line-clamp-1" : "line-clamp-2", "text-pretty", "wrap-anywhere");
   });
@@ -1614,7 +1620,7 @@ describe("the highlight card", () => {
   it("leaves the link out of a Twitch stream when the channel has no Twitch page, rather than leave a dead one", () => {
     render(cardOf({ ...SESSIONS, stream: TWITCH_DAY }, "page", (doc) => { doc.channel.twitchUrl = null; }));
     expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(within(screen.getByTestId("highlight-stream")).getByText("【雜談】Twitch 的一場")).toBeInTheDocument();
+    expect(byWholeText("【雜談】Twitch 的一場", screen.getByTestId("highlight-stream"))).toBeInTheDocument();
   });
 
   it("leaves out when it began for a stream whose start cannot be read, and keeps its title", () => {

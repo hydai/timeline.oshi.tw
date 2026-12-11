@@ -271,7 +271,7 @@ describe("the rhythm card", () => {
     expect(gluedIn(headline)).toEqual(["9 點"]);
     const weekday = byWholeText("週四開得最勤，這一年開了 33 場。");
     expect(weekday).toHaveClass("text-balance");
-    expect(gluedIn(weekday)).toEqual(["33 場"]);
+    expect(gluedIn(weekday)).toEqual(["一年", "33 場"]);
     expect(screen.getByText("每個小時播了多久（台北時間），點長條看數字")).toHaveClass("text-balance");
     expect(screen.getByText("作息")).toHaveClass("text-balance");
   });

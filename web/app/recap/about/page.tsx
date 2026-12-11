@@ -60,7 +60,7 @@ export default function RecapAboutPage() {
 
       <Section id="what" title="這是什麼">
         <p className={BALANCED}>
-          你推這一年播了多久、最常幾點開台、最長連續開了幾天，都是從 timeline.oshi.tw 收錄到的直播算出來的。數字是 timeline.oshi.tw 自己算的，不是 YouTube 或 Twitch 官方的統計。
+          <NoBreakUnits text="你推這一年播了多久、最常幾點開台、最長連續開了幾天，都是從 timeline.oshi.tw 收錄到的直播算出來的。數字是 timeline.oshi.tw 自己算的，不是 YouTube 或 Twitch 官方的統計。" />
         </p>
       </Section>
 
@@ -80,7 +80,9 @@ export default function RecapAboutPage() {
 
       <Section id="numbers" title="每個數字怎麼算">
         <ul className={BULLETED}>
-          <li>場：同一位 VTuber 時間重疊的直播算一場，例如 YouTube 和 Twitch 同時開。前後接著開、但沒有重疊的，算兩場。</li>
+          <li>
+            <NoBreakUnits text="場：同一位 VTuber 時間重疊的直播算一場，例如 YouTube 和 Twitch 同時開。前後接著開、但沒有重疊的，算兩場。" />
+          </li>
           <li>
             <NoBreakUnits text="時數：每場從開始到結束的時間加起來，寫到整數小時；不到 1 小時，或整數會比最長一場還少的時候，才寫到小數一位。Twitch 的結束時間是估計的。" />
           </li>
@@ -102,7 +104,7 @@ export default function RecapAboutPage() {
 
       <Section id="titles" title="稱號">
         <p className={BALANCED}>
-          回顧的最後一張收藏卡上會放一個稱號。只看這位 VTuber 自己這個月的資料，門檻都是固定的數字，不跟別人比。由上往下對，第一個符合的就是稱號：
+          <NoBreakUnits text="回顧的最後一張收藏卡上會放一個稱號。只看這位 VTuber 自己這個月的資料，門檻都是固定的數字，不跟別人比。由上往下對，第一個符合的就是稱號：" />
         </p>
         <ol className={ORDERED}>
           {MONTH_TITLES.map(({ name, when }) => <li key={name}><NoBreakUnits text={`${name}：${when}`} /></li>)}
@@ -130,7 +132,9 @@ export default function RecapAboutPage() {
         <p className={BALANCED}>
           到 Discord 群組 <DiscordLink /> 告訴我們是哪位 VTuber、哪張卡、哪裡不對，我們查過之後會重算。
         </p>
-        <p className={BALANCED}>卡片的顏色是從頭像取的。想換一個顏色，一樣到 Discord 群組跟我們說。</p>
+        <p className={BALANCED}>
+          <NoBreakUnits text="卡片的顏色是從頭像取的。想換一個顏色，一樣到 Discord 群組跟我們說。" />
+        </p>
       </Section>
 
       <Section id="opt-out" title="不想出現在回顧裡">

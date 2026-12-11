@@ -21,12 +21,46 @@ import type { ReactNode } from "react";
  * it are a pair as well. A letter, a bracket or a symbol after a number is not a unit (「3D」, 「2026【」), and a browser keeps a letter
  * with a digit on its own.
  */
-const NUMBER_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+const ARABIC_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/u;
 
 /**
- * Writes `text` so that a line never breaks between a number and its unit, or inside the number, or before a closing bracket 〉, or
- * before a slash that has a space before it (heldRuns). Each such run goes in a span that does not wrap, and everything else stays
- * plain text. The space stays a plain space:
+ * A Chinese numeral and the unit after it: the 「一場」 of 「最長的一場」, the 「一年」 of 「這一年」, 「兩個」, 「四成」, the whole of 「十二月」, and the 「三十分」 of
+ * 「三十分鐘」 (hydai, 2026-12-11, option A: a Chinese numeral stays with its unit, by the same rule as an Arabic number). The about page's
+ * 「最長的一場播了」 broke as 「最長的一」 and 「場播了」 at 360 px.
+ *
+ * A Chinese numeral is itself a Han character, and it begins common words (「一起」, 「一定」, 「一樣」, 「一直」, 「一路」), so its unit is not any Han
+ * character, as an Arabic number's is: it is one of a closed list, the measure words and the units of time that the copy and the VTuber's own
+ * words put after a numeral. 「成」 and 「半」 are the platform card's share words (「一成」 to 「九成」, 「一半」: `tenthsWords`), and 「級」 is the one of the
+ * badges' 「最高的一級」. A word that is not a numeral and a unit holds nothing: 「一起」, 「統一」, 「一路」, 「兩邊」, 「一刻」, and the 「週一」 of 「週一到週日」.
+ * A run of numerals is held whole, as the digits of a number are: 「十二月」 is one pair.
+ *
+ * The two units of two characters come first, as an Arabic number's do: 「兩小時」 and 「三週年」 are one pair each, and 「一週末」 is still the single
+ * character 「一週」. 「小」 is not a unit by itself, so 「兩小朋友」 holds nothing, where 「2 小朋友」 holds 「2 小」. Chinese copy puts no space between a
+ * numeral and its unit, so none is taken: 「一 場」 holds nothing. 「一個半小時」 holds 「一個」, and not 「半小時」, which has no numeral before it.
+ */
+const CHINESE_AND_UNIT = /([零〇一二兩三四五六七八九十百千萬]+)(小時|週年|[場天次週個年月日號點位種段張首集分成半級])/u;
+
+/**
+ * Both kinds of pair in one expression, so that `heldRuns` and `glueUnits` cannot disagree about what a pair is. A match has the groups of one
+ * kind and none of the other: an Arabic number's three (the number, the space, the unit) or a Chinese numeral's two (the numerals, the unit). A
+ * place is only ever one kind, since a Chinese numeral begins at a character that no Arabic number does, and a pair that an Arabic number begins
+ * is what it was: its unit is the character after its space, a numeral among them.
+ */
+const NUMBER_AND_UNIT = new RegExp(`${ARABIC_AND_UNIT.source}|${CHINESE_AND_UNIT.source}`, "gu");
+
+/**
+ * What `replace` hands its callback for a match of NUMBER_AND_UNIT: the match, then the five groups, of which a match captures those of one kind
+ * and leaves the other kind's `undefined`. TypeScript does not know the groups of a regular expression, so this says it, and the callback of
+ * `glueUnits` is checked against it: its branch for one kind cannot read the groups of the other.
+ */
+type PairGroups =
+  | [pair: string, number: string, space: string, unit: string, numerals: undefined, measure: undefined]
+  | [pair: string, number: undefined, space: undefined, unit: undefined, numerals: string, measure: string];
+
+/**
+ * Writes `text` so that a line never breaks between a number, or a Chinese numeral, and its unit, or inside the number, or before a closing
+ * bracket 〉, or before a slash that has a space before it (heldRuns). Each such run goes in a span that does not wrap, and everything else
+ * stays plain text. The space stays a plain space:
  * a no-break space would change the string, and a test or a screen reader that looks for the view's own string would no longer find it.
  *
  * The span is `white-space: pre` and not `nowrap`. WebKit (27.2) lays out a line as if a nowrap span were narrower by the space inside
@@ -89,8 +123,8 @@ function charactersOf(text: string): Array<{ segment: string; index: number }> {
 }
 
 /**
- * The runs of `text` that a line must not break inside, as [start, end) in order: each number with its unit, and each closing bracket
- * with the two characters before it. The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
+ * The runs of `text` that a line must not break inside, as [start, end) in order: each number, or Chinese numeral, with its unit, and each
+ * closing bracket with the two characters before it. The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
  * it, 〈pokemonfirered〉, has nowhere to break but where `overflow-wrap: anywhere` (a headline's and a bar list's) breaks a word that does
  * not fit its line, which is anywhere at all: the release check (Task 20) found 「〉」 alone on the last line of one at 360 px. That
  * break takes no notice of a word joiner (Chromium 156 and WebKit 27.2 broke before it all the same), and it never breaks a span that
@@ -103,7 +137,7 @@ function charactersOf(text: string): Array<{ segment: string; index: number }> {
  *
  * A character is taken whole, an emoji of several code points with it. A space is not one of the two: it is held with them, so that
  * 「〈深夜雜談 〉」 holds 「雜談 〉」 and not a space and the bracket. A run that overlaps a number's run is one run with it: 「〈歌枠 3 週年〉」
- * holds 「3 週年〉」.
+ * holds 「3 週年〉」, and 「〈一場夢〉」 holds 「一場夢〉」.
  *
  * A paragraph that holds nothing but text (glueUnits) can hold no bracket so: no character keeps that break away.
  */
@@ -163,7 +197,11 @@ const SPACES_BEFORE_SLASH = /(?<=\S) +(?=\/)/gu;
  * that broke between them left a lone 「時」 or 「年」 at the start of the next. A unit of one character has no joiner, and neither does
  * the first character of another word that begins with it (「2 小朋友」). The joiner is invisible and a reader takes it for nothing,
  * but it is a character of the text, so the attributes that carry the words whole (`title`, `aria-label`) are written from the plain string.
- * A pair with no space, 「12月」, has no space to make a no-break space of, and the joiner holds its number to its unit as well: 「12⁠月」.
+ * A pair with no space, 「12月」, has no space to make a no-break space of, and the joiner holds its number to its unit as well: 「12\u2060月」.
+ * A Chinese numeral is held to its unit the same way, by the joiner alone, since Chinese copy has no space there: 「一\u2060場」. A numeral
+ * is an ideograph and a line may break between any two of them, which it may not between digits, so every character of the pair is held to
+ * the next one: 「十\u2060二\u2060月」, and the 「三\u2060十\u2060分」 of 「三\u2060十\u2060分鐘」. Both are the component's pairs: its span holds the
+ * run whole, whatever it is made of.
  *
  * `joiner` is what goes between the two characters: the word joiner, and for the link preview the zero width no-break space, which
  * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds a number to its unit at its space, and
@@ -176,7 +214,11 @@ export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: str
   return text
     .replace(
       NUMBER_AND_UNIT,
-      (_pair, number: string, space: string, unit: string) => `${number}${space ? NO_BREAK_SPACE : joiner}${[...unit].join(joiner)}`,
+      // A Chinese numeral's pair has no `number`: its characters, those of the numerals and the unit alike, are joined to each other.
+      (...match) => {
+        const [, number, space, unit, numerals, measure] = match as PairGroups;
+        return number === undefined ? [...numerals, ...measure].join(joiner) : `${number}${space ? NO_BREAK_SPACE : joiner}${[...unit].join(joiner)}`;
+      },
     )
     .replace(SPACES_BEFORE_SLASH, (spaces) => NO_BREAK_SPACE.repeat(spaces.length));
 }

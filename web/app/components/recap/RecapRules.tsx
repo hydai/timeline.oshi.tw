@@ -166,7 +166,7 @@ function BadgesBody({ settled, onRetry }: { settled: Settled | null; onRetry: ()
     case "ready":
       return (
         <>
-          <p className={`mt-3 ${BODY}`}>每種成就只列最高的一級：</p>
+          <p className={`mt-3 ${BODY}`}><NoBreakUnits text="每種成就只列最高的一級：" /></p>
           <Lines lines={badgeLines(settled.rules, settled.words)} />
         </>
       );

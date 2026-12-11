@@ -52,6 +52,13 @@ describe("the landscape headline, written for its lines", () => {
     expect(headline("連續 8 小時", "的 2026", { joiner: "\ufeff" })).toBe("連續 8\u00a0小\ufeff時的\u00a02026");
   });
 
+  // hydai, 2026-12-11 (option A): a Chinese numeral in the name is held to its unit, by the joiner alone, and so are its own characters to each other.
+  it("holds a Chinese numeral in the name to its unit with a word joiner, or with the one that a link preview asks for", () => {
+    expect(headline("星見ミナ 二號機", "的 2026")).toBe("星見ミナ 二\u2060號機的\u00a02026");
+    expect(headline("星見ミナ 二號機", "的 2026", { joiner: "\ufeff" })).toBe("星見ミナ 二\ufeff號機的\u00a02026");
+    expect(headline("十二月的星見ミナ", "的 2026", { joiner: "\ufeff" })).toBe("十\ufeff二\ufeff月的星見ミナ的\u00a02026");
+  });
+
   it("writes the whole of a headline that does not start with the name as a name, with no period in it", () => {
     expect(landscapeHeadline({ name: "汐月ミナ", headline: "2026 直播回顧" })).toBe("2026\u00a0直播回顧");
   });

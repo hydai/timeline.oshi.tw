@@ -603,6 +603,18 @@ describe("the summary image", () => {
     expect(named("星見ミナ 3 週年紀念")).not.toContain("\u2060");
   });
 
+  // hydai, 2026-12-11 (option A): a Chinese numeral in a name is held to its unit by the same joiner, and never by the word joiner that satori draws as a gap.
+  it("holds a Chinese numeral in a name to its unit with the zero width no-break space, and with no word joiner in it", () => {
+    const named = (name: string) => {
+      const doc = yearDocument();
+      doc.channel.displayName = name;
+      return textOfSummary(AVATAR, summaryView(recapContext(doc)));
+    };
+    expect(named("星見ミナ 二號機")).toContain("星見ミナ 二\ufeff號機的\u00a02026");
+    expect(named("十二月的星見ミナ")).toContain("十\ufeff二\ufeff月的星見ミナ的\u00a02026");
+    expect(named("星見ミナ 二號機")).not.toContain("\u2060");
+  });
+
   it("leaves out a pill whose value is missing", () => {
     const doc = yearDocument();
     doc.archetype = null;
