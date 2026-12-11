@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Badge, BadgeId, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
-import { titleOf } from "@/lib/recap/views/title";
+import { CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, titleOf } from "@/lib/recap/views/title";
 import * as labels from "@/lib/recap/views/labels";
 import {
-  CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView,
-  type CardView, type SummaryView,
+  archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView, type CardView, type SummaryView,
 } from "@/lib/recap/views/labels";
 import { RULES, monthDocument, recapContext, recapIndex, twitch, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";

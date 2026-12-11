@@ -3,8 +3,8 @@
 // the share images and the share text cannot disagree. Each view narrows `id` to its own card, so `CardView` is a union that
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
-import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, totalHours, wholeHours } from "../format";
-import type { Archetype, Badge, BadgeId, Cadence, CardId, RecapRulesSnapshot, TimeAxis } from "../types";
+import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, oneDecimal, totalHours, wholeHours } from "../format";
+import type { Archetype, Badge, BadgeId, CardId, RecapRulesSnapshot } from "../types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
@@ -13,32 +13,13 @@ import {
   calendarView, longestView, nightView, rhythmView, stampsView,
   type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
 } from "./time";
-import { titleOf, type RecapTitle } from "./title";
-
-/** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
-export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
-  morning: "晨間", afternoon: "午後", prime: "黃金時段", night: "深夜", allday: "全天候",
-};
-
-/** The names of the cadence axis. */
-export const CADENCE_NAMES: Record<Cadence, string> = { casual: "隨性", steady: "穩定", high: "高頻" };
-
-/** 「黃金時段 × 穩定」: the two axes, which is all the archetype is called. */
-export function archetypeName(archetype: Archetype): string {
-  return `${TIME_AXIS_NAMES[archetype.time]} × ${CADENCE_NAMES[archetype.cadence]}`;
-}
+import { archetypeName, CADENCE_NAMES, TIME_AXIS_NAMES, titleOf, type RecapTitle } from "./title";
 
 /**
  * A share as a whole percent, a half going up: 0.57 → 57. The Worker writes shares in thousandths, so they are counted in
  * thousandths here: 0.575 * 100 comes out 57.49999999999999, and 0.575 is 58%.
  */
 const percentOf = (share: number): number => Math.round(Math.round(share * 1000) / 10);
-
-/** 4.1 → "4.1", 4 → "4.0", a half going up. `toFixed` would say 4.0 for the 4.05 the Worker writes, which is stored a hair under itself. */
-function oneDecimal(value: number): string {
-  const tenths = Math.round(Math.round(value * 100) / 10);
-  return `${Math.floor(tenths / 10)}.${tenths % 10}`;
-}
 
 export type TimePanel =
   | { kind: "band"; name: string; percent: number; threshold: number; note: string }

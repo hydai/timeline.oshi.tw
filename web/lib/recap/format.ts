@@ -33,6 +33,12 @@ export function formatHours1(minutes: number): string {
   return `${Math.floor(tenths / 10)}.${tenths % 10}`;
 }
 
+/** 4.1 → "4.1", 4 → "4.0", a half going up. `toFixed` would say 4.0 for the 4.05 the Worker writes, which is stored a hair under itself. */
+export function oneDecimal(value: number): string {
+  const tenths = Math.round(Math.round(value * 100) / 10);
+  return `${Math.floor(tenths / 10)}.${tenths % 10}`;
+}
+
 /** A month's or a year's total hours as they are printed (`totalHours`). */
 export interface TotalHours {
   /** The hours as they are printed: 「60」, 「1,620」, or 「5.9」. */

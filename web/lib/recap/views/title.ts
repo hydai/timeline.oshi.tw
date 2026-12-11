@@ -2,11 +2,27 @@
 // in order, and the first it meets is its title; a month that meets none has no title. A rule reads only the month's own published data
 // against the fixed numbers of `TITLE_RULES`, so no title compares a VTuber with anyone else. The same rules, in the same order, give
 // the about page its list (`MONTH_TITLES`), so the page and the card cannot disagree about what earns a title.
+//
+// The names of the archetype are here as well. A year's title is its archetype (spec §9.2), and the archetype card, whose view
+// (labels.ts) imports this module, names it with the same words.
 import { TITLE_RULES } from "../config";
 import { formatCount, formatHours1, monthDay, shownTenths, signOffLateness, spokenSignOff, tenthsWords, wholeHours } from "../format";
-import type { RecapDocument, StreamRef } from "../types";
+import type { Archetype, Cadence, RecapDocument, StreamRef, TimeAxis } from "../types";
 import { periodWords, type RecapContext } from "./context";
 import { crossedOn, highlightText } from "./highlight";
+
+/** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
+export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
+  morning: "晨間", afternoon: "午後", prime: "黃金時段", night: "深夜", allday: "全天候",
+};
+
+/** The names of the cadence axis. */
+export const CADENCE_NAMES: Record<Cadence, string> = { casual: "隨性", steady: "穩定", high: "高頻" };
+
+/** 「黃金時段 × 穩定」: the two axes, which is all the archetype is called. */
+export function archetypeName(archetype: Archetype): string {
+  return `${TIME_AXIS_NAMES[archetype.time]} × ${CADENCE_NAMES[archetype.cadence]}`;
+}
 
 export interface RecapTitle { name: string; reason: string }
 

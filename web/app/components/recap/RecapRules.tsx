@@ -6,7 +6,8 @@ import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data
 import { formatCount, tenthsWords } from "@/lib/recap/format";
 import type { BadgeId, RecapPeriod, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords, type PeriodWords } from "@/lib/recap/views/context";
-import { badgeItem, CADENCE_NAMES, TIME_AXIS_NAMES } from "@/lib/recap/views/labels";
+import { badgeItem } from "@/lib/recap/views/labels";
+import { CADENCE_NAMES, TIME_AXIS_NAMES } from "@/lib/recap/views/title";
 
 // The two sections of /recap/about that carry thresholds (UI §9.4, data §6.4): 型態 and 成就. index.json records the rules each period was
 // computed under, so these sections state what the cards were judged by and follow a rule when it changes. They start from the periods the
