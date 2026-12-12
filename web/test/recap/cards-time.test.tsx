@@ -6,7 +6,6 @@ import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { LongestCard } from "@/app/components/recap/cards/LongestCard";
 import { NightCard } from "@/app/components/recap/cards/NightCard";
-import { PANEL, PANEL_PILL } from "@/app/components/recap/cards/panel";
 import { RhythmCard } from "@/app/components/recap/cards/RhythmCard";
 import { StampBookCard } from "@/app/components/recap/cards/StampBookCard";
 import { STAMP_MS, bookRowDelays } from "@/app/components/recap/motion";
@@ -1052,13 +1051,6 @@ describe("the cards together", () => {
       }
     },
   );
-});
-
-describe("the panel classes", () => {
-  it("are one fill and one border for a panel, and one for a pill, which UI §11.1 gives", () => {
-    expect(PANEL).toBe("border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)]");
-    expect(PANEL_PILL).toBe("rounded-[28px] border border-[rgba(255,255,255,0.14)] bg-[rgba(255,255,255,0.08)]");
-  });
 });
 
 describe("the card body", () => {

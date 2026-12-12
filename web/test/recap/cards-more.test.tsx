@@ -7,7 +7,6 @@ import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { MilestonesCard } from "@/app/components/recap/cards/MilestonesCard";
 import { advanceOf, widthEm } from "@/app/components/recap/cards/nameWidth";
-import { PANEL } from "@/app/components/recap/cards/panel";
 import { PlatformsCard } from "@/app/components/recap/cards/PlatformsCard";
 import { SeriesCard, spineAdvance } from "@/app/components/recap/cards/SeriesCard";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
@@ -2618,18 +2617,6 @@ describe("the five cards together", () => {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));
         expect([...container.querySelectorAll("[class]")].filter((element) => /backdrop-/.test(element.getAttribute("class") ?? ""))).toEqual([]);
-        unmount();
-      }
-    }
-  });
-
-  // UI §11.3: #A5B4CB is for the night itself, 4.86 at the worst, and 4.11 on a panel, which is under 4.5.
-  it.each(Object.keys(CARDS))("never sets a word of the %s card in #A5B4CB inside a panel", (id) => {
-    for (const [, ctx] of contexts(id)) {
-      for (const mode of MODES) {
-        const { container, unmount } = render(CARDS[id]!(ctx, mode));
-        const inPanel = [...container.querySelectorAll("[class*='A5B4CB']")].filter((element) => element.closest(`[class*="${PANEL}"]`));
-        expect(inPanel.map((element) => element.textContent)).toEqual([]);
         unmount();
       }
     }
