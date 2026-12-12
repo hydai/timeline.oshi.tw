@@ -425,7 +425,8 @@ describe("the foot", () => {
     const [url, note] = [...within(frame("story")).getByTestId("share-footer").children];
     expect(url!.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
-    expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["10/1 起"]);
+    // The note's dots are held to the word before them, so that a line never starts with one, and the number to its unit.
+    expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
   });
 
   it("is sized in pixels, the address at 10.5 and the note at 10, the smallest a frame sets", () => {
@@ -619,7 +620,8 @@ describe("the landscape image", () => {
 
   it("holds the numbers of the line under the hours to their units", () => {
     const more = within(landscape()).getByTestId("landscape-more");
-    expect([...more.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["18 場", "8.0 小時"]);
+    // 「播 ·」 is the line's dot, held to the character before it: a line breaks after it and never before it.
+    expect([...more.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["18 場", "播 ·", "8.0 小時"]);
     expect(more).toHaveClass("text-balance");
   });
 
@@ -656,7 +658,7 @@ describe("the landscape image", () => {
     const note = within(node).getByTestId("landscape-note");
     expect(url.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
-    expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["10/1 起"]);
+    expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
     expect(testIds(within(node).getByTestId("landscape-numbers")).slice(-2)).toEqual(["landscape-url", "landscape-note"]);
   });
 

@@ -380,7 +380,9 @@ describe("the cover card", () => {
       </ShareFrame>,
     );
     expect(container.textContent!.split("YouTube 和 Twitch 全月")).toHaveLength(2);
-    expect(within(screen.getByTestId("share-footer")).getByText(/YouTube 和 Twitch 全月/)).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    // The note's dots are held to the word before them, so its words are in more than one element: the one that has them all is the note.
+    const note = within(screen.getByTestId("share-footer")).getByText((_, element) => element?.textContent === "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    expect(note.tagName).toBe("P");
   });
 
   // The photo card is 232 px wide in the mockup. A story keeps that, and a post, which has 450 px and not 640 to put it in, takes a smaller

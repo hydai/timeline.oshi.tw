@@ -57,7 +57,7 @@ describe("NoBreakUnits", () => {
   // else is left to break at (a headline sets `overflow-wrap: anywhere`), and it split 「5,」 from 「000 小時」 in the name of a badge.
   it("takes the whole of a date, a decimal and a thousands separator, with the unit that follows", () => {
     const date = render(<p><NoBreakUnits text="YouTube 全年 · Twitch 10/1 起" /></p>);
-    expect(gluedParts(date.container)).toEqual(["10/1 起"]);
+    expect(gluedParts(date.container)).toEqual(["年 ·", "10/1 起"]);
     expect(date.container.textContent).toBe("YouTube 全年 · Twitch 10/1 起");
     date.unmount();
     const decimal = render(<p><NoBreakUnits text="最長的一場 11.6 小時" /></p>);
@@ -97,8 +97,11 @@ describe("NoBreakUnits", () => {
   });
 
   it("leaves a number that has a separator and no CJK character after its space alone", () => {
-    const { container } = render(<p><NoBreakUnits text="1,620 hours · 3/15 on · 4.1 ·" /></p>);
+    const { container } = render(<p><NoBreakUnits text="1,620 hours, 3/15 on, 4.1" /></p>);
     expect(container.querySelectorAll("span")).toHaveLength(0);
+    // Between dots the same numbers are held to nothing, and the dots are held to the word before them, but for the one that ends the text.
+    const dotted = render(<p><NoBreakUnits text="1,620 hours · 3/15 on · 4.1 ·" /></p>);
+    expect(gluedParts(dotted.container)).toEqual(["hours ·", "on ·"]);
   });
 
   // The unit of an hour has two characters, and a line that broke between them left a lone 「時」 (the review of Task 12, R28).
@@ -328,6 +331,46 @@ describe("NoBreakUnits", () => {
     expect(container.textContent).toBe(text);
   });
 
+  // A middle dot with spaces on both sides stands between two phrases, and Chinese typesetting does not start a line with such a separating dot: it goes
+  // with the phrase before it, and a line breaks after it, at the space, and never before it. The character before its spaces is held to it, as a number's
+  // unit is, with the letters and digits before that character (a word is not split between two elements): 「YouTube ·」, 「3D2Y ·」, and of a CJK phrase
+  // its last character alone, 「計 ·」, the rest left to break where it would. A number's pair before the dot is one run with it, 「512 小時 ·」.
+  const DOTS: Array<[string, string[]]> = [
+    ["非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起", ["計 ·", "31 ·", "年 ·", "10/1 起"]],
+    ["非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月", ["計 ·", "30 ·"]],
+    ["僅 YouTube · Twitch 未收錄", ["YouTube ·"]],
+    ["512 小時 · 182 場", ["512 小時 ·", "182 場"]],
+    ["182 場 · 512 小時", ["182 場 ·", "512 小時"]],
+    ["Twitch 上的分類 · 10/1 起", ["類 ·", "10/1 起"]],
+    ["高頻  · 每週 4.1 場", ["頻  ·", "4.1 場"]],
+    ["高頻 ·  每週 4.1 場", ["頻 ·", "4.1 場"]],
+    ["唱到天亮🎤 · 【歌回】", ["🎤 ·"]],
+    ["Twitch和3D2Y · 3D LIVE", ["3D2Y ·"]],
+    ["非官方統計 · ", ["計 ·"]],
+  ];
+
+  it.each(DOTS)("holds the middle dot of 「%s」 to the character before it, in a span that does not wrap: %j", (text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
+    // The span ends at the dot: the space after it is plain text, where a line breaks.
+    for (const span of [...container.querySelectorAll("span")].filter((held) => held.textContent!.endsWith("·"))) {
+      expect(span.nextSibling!.nodeType, text).toBe(Node.TEXT_NODE);
+      expect(span.nextSibling!.textContent, text).toMatch(/^ /);
+    }
+  });
+
+  // A dot that touches a word on either side is no separator, 「3·4」 or 「計 ·算」, and neither is one with nothing but spaces before it, or with no space after
+  // it, as at the end of the text. The katakana middle dot of a name, 「ミナ・シヅキ」, and the other dots are other characters.
+  it("leaves a dot as it is where it touches a word, nothing but spaces come before it, no space comes after it, or it is not the middle dot", () => {
+    for (const text of ["3·4", "A·B", "計· 算", "計 ·算", "ミナ・シヅキ", "非官方統計 ·", " · 非官方統計", "   · 非官方統計", "· 開頭", "a . b", "a • b", "a ‧ b"]) {
+      const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
+      expect(container.querySelectorAll("span"), text).toHaveLength(0);
+      unmount();
+    }
+  });
+
   it("leaves a slash as it is where no space comes before it, or nothing comes before the space: a line does not break before it", () => {
     for (const text of ["timeline.oshi.tw/recap/mina", "AC/DC", "N 場紀念／N 小時紀念", " / 開頭"]) {
       const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
@@ -342,8 +385,11 @@ describe("NoBreakUnits", () => {
   });
 
   it("leaves a number alone when a letter, a bracket or a symbol comes right after it", () => {
-    const { container } = render(<p><NoBreakUnits text="3D LIVE · 2026【歌枠】 · 第1☁" /></p>);
+    const { container } = render(<p><NoBreakUnits text="3D LIVE 2026【歌枠】第1☁" /></p>);
     expect(container.querySelectorAll("span")).toHaveLength(0);
+    // With its dots between spaces the same words have the dots' spans, and no number is held to a unit: 「2026」 and 「1」 have none.
+    const dotted = render(<p><NoBreakUnits text="3D LIVE · 2026【歌枠】 · 第1☁" /></p>);
+    expect(gluedParts(dotted.container)).toEqual(["LIVE ·", "】 ·"]);
   });
 
   it("writes a string with no such pair as one piece of text, with no span", () => {
@@ -354,8 +400,11 @@ describe("NoBreakUnits", () => {
   });
 
   it("leaves digits that have no CJK character after their space alone", () => {
-    const { container } = render(<p><NoBreakUnits text="非官方統計 · 算到 2026/12/31 · 512 hours" /></p>);
+    const { container } = render(<p><NoBreakUnits text="算到 2026/12/31，512 hours" /></p>);
     expect(container.querySelectorAll("span")).toHaveLength(0);
+    // The note's dots are held to the word before them, the last group of digits of 「2026/12/31」 for the second, and no number is held to a unit.
+    const dotted = render(<p><NoBreakUnits text="非官方統計 · 算到 2026/12/31 · 512 hours" /></p>);
+    expect(gluedParts(dotted.container)).toEqual(["計 ·", "31 ·"]);
   });
 
   it("writes nothing for an empty string", () => {
@@ -439,7 +488,7 @@ describe("glueUnits", () => {
     ["24小時耐久", `24${WJ}小${WJ}時耐久`],
     ["4週年記念", `4${WJ}週${WJ}年記念`],
     ["12月 和 12 月", `12${WJ}月 和 12${NBSP}月`],
-    ["3D LIVE · 2026【歌枠】 · 第1☁", "3D LIVE · 2026【歌枠】 · 第1☁"],
+    ["3D LIVE · 2026【歌枠】 · 第1☁", `3D LIVE${NBSP}· 2026【歌枠】${NBSP}· 第1☁`],
   ])("holds a number to a unit written right after it: 「%s」 as %j", (text, glued) => {
     expect(glueUnits(text)).toBe(glued);
   });
@@ -509,7 +558,7 @@ describe("glueUnits", () => {
   });
 
   it("leaves a string with no such pair as it is", () => {
-    for (const text of ["", "往上滑，一起看", "1,620 hours · 3/15 on · 4.1 ·", "非官方統計 · 算到 2026/12/31 · 512 hours"]) {
+    for (const text of ["", "往上滑，一起看", "1,620 hours, 3/15 on, 4.1", "非官方統計，算到 2026/12/31，512 hours"]) {
       expect(glueUnits(text)).toBe(text);
     }
   });
@@ -523,12 +572,36 @@ describe("glueUnits", () => {
     for (const text of ["timeline.oshi.tw/recap/mina", "AC/DC", "N 場紀念／N 小時紀念", " / 開頭"]) expect(glueUnits(text)).toBe(text);
   });
 
+  // The spaces before a middle dot that stands between two phrases are no-break spaces, where the component holds the character before them to the dot,
+  // and the space after it stays plain: a line breaks after the dot, and never before it, since a line does not start with a separating dot. The link
+  // preview is drawn by satori, which takes a no-break space as it takes a browser's.
+  it("writes a no-break space before a middle dot that has a character before its spaces and a space after it, the space after it plain, and every other dot as it is", () => {
+    expect(glueUnits("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起")).toBe(
+      `非官方統計${NBSP}· 算到 12/31${NBSP}· YouTube 全年${NBSP}· Twitch 10/1${NBSP}起`,
+    );
+    expect(glueUnits("1,620 hours · 3/15 on · 4.1 ·")).toBe(`1,620 hours${NBSP}· 3/15 on${NBSP}· 4.1 ·`);
+    expect(glueUnits("高頻  · 每週 4.1 場")).toBe(`高頻${NBSP}${NBSP}· 每週 4.1${NBSP}場`);
+    expect(glueUnits("高頻 ·  每週 4.1 場")).toBe(`高頻${NBSP}·  每週 4.1${NBSP}場`);
+    expect(glueUnits("非官方統計 · ")).toBe(`非官方統計${NBSP}· `);
+    for (const text of ["3·4", "A·B", "計· 算", "計 ·算", "ミナ・シヅキ", "非官方統計 ·", " · 非官方統計", "· 開頭", "a . b", "a • b"]) {
+      expect(glueUnits(text)).toBe(text);
+    }
+  });
+
+  it("writes the same no-break space before the dot whatever joiner it is given, since that space is the pair's own kind", () => {
+    const text = "非官方統計 · 算到 12/31 · 出道 3 週年";
+    const expected = (joiner: string) => `非官方統計${NBSP}· 算到 12/31${NBSP}· 出道 3${NBSP}週${joiner}年`;
+    expect(glueUnits(text)).toBe(expected(WJ));
+    expect(glueUnits(text, { joiner: ZERO_WIDTH_NO_BREAK_SPACE })).toBe(expected(ZERO_WIDTH_NO_BREAK_SPACE));
+    expect(glueUnits(text, { joiner: "" })).toBe(expected(""));
+  });
+
   it("holds the same pairs as the component does, which holds the unit by a span that does not wrap and writes no word joiner", () => {
     const viaSpans = (text: string) => {
       const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
       expect(container.textContent).not.toContain(WJ);
       const written = [...container.firstElementChild!.childNodes]
-        // Every space in a held run is one that a line does not break at: a number's, and the one before a slash (「2 號 /」 has both).
+        // Every space in a held run is one that a line does not break at: a number's, the one before a slash (「2 號 /」 has both) and those before a dot.
         .map((node) => (node instanceof HTMLElement ? node.textContent!.replaceAll(" ", NBSP) : node.textContent))
         .join("");
       unmount();
@@ -540,6 +613,8 @@ describe("glueUnits", () => {
       "8/15（六）19:00 開台〈【3 週年】3D 新衣裝初公開 × 3 週年紀念〉", "第 3, 5 場", "往上滑，一張一張看", "",
       "【雜談】12月的最後一天，24小時耐久", "12月 和 12 月", "汐月ルナル / Shiotsu Runaru", "汐月ミナ 2 號 / Mina", "A / B / C",
       "最長的一場 11.6 小時", "這一年的第一場，也是最後一場，一共播了 1,620 小時", "三十分鐘又兩小時，三週年", "汐月ミナ 二號機 / Mina",
+      "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起", "高頻 ·  每週 4.1 場", "高頻  · 每週 4.1 場", "非官方統計 ·", "非官方統計 · ", " · 非官方統計", "3·4",
+      "182 場 · 512 小時", "512 小時 · 182 場", "僅 YouTube · Twitch 未收錄",
     ]) {
       // The joiner is the one difference: it is invisible, and the pairs are the same.
       expect(glueUnits(text).replaceAll(WJ, "")).toBe(viaSpans(text));

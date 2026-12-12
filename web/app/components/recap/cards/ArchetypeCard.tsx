@@ -30,8 +30,10 @@ interface Sizes {
  * bands takes two lines, which is 19.5 px more (13 px at 1.5): 460.1 px in a story, for 58.7 to spare (worked out from the measurement, not measured).
  * No mode needs room taken from it for such a name.
  *
- * On a page of 320 px the fields are 158 px wide, and the cadence, 158.1 px at 20 px, takes two lines, broken after its 「·」 (text-balance): 「穩定 ·」
- * and 「每週 4.1 場」. From 321 px up it is one line.
+ * On a page of 320 px the fields are 158 px wide, and the cadence, 158.1 px at 20 px, takes two lines. Its dot is held to the word before it,
+ * 「定 ·」, and its number to its unit, 「4.1 場」 (NoBreakUnits), so a line may break at the space after the dot or at the one before the number.
+ * Every cadence that took two lines broke before its number, in Chromium and WebKit alike (measured at 320 x 568), for example
+ * 「穩定 · 每週」 over 「4.1 場」. From 321 px up it is one line.
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" }, headline: "text-[34px]", bands: true },

@@ -311,7 +311,9 @@ describe("the page", () => {
   it("holds every number of the older text to its unit", async () => {
     await openAbout();
     const glued = (name: string) => [...region(name).querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
-    expect(glued("算了哪些直播")).toEqual(["10/1 起", "一天", "3/2 起"]);
+    // 「年 ·」 and 「YouTube ·」 are the dots of the quoted pills, 「YouTube 全年 · Twitch 10/1 起」 and then 「僅 YouTube · Twitch 未收錄」, each held to the
+    // word before it.
+    expect(glued("算了哪些直播")).toEqual(["年 ·", "10/1 起", "YouTube ·", "一天", "3/2 起"]);
     expect(glued("每個數字怎麼算")).toEqual([
       "一位", "一場", "兩場", "1 小時", "一場", "一位", "一場", "一天", "24 小時", "12 點", "5 點", "30 分", "10 分", "24 小時",
     ]);

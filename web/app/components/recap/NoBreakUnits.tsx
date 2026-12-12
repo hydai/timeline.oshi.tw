@@ -79,8 +79,8 @@ type PairGroups =
 
 /**
  * Writes `text` so that a line never breaks between a number, or a Chinese numeral, and its unit, or inside the number, or before a closing
- * bracket 〉, or before a slash that has a space before it (heldRuns). Each such run goes in a span that does not wrap, and everything else
- * stays plain text. The space stays a plain space:
+ * bracket 〉, or before a slash that has a space before it, or before a middle dot that stands between two phrases (heldRuns). Each such run goes
+ * in a span that does not wrap, and everything else stays plain text. The space stays a plain space:
  * a no-break space would change the string, and a test or a screen reader that looks for the view's own string would no longer find it.
  *
  * The span is `white-space: pre` and not `nowrap`. WebKit (27.2) lays out a line as if a nowrap span were narrower by the space inside
@@ -127,6 +127,18 @@ const WHITE_SPACE = /^\s+$/u;
 const SPACED_SLASH = /\s\//u;
 
 /**
+ * A middle dot between two phrases, 「非官方統計 · 算到 12/31」: a character, spaces after it, the dot, and a space after the dot. The dot belongs to
+ * the phrase before it, since Chinese typesetting does not start a line with a separating dot (間隔號): a line breaks after it, at the space, and never
+ * before it, where the next line would start with it. The run takes the character before its spaces with the letters and digits before that character,
+ * 「YouTube ·」 and not its 「e」, which a browser would shape apart from the rest of the word, and of a CJK phrase its last character, 「計 ·」; the rest of
+ * the phrase is left to break where it would. A dot that touches a word, 「3·4」, a katakana middle
+ * dot, 「ミナ・シヅキ」, a dot with nothing but spaces before it, and a dot with no space after it, as at the end of the text, are not a separator. The
+ * match is the spaces and the dot; the first group is the character with the letters and digits before it, which `heldRuns` adds to the run and
+ * `glueUnits` leaves as they are.
+ */
+const SEPARATOR_DOT = /(?<=([\p{Script=Latin}\p{N}]*\S))( +)·(?= )/gu;
+
+/**
  * A character as the eye sees one, where a browser has no Intl.Segmenter: a flag's two regional indicators, or a code point with the
  * marks, variation selectors, skin tones and tags that ride on it and the code points that zero-width joiners join to it. Cut into
  * code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone (Copilot's review of the fix PR), and 👩\u200d💻 was cut in two.
@@ -143,9 +155,10 @@ export function charactersOf(text: string): Array<{ segment: string; index: numb
 }
 
 /**
- * The runs of `text` that a line must not break inside, as [start, end) in order: each number, or Chinese numeral, with its unit, and each
- * closing bracket with the two characters before it. The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
- * it, 〈pokemonfirered〉, has nowhere to break but where `overflow-wrap: anywhere` (a headline's and a bar list's) breaks a word that does
+ * The runs of `text` that a line must not break inside, as [start, end) in order: each number, or Chinese numeral, with its unit, each
+ * closing bracket with the two characters before it, and each middle dot that stands between two phrases with the word before it
+ * (SEPARATOR_DOT). The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
+ * it, 〈pokemonfirered〉, has nowhere to break but where `overflow-wrap: anywhere` (a headline's) breaks a word that does
  * not fit its line, which is anywhere at all: the release check (Task 20) found 「〉」 alone on the last line of one at 360 px. That
  * break takes no notice of a word joiner (Chromium 156 and WebKit 27.2 broke before it all the same), and it never breaks a span that
  * does not wrap.
@@ -154,6 +167,11 @@ export function charactersOf(text: string): Array<{ segment: string; index: numb
  * A slash with a space before it is held to the character before that space as well (HELD_BEFORE_SLASH), so that a name of two spellings,
  * 「汐月ルナル / Shiotsu Runaru」, breaks after its slash and not before it: a line broke at the space before the slash and started with it
  * (the review of the whole branch). A slash with no space before it, 「3/15」 or an address, is not one that a line breaks before.
+ *
+ * A middle dot between two phrases is held to what comes before it as well, since a line does not start with a separating dot in Chinese
+ * typesetting: the note 「非官方統計 · 算到 12/31 · YouTube 全年」 breaks after a dot, at the space, and a line never starts with one. The held
+ * run is the last word before the dot, its spaces and the dot, 「計 ·」 or 「YouTube ·」; where a number's pair comes before it, the two are one
+ * run, 「512 小時 ·」.
  *
  * A character is taken whole, an emoji of several code points with it. A space is not one of the two: it is held with them, so that
  * 「〈深夜雜談 〉」 holds 「雜談 〉」 and not a space and the bracket. A run that overlaps a number's run is one run with it: 「〈歌枠 3 週年〉」
@@ -164,6 +182,7 @@ export function charactersOf(text: string): Array<{ segment: string; index: numb
  */
 export function heldRuns(text: string): Array<[number, number]> {
   const runs: Array<[number, number]> = [...text.matchAll(NUMBER_AND_UNIT)].map((match) => [match.index, match.index + match[0].length]);
+  for (const match of text.matchAll(SEPARATOR_DOT)) runs.push([match.index - match[1]!.length, match.index + match[0].length]);
   if (text.includes(CLOSING_BRACKET) || SPACED_SLASH.test(text)) {
     const characters = charactersOf(text);
     characters.forEach(({ segment, index }, at) => {
@@ -178,8 +197,8 @@ export function heldRuns(text: string): Array<[number, number]> {
       }
       if (start !== null) runs.push([start, index + segment.length]);
     });
-    runs.sort((a, b) => a[0] - b[0]);
   }
+  runs.sort((a, b) => a[0] - b[0]);
   const merged: Array<[number, number]> = [];
   for (const [start, end] of runs) {
     const last = merged.at(-1);
@@ -225,11 +244,14 @@ const SPACES_BEFORE_SLASH = /(?<=\S) +(?=\/)/gu;
  * run whole, whatever it is made of.
  *
  * `joiner` is what goes between the two characters: the word joiner, and for the link preview the zero width no-break space, which
- * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds a number to its unit at its space, and
- * nothing else.
+ * satori draws as nothing where it draws the word joiner as a gap. An empty `joiner` holds a number to its unit at its space, and the spaces
+ * of a slash and of a middle dot, and nothing else.
  *
  * The spaces before a slash that has a character before them are no-break spaces, as the component holds that character to the slash: a
- * name of two spellings, 「汐月ルナル / Shiotsu Runaru」, breaks after its slash, and no line starts with it.
+ * name of two spellings, 「汐月ルナル / Shiotsu Runaru」, breaks after its slash, and no line starts with it. The spaces before a middle dot that
+ * stands between two phrases (SEPARATOR_DOT) are no-break spaces as well, whatever the joiner is, since a no-break space holds the dot to the
+ * character before it as a span does, and the space after the dot stays plain: a line may break after the dot, at that space, and never before
+ * it, since a line does not start with a separating dot.
  */
 export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: string } = {}): string {
   return text
@@ -241,5 +263,6 @@ export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: str
         return number === undefined ? [...numerals, ...measure].join(joiner) : `${number}${space ? NO_BREAK_SPACE : joiner}${[...unit].join(joiner)}`;
       },
     )
-    .replace(SPACES_BEFORE_SLASH, (spaces) => NO_BREAK_SPACE.repeat(spaces.length));
+    .replace(SPACES_BEFORE_SLASH, (spaces) => NO_BREAK_SPACE.repeat(spaces.length))
+    .replace(SEPARATOR_DOT, (spacesAndDot) => `${NO_BREAK_SPACE.repeat(spacesAndDot.length - 1)}·`);
 }

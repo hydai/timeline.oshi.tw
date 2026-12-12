@@ -68,7 +68,9 @@ export default function RecapAboutPage() {
           <li>
             <NoBreakUnits text="「YouTube 全年 · Twitch 10/1 起」：Twitch 從同意收錄的那天開始算，之前的 Twitch 直播不在裡面。" />
           </li>
-          <li>「僅 YouTube · Twitch 未收錄」：有 Twitch 帳號，但還沒有同意收錄，只算 YouTube。</li>
+          <li>
+            <NoBreakUnits text="「僅 YouTube · Twitch 未收錄」：有 Twitch 帳號，但還沒有同意收錄，只算 YouTube。" />
+          </li>
           <li>「YouTube 全年」：只在 YouTube 開台。</li>
         </ul>
         <p className={BALANCED}>

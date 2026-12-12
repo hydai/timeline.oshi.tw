@@ -1392,8 +1392,9 @@ describe("the milestones card", () => {
     expect(byWholeText("在 timeline 上累計", box)).toHaveClass("text-[12px]", "text-recap-strong");
     const value = byWholeText("562 場 · 1,620 小時", box);
     expect(value).toHaveClass("recap-num-label", "text-[22px]");
-    // Ruling R35: the whole number is glued, 「1,620」 and not only its last group.
-    expect(gluedIn(value)).toEqual(["562 場", "1,620 小時"]);
+    // The whole number is glued, 「1,620」 and not only its last group. The dot between the two counts is held to the count before it, in
+    // the same run.
+    expect(gluedIn(value)).toEqual(["562 場 ·", "1,620 小時"]);
     const note = screen.getByTestId("lifetime-note");
     expect(byWholeText("從 2023/8/20 開始收錄，只算這之後的直播。")).toBe(note);
     expect(note).toHaveClass("text-[12px]", "text-recap-soft", "text-balance", "break-keep");
@@ -1704,7 +1705,8 @@ describe("the archetype card", () => {
     expect(values.map((value) => value.textContent)).toEqual(["黃金時段", "穩定 · 每週 4.1 場"]);
     for (const term of terms) expect(term).toHaveClass("text-[12px]", "text-recap-strong", "whitespace-nowrap");
     for (const value of values) expect(value).toHaveClass("text-[20px]", "text-balance", "break-keep");
-    expect(gluedIn(values[1]!)).toEqual(["4.1 場"]);
+    // 「定 ·」 is the dot of 「穩定 · 每週 4.1 場」, held to the character before it.
+    expect(gluedIn(values[1]!)).toEqual(["定 ·", "4.1 場"]);
     cleanup();
     render(archetypeCard("post"));
     expect(screen.getByTestId("archetype-lead")).toHaveClass("text-[15px]");
@@ -2918,6 +2920,19 @@ describe("the collector's card", () => {
     expect(screen.getByTestId("summary-url")).toHaveClass("break-words");
     // It is the last of the card's face, under the numbers.
     expect(screen.getByTestId("summary-body").lastElementChild).toBe(foot);
+  });
+
+  // Chinese typesetting does not start a line with a separating dot. Each of the note's dots is held to the word before it, in a span that does not wrap,
+  // so that a line breaks after a dot and never before one. The card, the landscape and the link preview draw it alike.
+  it("holds the note's dots to the word before them, so that no line of it starts with one", () => {
+    const month = render(collector("page"));
+    const heldIn = () => [...screen.getByTestId("summary-note").querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+    expect(heldIn()).toEqual(["計 ·", "30 ·"]);
+    expect(screen.getByTestId("summary-note")).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    month.unmount();
+    render(collector("page", recapContext()));
+    expect(heldIn()).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
+    expect(screen.getByTestId("summary-note")).toHaveTextContent("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起");
   });
 
   it("keeps the 「統計方式」 and 「數字不對？」 links under the card, on the page only", () => {
