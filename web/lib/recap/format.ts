@@ -256,6 +256,20 @@ export function weekdayName(mondayFirst: number): string {
 }
 
 /**
+ * 0 for Sunday to 6 for Saturday: where a `YYYY-MM-DD` date falls in a week that starts on Sunday, the way a calendar's rows do. It is calendar
+ * arithmetic on a date, not on an instant, so no time zone is involved.
+ */
+export function sundayIndex(date: string): number {
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/** 0 for Monday to 6 for Sunday: the same date in a week that starts on Monday, in the order of `weekdayName` and of `rhythm.byWeekday`. */
+export function mondayIndex(date: string): number {
+  return (sundayIndex(date) + 6) % 7;
+}
+
+/**
  * The coverage pill (UI §6.1, decision 10). A platform covered from the period's first day reads 「全年」 in a year and
  * 「全月」 in a month; one that starts later reads 「4/6 起」. When both cover the whole period they share the word:
  * 「YouTube 和 Twitch 全年」. Twitch with no data is 「Twitch 未收錄」 only when its account is known to exist, and is

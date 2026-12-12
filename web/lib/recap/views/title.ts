@@ -7,7 +7,7 @@
 // which bands have streams: the archetype card, whose view (labels.ts) imports this module, names it with the same words and shows the same percents.
 import { TITLE_RULES } from "../config";
 import {
-  formatCount, formatHours1, largestRemainder, monthDay, oneDecimal, shownTenths,
+  formatCount, formatHours1, largestRemainder, mondayIndex, monthDay, oneDecimal, shownTenths,
   signOffLateness, spokenSignOff, tenthsWords, wholeHours,
 } from "../format";
 import type { Archetype, Cadence, RecapDocument, StreamRef, TimeAxis } from "../types";
@@ -144,15 +144,6 @@ const longestAtLeast = (minutes: number) => ({ doc }: Facts): string | null => {
  */
 const signedOffAfter = (lateness: number) => ({ signOff }: Facts): string | null =>
   signOff && signOff.late > lateness ? `最晚播到${spokenSignOff(signOff.stream)}` : null;
-
-/**
- * 0 for Monday to 6 for Sunday: where a `YYYY-MM-DD` date falls in a week that starts on Monday. It is calendar arithmetic on a date,
- * so no time zone is involved.
- */
-function mondayIndex(date: string): number {
-  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
-  return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
-}
 
 /** Saturday, counting from Monday as 0. Sunday is the day after. */
 const SATURDAY = 5;

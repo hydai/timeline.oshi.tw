@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   coverageText, daysAndHours, displayUrl, formatCount, formatHours1, formatTotalHours, fullDate, hoursPhrase, largestRemainder,
-  monthDay, monthDayWeekday, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
-  taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
+  monthDay, monthDayWeekday, mondayIndex, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime,
+  sundayIndex, taipeiClock, taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
@@ -258,6 +258,34 @@ describe("weekdayName", () => {
   it("reads an index outside the week as empty", () => {
     expect(weekdayName(-1)).toBe("");
     expect(weekdayName(7)).toBe("");
+  });
+});
+
+// The one place that says where a date falls in a week, for the title rules, which count from Monday as `rhythm.byWeekday` does, and for
+// the calendar's rows, which start on Sunday. 2026 starts on a Thursday. The weekdays are written out by hand, not read from a Date.
+describe("the weekday of a date", () => {
+  const DATES: [string, string, number, number][] = [
+    // date, the day it is, from Sunday, from Monday
+    ["2026-11-01", "a Sunday", 0, 6],
+    ["2026-02-02", "a Monday", 1, 0],
+    ["2026-12-01", "a Tuesday", 2, 1],
+    ["2026-01-01", "a Thursday, the first of the year", 4, 3],
+    ["2026-08-01", "a Saturday", 6, 5],
+    ["2028-02-29", "a Tuesday, a leap day", 2, 1],
+    ["2026-12-31", "a Thursday, the last of the year", 4, 3],
+  ];
+
+  it.each(DATES)("counts %s, %s, as %d from Sunday and %d from Monday", (date, _day, fromSunday, fromMonday) => {
+    expect(sundayIndex(date)).toBe(fromSunday);
+    expect(mondayIndex(date)).toBe(fromMonday);
+  });
+
+  it("puts a week that starts on Monday one day behind one that starts on Sunday, with Sunday last", () => {
+    // 2026-02-01 is a Sunday: seven days from it run 0 to 6 from Sunday, and 6, 0, 1, 2, 3, 4, 5 from Monday.
+    const week = ["2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04", "2026-02-05", "2026-02-06", "2026-02-07"];
+    expect(week.map(sundayIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(week.map(mondayIndex)).toEqual([6, 0, 1, 2, 3, 4, 5]);
+    expect(week.map(mondayIndex).map(weekdayName)).toEqual(["週日", "週一", "週二", "週三", "週四", "週五", "週六"]);
   });
 });
 

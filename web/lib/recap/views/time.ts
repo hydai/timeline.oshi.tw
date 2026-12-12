@@ -6,7 +6,7 @@
 import { STREAK_HEADLINE_MIN_DAYS, TITLE_RULES, TYPICAL_START_MIN_SHARE } from "../config";
 import {
   formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, parseClock, signOffLateness, signOffParts, spokenHour, spokenSignOff,
-  spokenSlot, taipeiClock, taipeiDate, untilPhrase, weekdayName,
+  spokenSlot, sundayIndex, taipeiClock, taipeiDate, untilPhrase, weekdayName,
 } from "../format";
 import type { Calendar, Platform, RecapDocument, Records } from "../types";
 import { shiftDayKey } from "../../time";
@@ -113,15 +113,6 @@ export function rhythmView(ctx: RecapContext): RhythmView {
  * streamed two days running, and that lone day is not 連續開台.
  */
 const MIN_RUN_DAYS = 2;
-
-/**
- * 0 for Sunday to 6 for Saturday: where a `YYYY-MM-DD` date falls in a week that starts on Sunday. It is calendar
- * arithmetic on a date, not on an instant, so no time zone is involved.
- */
-function sundayIndex(date: string): number {
-  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-}
 
 /** A month's days in rows of seven that start on Sunday. The first row and the last are padded with null where the month does not reach. */
 function weeksOf<Day extends { date: string }>(days: Day[]): (Day | null)[][] {
