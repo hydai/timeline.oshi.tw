@@ -310,7 +310,9 @@ describe("the deck's bars", () => {
     expect(close).toHaveClass("text-surface-fg", "pointer-events-auto");
     // It has no button drawn around the X, but its focus ring is as round as the other buttons' are.
     expect(close).toHaveClass("rounded-full");
-    expect(close).not.toHaveClass("border", "bg-[rgba(255,255,255,0.10)]");
+    // Each class is ruled out on its own: `not.toHaveClass` with two names only fails for a button that has both.
+    expect(close).not.toHaveClass("border");
+    expect(close).not.toHaveClass("bg-[rgba(255,255,255,0.10)]");
   });
 
   it("themes the bars by the card in view: the column takes the surface's tokens, and follows the scroll", () => {

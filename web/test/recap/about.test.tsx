@@ -276,15 +276,19 @@ describe("the page", () => {
     expect(paragraphs("數字不對怎麼辦")).toEqual([REPORT, COLOURS]);
     // Plain text: the group is linked in the first paragraph, and the sentence about the colours adds no link to the page's two.
     const [report, colours] = region("數字不對怎麼辦").querySelectorAll("p");
-    expect(report?.querySelector("a")).not.toBeNull();
-    expect(colours?.querySelector("a")).toBeNull();
+    // `undefined` is not `null`: a first paragraph that is not there would pass for one that has a link, so both are asked to be there first.
+    expect(report).toBeDefined();
+    expect(colours).toBeDefined();
+    expect(report!.querySelector("a")).not.toBeNull();
+    expect(colours!.querySelector("a")).toBeNull();
   });
 
   // L340 (hydai, 2026-12-11): the text of the page that is older than the redesign breaks its lines as the redesign's does. Every paragraph
   // and every list of the page is balanced, 型態 and 成就, which RecapRules draws, with the rest: a list hands `text-wrap` down to its items.
   // Chromium balances a block of six lines or fewer and leaves a longer one as it is. The first line of 型態 runs to 8 lines at 360 px (7 at
   // 390), the one block of the page that runs past six, and it is `text-pretty` instead: the item takes its own `text-wrap` over the list's.
-  it("balances the lines of every paragraph and list of the page, so that none ends on one or two characters, and makes the one block of more than six lines pretty", async () => {
+  // jsdom lays out no lines, so what is pinned is where `text-balance` and `text-pretty` are, and not where a line ends.
+  it("sets text-balance on every paragraph and list of the page, and text-pretty on the first line of 型態 alone, never both on one element", async () => {
     await openAbout();
     const main = screen.getByRole("main");
     const balanced = [...main.querySelectorAll(".text-balance")];

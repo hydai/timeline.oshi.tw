@@ -450,8 +450,8 @@ describe("the late night's card", () => {
   });
 
   // What is only for the eye is out of the flow, so it is positioned, and a positioned box paints over (and takes the click that is meant for) what is
-  // not: the layer of the stars covers the whole card, and the link under the windows is in the flow. A click on the link was seen, in the browser,
-  // to land on that layer. jsdom cannot hit-test, so the class is what is pinned: on each layer, and on every absolutely positioned element of the card,
+  // not: the layer of the stars covers the whole card, and the link under the windows is in the flow. A hit test in the browser found that layer over
+  // the link. jsdom cannot hit-test, so the class is what is pinned: on each layer, and on every absolutely positioned element of the card,
   // which has it itself or is in a layer that has it (a star takes `pointer-events` from the layer of the stars).
   it.each(MODES)("lets a click through each layer that is only for the eye, so that the link under the windows can be pressed, in the %s card", (mode) => {
     const { container } = render(nightCard(mode, month()));

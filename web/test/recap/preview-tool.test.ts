@@ -236,7 +236,9 @@ describe("previewLines", () => {
       "npm --prefix web run recap:palettes && NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:9123/streams/v1/snapshot.json npm --prefix web run dev",
       "Every channel's colours: web/.recap-data/palettes.html (written by recap:palettes)",
     ]);
-    expect(text).not.toContain("NEXT_PUBLIC_SNAPSHOT_URL=http://127.0.0.1:9123/streams/v1/snapshot.json npm --prefix web run dev"); // not without the palettes
+    // Not without the palettes: no line names the snapshot's address and leaves out the command that computes the palettes. A line that holds the
+    // address among other words is found too, which a check that no line equals the bare command is not.
+    expect(text.some((line) => line.includes("NEXT_PUBLIC_SNAPSHOT_URL=") && !line.includes("recap:palettes")), "a line starts the site without the palettes").toBe(false);
   });
 
   it("lists one URL per channel and period, a month as ?month= on its year's page", () => {
