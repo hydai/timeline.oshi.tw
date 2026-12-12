@@ -903,6 +903,8 @@ describe("the share images of a month", () => {
       frames += 1;
       elements += container.querySelectorAll("*").length;
       expectImageSafe(container, where);
+      // A frame is a picture of a fixed size, whatever the screen it is drawn on, and holds no step of the screen's width.
+      expect(container.innerHTML, where).not.toMatch(/max-\[|min-\[|max-(?:sm|md|lg):|(?:^|[\s"])(?:sm|md|lg):/);
     });
     // Not an empty search: a story and a post for every card of a month, and the summary's landscape image, with elements in them.
     expect(frames).toBe(19);
