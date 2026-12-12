@@ -169,6 +169,14 @@ function keepWords(text: string, lineEm: number): string {
 const held = (text: string): string => glueUnits(text, { joiner: ZERO_WIDTH_NO_BREAK_SPACE });
 
 /**
+ * A note held phrase by phrase, as the frame holds it (NoBreakUnits with `phrases`): the spaces inside a phrase are no-break spaces, and the plain space after
+ * each dot is the one place where a line of it breaks, so that a line may end with a dot and never starts with one. It runs on the output of `keepWords`, which
+ * holds the characters of each word, since satori breaks a line between any two CJK characters and a phrase of no-break spaces alone would still break inside
+ * its words.
+ */
+const heldPhrases = (text: string): string => glueUnits(text, { joiner: ZERO_WIDTH_NO_BREAK_SPACE, phrases: true });
+
+/**
  * The avatar (PaletteAvatar, 96 px in a circle): the picture cropped to fill it, a little above its middle, as the frame crops it
  * (`object-[50%_40%]`), or, where there is none to draw (`avatarDataUrl` gives null for a WebP as for no avatar), the initial of the name in the
  * palette's colours, strong on soft, as the cards draw it, and not the site's brand gradient.
@@ -275,7 +283,7 @@ export function OgSummary({ view, avatar, palette }: { view: SummaryView; avatar
         <div style={{ display: "flex", fontSize: u(13), lineHeight: 1.4, textWrap: "balance" }}>{held(view.more)}</div>
         <div style={{ display: "flex", marginTop: u(4), fontSize: u(10), lineHeight: 1.3, wordBreak: "break-word" }}>{view.url}</div>
         <div style={{ display: "flex", fontSize: u(NOTE_SIZE), lineHeight: 1.3, textWrap: "balance" }}>
-          {held(keepWords(view.note, NUMBERS_WIDTH / NOTE_SIZE))}
+          {heldPhrases(keepWords(view.note, NUMBERS_WIDTH / NOTE_SIZE))}
         </div>
       </div>
     </div>

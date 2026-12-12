@@ -96,8 +96,13 @@ describe("the archetype card", () => {
     expect(values.map((value) => value.textContent)).toEqual(["黃金時段", "穩定 · 每週 4.1 場"]);
     for (const term of terms) expect(term).toHaveClass("text-[12px]", "text-recap-strong", "whitespace-nowrap");
     for (const value of values) expect(value).toHaveClass("text-[20px]", "text-balance", "break-keep");
-    // 「定 ·」 is the dot of 「穩定 · 每週 4.1 場」, held to the character before it.
-    expect(gluedIn(values[1]!)).toEqual(["定 ·", "4.1 場"]);
+    // The cadence is held by its phrases, 「穩定 ·」 and 「每週 4.1 場」, so the one place where it breaks is the plain space after its dot. Held by its
+    // dot and its number alone, every cadence that took two lines broke before its number in Chromium and WebKit at 320 px, for example
+    // 「穩定 · 每週」 over 「4.1 場」.
+    expect(gluedIn(values[1]!)).toEqual(["穩定 ·", "每週 4.1 場"]);
+    const [phrase, next] = values[1]!.querySelectorAll("span.whitespace-pre");
+    expect(phrase!.nextSibling).toBe(next!.previousSibling);
+    expect(phrase!.nextSibling!.textContent).toBe(" ");
     cleanup();
     render(archetypeCard("post"));
     expect(screen.getByTestId("archetype-lead")).toHaveClass("text-[15px]");

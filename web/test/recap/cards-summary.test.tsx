@@ -384,17 +384,24 @@ describe("the collector's card", () => {
     }
   });
 
-  // Chinese typesetting does not start a line with a separating dot. Each of the note's dots is held to the word before it, in a span that does not wrap,
-  // so that a line breaks after a dot and never before one. The card, the landscape and the link preview draw it alike.
-  it("holds the note's dots to the word before them, so that no line of it starts with one", () => {
+  // The note broke inside a phrase on real data, 「非官方統計 · 算到 12/31 · YouTube」 over 「6/12 起 · Twitch 10/1 起」. Each phrase is a span that does not
+  // wrap, with its dot at the end of it, and the plain space after each dot is all that lies between two of them: a line breaks only after a dot, and never
+  // inside a phrase or before a dot, since a line does not start with a separating dot. The page, the story and the post are one element. The landscape and
+  // the link preview draw it alike.
+  it("holds each phrase of the note whole, so that a line breaks only after a dot", () => {
+    const note = () => screen.getByTestId("summary-note");
+    const heldIn = () => [...note().querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+    /** What the note is made of, in order: its phrases, and the plain spaces between them. */
+    const piecesOf = () => [...note().childNodes].map((node) => node.textContent);
     const month = render(collector("page"));
-    const heldIn = () => [...screen.getByTestId("summary-note").querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
-    expect(heldIn()).toEqual(["計 ·", "30 ·"]);
-    expect(screen.getByTestId("summary-note")).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    expect(heldIn()).toEqual(["非官方統計 ·", "算到 11/30 ·", "YouTube 和 Twitch 全月"]);
+    expect(piecesOf()).toEqual(["非官方統計 ·", " ", "算到 11/30 ·", " ", "YouTube 和 Twitch 全月"]);
+    expect(note()).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
     month.unmount();
     render(collector("page", recapContext()));
-    expect(heldIn()).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
-    expect(screen.getByTestId("summary-note")).toHaveTextContent("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起");
+    expect(heldIn()).toEqual(["非官方統計 ·", "算到 12/31 ·", "YouTube 全年 ·", "Twitch 10/1 起"]);
+    expect(piecesOf()).toEqual(["非官方統計 ·", " ", "算到 12/31 ·", " ", "YouTube 全年 ·", " ", "Twitch 10/1 起"]);
+    expect(note()).toHaveTextContent("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起");
   });
 
   it("keeps the 「統計方式」 and 「數字不對？」 links under the card, on the page only", () => {

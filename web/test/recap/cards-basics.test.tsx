@@ -380,7 +380,7 @@ describe("the cover card", () => {
       </ShareFrame>,
     );
     expect(container.textContent!.split("YouTube 和 Twitch 全月")).toHaveLength(2);
-    // The note's dots are held to the word before them, so its words are in more than one element: the one that has them all is the note.
+    // The note is held phrase by phrase, each ending with its dot, so its words are in more than one element: the one that has them all is the note.
     const note = within(screen.getByTestId("share-footer")).getByText((_, element) => element?.textContent === "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
     expect(note.tagName).toBe("P");
   });

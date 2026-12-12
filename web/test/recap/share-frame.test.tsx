@@ -420,13 +420,15 @@ describe("the foot", () => {
   });
 
   // The slug of the address of a channel with a long name is a run with no break in it, which must not push the frame wider; and the note
-  // breaks only between its words, balanced, with the number held to its unit.
-  it("breaks the address anywhere it has to, and the note between its words, balanced", () => {
+  // breaks only between its phrases, balanced, with the number held to its unit.
+  it("falls back to breaking the address anywhere only when it has to, and breaks the note between its phrases, balanced", () => {
     const [url, note] = [...within(frame("story")).getByTestId("share-footer").children];
     expect(url!.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
-    // The note's dots are held to the word before them, so that a line never starts with one, and the number to its unit.
-    expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
+    // Each phrase of the note is held whole, with its dot at the end of it, so that a line breaks after a dot, and never inside a phrase or before a dot.
+    expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual([
+      "非官方統計 ·", "算到 12/31 ·", "YouTube 全年 ·", "Twitch 10/1 起",
+    ]);
   });
 
   // The address breaks after each slash and holds a month's query to its slug, as BreakAfterSlashes says; jsdom lays nothing out, so this pins what the foot writes.
@@ -669,13 +671,16 @@ describe("the landscape image", () => {
     }
   });
 
-  it("ends with the address, which breaks anywhere it has to, and the note, which breaks between its words, balanced", () => {
+  it("ends with the address, which falls back to breaking anywhere only when it has to, and the note, which breaks between its phrases, balanced", () => {
     const node = landscape(ctx);
     const url = within(node).getByTestId("landscape-url");
     const note = within(node).getByTestId("landscape-note");
     expect(url.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
-    expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
+    // The foot's note breaks the same way: each phrase held whole, its dot at the end of it.
+    expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual([
+      "非官方統計 ·", "算到 12/31 ·", "YouTube 全年 ·", "Twitch 10/1 起",
+    ]);
     expect(testIds(within(node).getByTestId("landscape-numbers")).slice(-2)).toEqual(["landscape-url", "landscape-note"]);
   });
 

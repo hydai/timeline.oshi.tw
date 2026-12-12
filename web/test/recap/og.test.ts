@@ -975,8 +975,10 @@ describe("the summary image", () => {
     const root = rootOf(image());
     expect(ownText(holding(root, "2026 年"))).toBe("2026\u00a0年");
     expect(ownText(holding(root, "182 場直播 · 最長 11.6 小時"))).toBe("182\u00a0場直播\u00a0· 最長 11.6\u00a0小\ufeff時");
+    // The note is held phrase by phrase: the spaces inside a phrase are no-break spaces, the plain space after each dot is the one place where a line breaks,
+    // and the characters of each word are held by the zero width no-break space. The line above is no note, and keeps the spaces that it has.
     expect(ownText(holding(root, "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起")))
-      .toBe("非\ufeff官\ufeff方\ufeff統\ufeff計\u00a0· 算\ufeff到 12/31\u00a0· YouTube 全\ufeff年\u00a0· Twitch 10/1\u00a0起");
+      .toBe("非\ufeff官\ufeff方\ufeff統\ufeff計\u00a0· 算\ufeff到\u00a012/31\u00a0· YouTube\u00a0全\ufeff年\u00a0· Twitch\u00a010/1\u00a0起");
     expect(ownText(holding(rootOf(image(namedView("星見ミナ 3 週年紀念"))), "星見ミナ 3 週年紀念"))).toBe("星\ufeff見\ufeffミ\ufeffナ 3\u00a0週\ufeff年\ufeff紀\ufeff念");
     expect(ownText(holding(rootOf(image(namedView("十二月的星見ミナ"))), "十二月的星見ミナ"))).toBe("十\ufeff二\ufeff月\ufeff的\ufeff星\ufeff見\ufeffミ\ufeffナ");
     for (const [name, shown, avatar, palette] of VARIANTS) expect(textOf(image(shown, avatar, palette)), name).not.toContain("\u2060");

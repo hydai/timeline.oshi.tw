@@ -30,10 +30,10 @@ interface Sizes {
  * bands takes two lines, which is 19.5 px more (13 px at 1.5): 460.1 px in a story, for 58.7 to spare (worked out from the measurement, not measured).
  * No mode needs room taken from it for such a name.
  *
- * On a page of 320 px the fields are 158 px wide, and the cadence, 158.1 px at 20 px, takes two lines. Its dot is held to the word before it,
- * 「定 ·」, and its number to its unit, 「4.1 場」 (NoBreakUnits), so a line may break at the space after the dot or at the one before the number.
- * Every cadence that took two lines broke before its number, in Chromium and WebKit alike (measured at 320 x 568), for example
- * 「穩定 · 每週」 over 「4.1 場」. From 321 px up it is one line.
+ * On a page of 320 px the fields are 158 px wide, and the cadence, 158.1 px at 20 px, takes two lines. It is held by its phrases (NoBreakUnits'
+ * `phrases`), 「穩定 ·」 and 「每週 4.1 場」, so the only place where it can break is after its dot: 「穩定 ·」 over 「每週 4.1 場」. Held by its dot
+ * and its number alone, every cadence that took two lines broke before its number in Chromium and WebKit alike (measured at 320 x 568), for
+ * example 「穩定 · 每週」 over 「4.1 場」, which left the count without its 「每週」. From 321 px up it is one line.
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: { lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" }, headline: "text-[34px]", bands: true },
@@ -183,7 +183,7 @@ export function ArchetypeCard({ view, mode }: { view: ArchetypeView; mode: CardM
               </dd>
               <dt className="text-[12px] leading-[1.3] whitespace-nowrap text-recap-strong">頻率</dt>
               <dd className="-mt-1 text-[20px] leading-[1.3] text-balance break-keep">
-                <NoBreakUnits text={view.cadence} />
+                <NoBreakUnits text={view.cadence} phrases />
               </dd>
             </dl>
           </div>

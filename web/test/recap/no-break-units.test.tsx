@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { CHINESE_NUMERALS, CHINESE_UNITS, glueUnits, NoBreakUnits, TWO_CHARACTER_UNITS, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
+import { widthEm } from "@/app/components/recap/cards/nameWidth";
+import { CHINESE_NUMERALS, CHINESE_UNITS, glueUnits, heldRuns, NoBreakUnits, TWO_CHARACTER_UNITS, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
 
 // A number stays with its unit (hydai, 2026-12-09: 「9 點」 must never be left as 「9」 / 「點」). jsdom lays nothing out, so
 // these tests pin what the component writes into the DOM; the real browser proves the wrapping, in the task's screenshots.
@@ -14,6 +15,40 @@ const gluedParts = (container: HTMLElement) => [...container.querySelectorAll("s
  * pair, 「起」 for the 「一起」, fails the tests that go through them.
  */
 const NOT_PAIRS = ["週一到週日", "一起", "統一", "一樣", "一定", "一直", "一路", "兩邊", "一刻", "第一", "兩小朋友", "一 場", "最常幾點", "連續開了幾天", "幾個小時"];
+
+/**
+ * The collector's note in each of the five shapes that `summaryView` writes (the coverage part is `coverageText`): the facts joined by 「 · 」. Each has
+ * the phrases that a line may break between, a dot with the phrase before it, and the runs that it has without `phrases`, the dots with the word before
+ * them and the numbers with their units. On real data a line broke inside a phrase, 「YouTube」 cut off from its date and 「僅」 alone at the end of a
+ * line, and the card, its share images and the link preview all drew it so.
+ */
+const NOTES: Array<[note: string, phrases: string[], dotsAndNumbers: string[]]> = [
+  [
+    "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
+    ["非官方統計 ·", "算到 12/31 ·", "YouTube 全年 ·", "Twitch 10/1 起"],
+    ["計 ·", "31 ·", "年 ·", "10/1 起"],
+  ],
+  [
+    "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月",
+    ["非官方統計 ·", "算到 11/30 ·", "YouTube 和 Twitch 全月"],
+    ["計 ·", "30 ·"],
+  ],
+  [
+    "非官方統計 · 算到 12/31 · 僅 YouTube · Twitch 未收錄",
+    ["非官方統計 ·", "算到 12/31 ·", "僅 YouTube ·", "Twitch 未收錄"],
+    ["計 ·", "31 ·", "YouTube ·"],
+  ],
+  [
+    "非官方統計 · 算到 12/31 · 僅 YouTube 5/27 起 · Twitch 未收錄",
+    ["非官方統計 ·", "算到 12/31 ·", "僅 YouTube 5/27 起 ·", "Twitch 未收錄"],
+    ["計 ·", "31 ·", "5/27 起 ·"],
+  ],
+  [
+    "非官方統計 · 算到 12/31 · YouTube 6/12 起 · Twitch 10/1 起",
+    ["非官方統計 ·", "算到 12/31 ·", "YouTube 6/12 起 ·", "Twitch 10/1 起"],
+    ["計 ·", "31 ·", "6/12 起 ·", "10/1 起"],
+  ],
+];
 
 describe("NoBreakUnits", () => {
   // WebKit (27.2) lays out a line as if a `white-space: nowrap` span were narrower by the space inside it, so a line that is too long
@@ -345,6 +380,8 @@ describe("NoBreakUnits", () => {
     ["高頻  · 每週 4.1 場", ["頻  ·", "4.1 場"]],
     ["高頻 ·  每週 4.1 場", ["頻 ·", "4.1 場"]],
     ["唱到天亮🎤 · 【歌回】", ["🎤 ·"]],
+    ["Mina🎤 · 3D LIVE", ["Mina🎤 ·"]],
+    ["No3🎤 · 3D LIVE", ["No3🎤 ·"]],
     ["Twitch和3D2Y · 3D LIVE", ["3D2Y ·"]],
     ["非官方統計 · ", ["計 ·"]],
   ];
@@ -359,6 +396,71 @@ describe("NoBreakUnits", () => {
       expect(span.nextSibling!.nodeType, text).toBe(Node.TEXT_NODE);
       expect(span.nextSibling!.textContent, text).toMatch(/^ /);
     }
+  });
+
+  // An emoji of several code points is one character: the pattern of the dot reads the last of them (a joiner's second emoji, a flag's second letter, a keycap's
+  // enclosing mark, a skin tone), and a run that began at the pattern's group cut the emoji in two, one half in the span and the other outside it, and stopped
+  // short of the letters and digits before the emoji, which the run holds before a single code point, 「Mina🎤 ·」. The run begins at the start of the emoji and takes
+  // the letters and digits right before it, as before a single code point; of a CJK phrase it holds the emoji alone, as it does of 「唱到天亮🎤」. A keycap with no
+  // variation selector is a digit and its enclosing mark, and the pattern reads that digit and the letters before it on its own.
+  const EMOJI_BEFORE_DOT: Array<[name: string, text: string, glued: string[]]> = [
+    ["an emoji that a joiner joins", "月見ミナ👩\u200d💻 · Mina", ["👩\u200d💻 ·"]],
+    ["a flag", "月見ミナ🇯🇵 · Mina", ["🇯🇵 ·"]],
+    ["a keycap", "月見ミナ1\ufe0f\u20e3 · Mina", ["1\ufe0f\u20e3 ·"]],
+    ["an emoji with a skin tone", "月見ミナ👍🏽 · Mina", ["👍🏽 ·"]],
+    ["an emoji that a joiner joins, after letters", "Mina👩\u200d💻 · 3D LIVE", ["Mina👩\u200d💻 ·"]],
+    ["an emoji that a joiner joins, after letters and a digit", "No3👩\u200d💻 · 3D LIVE", ["No3👩\u200d💻 ·"]],
+    ["a flag, after letters", "Mina🇯🇵 · 3D LIVE", ["Mina🇯🇵 ·"]],
+    ["a keycap, after letters", "Mina1\ufe0f\u20e3 · 3D LIVE", ["Mina1\ufe0f\u20e3 ·"]],
+    ["a keycap with no variation selector, after letters, whose digit the pattern reads", "Mina1\u20e3 · 3D LIVE", ["Mina1\u20e3 ·"]],
+    ["an emoji with a skin tone, after letters", "Mina👍🏽 · 3D LIVE", ["Mina👍🏽 ·"]],
+  ];
+
+  it.each(EMOJI_BEFORE_DOT)("holds the middle dot to the whole emoji before it: %s", (_name, text, glued) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(glued);
+    expect(container.textContent).toBe(text);
+    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
+    // The span ends at the dot, and the space after it is plain text, where a line breaks.
+    expect(container.querySelector("span")!.nextSibling!.textContent).toMatch(/^ /);
+  });
+
+  // The same where the browser has no Intl.Segmenter (Firefox before 125): the cut of the module then is GRAPHEME's, which keeps an emoji whole too.
+  it.each(EMOJI_BEFORE_DOT)("loads and holds the middle dot to the whole emoji before it the same where the browser has no Intl.Segmenter: %s", async (_name, text, glued) => {
+    const segmenter = Object.getOwnPropertyDescriptor(Intl, "Segmenter")!;
+    Object.defineProperty(Intl, "Segmenter", { ...segmenter, value: undefined });
+    try {
+      vi.resetModules();
+      const fresh = await import("@/app/components/recap/NoBreakUnits");
+      const { container } = render(<p><fresh.NoBreakUnits text={text} /></p>);
+      expect(gluedParts(container)).toEqual(glued);
+      expect(container.textContent).toBe(text);
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", segmenter);
+    }
+  });
+
+  // The dots alone did not keep a phrase whole: 「非官方統計 · 算到 12/31 · YouTube」 over 「6/12 起 · Twitch 10/1 起」, and 「僅」 at the end of a line with
+  // 「YouTube」 on the next. With `phrases` each phrase is one span that does not wrap, its dot at the end of it, and the plain space after each dot is
+  // all that lies between two spans: the only place where a line breaks.
+  it.each(NOTES)("holds each phrase of 「%s」 in a span that does not wrap with `phrases`, and nothing but a plain space between two of them: %j", (note, phrases) => {
+    const { container } = render(<p><NoBreakUnits text={note} phrases /></p>);
+    const paragraph = container.firstElementChild!;
+    expect(gluedParts(container)).toEqual(phrases);
+    for (const span of paragraph.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
+    expect([...paragraph.childNodes].map((node) => node.textContent)).toEqual(phrases.flatMap((phrase, at) => (at === 0 ? [phrase] : [" ", phrase])));
+    expect(container.textContent).toBe(note);
+    expect(container.textContent).not.toContain("\u00a0");
+  });
+
+  it("holds a text with no dot between phrases as one phrase with `phrases`, whole, and writes nothing for an empty one", () => {
+    const one = render(<p><NoBreakUnits text="YouTube 和 Twitch 全月" phrases /></p>);
+    expect(gluedParts(one.container)).toEqual(["YouTube 和 Twitch 全月"]);
+    expect(one.container.textContent).toBe("YouTube 和 Twitch 全月");
+    one.unmount();
+    const empty = render(<p><NoBreakUnits text="" phrases /></p>);
+    expect(empty.container.querySelectorAll("span")).toHaveLength(0);
+    expect(empty.container.firstElementChild!.childNodes).toHaveLength(0);
   });
 
   // A dot that touches a word on either side is no separator, 「3·4」 or 「計 ·算」, and neither is one with nothing but spaces before it, or with no space after
@@ -418,6 +520,53 @@ describe("NoBreakUnits", () => {
     // getByText reads the text nodes of one element, and the pair has its own. A test of a split string asks for its whole text.
     expect(screen.queryByText("最常在晚上 9 點開台")).toBeNull();
     expect(screen.getByText("9 點")).toHaveClass("whitespace-pre");
+  });
+});
+
+describe("heldRuns", () => {
+  /** The text of each run, read back as `text.slice(start, end)`. */
+  const heldIn = (text: string, options?: { phrases?: boolean }) => heldRuns(text, options).map(([start, end]) => text.slice(start, end));
+
+  // A line breaks at the space after a dot. Each phrase ends with its dot, and the next begins where the spaces after that dot end: those spaces are in
+  // no run, and a line may break at each of them. The last phrase is the text after the last dot.
+  it.each(NOTES)("holds each phrase of 「%s」 as one run with `phrases`, and the space after each dot in none: %j", (note, phrases) => {
+    expect(heldIn(note, { phrases: true })).toEqual(phrases);
+    const runs = heldRuns(note, { phrases: true });
+    expect(runs.slice(1).map(([start], at) => note.slice(runs[at]![1], start))).toEqual(Array(phrases.length - 1).fill(" "));
+  });
+
+  /** Each note with the runs that it has without `phrases`, which the title of the test below prints. */
+  const NOTES_WITHOUT_PHRASES = NOTES.map(([note, , dotsAndNumbers]): [note: string, runs: string[]] => [note, dotsAndNumbers]);
+
+  // Without its phrases a note holds its dots, each with the word before it, and its numbers with their units, and nothing more: a text that does not ask
+  // for its phrases, the line of the streams and the longest one or the about page's examples, breaks between any two words but those.
+  it.each(NOTES_WITHOUT_PHRASES)("holds only the dots and the numbers of 「%s」 without `phrases`, or with it off: %j", (note, dotsAndNumbers) => {
+    expect(heldIn(note)).toEqual(dotsAndNumbers);
+    expect(heldIn(note, {})).toEqual(dotsAndNumbers);
+    expect(heldIn(note, { phrases: false })).toEqual(dotsAndNumbers);
+  });
+
+  // A phrase does not wrap inside itself, so one wider than its line would run past it. The narrowest line that holds a note is the page's at 320 px: the
+  // body of the collector's card (SummaryCard) is 232 px across there and its foot is set in 11 px type, which is about 21 em. The widest phrase of the
+  // notes is about 11 em (widthEm), a month's 「YouTube 和 Twitch 全月」.
+  it.each([...new Set(NOTES.flatMap(([, phrases]) => phrases))])("keeps the phrase 「%s」 inside the narrowest line that holds a note", (phrase) => {
+    expect(widthEm(phrase)).toBeLessThan(232 / 11);
+  });
+
+  const OTHER_TEXTS: Array<[name: string, text: string, phrases: string[]]> = [
+    ["a text with no dot between phrases is one phrase, its spaces inside it", "YouTube 和 Twitch 全月", ["YouTube 和 Twitch 全月"]],
+    ["a number with its unit and no dot is one phrase too", "182 場直播", ["182 場直播"]],
+    ["a dot that touches its word is no separator", "3·4 和 5·6", ["3·4 和 5·6"]],
+    ["a katakana middle dot with a space on each side is no separator", "ミナ ・ シヅキ", ["ミナ ・ シヅキ"]],
+    ["a dot with nothing but spaces before it is no separator", " · 非官方統計", [" · 非官方統計"]],
+    ["every space before a dot is in its phrase", "非官方統計   · 算到 12/31", ["非官方統計   ·", "算到 12/31"]],
+    ["every space after a dot is left out of the runs", "非官方統計 ·   算到 12/31", ["非官方統計 ·", "算到 12/31"]],
+    ["nothing is held after a dot that nothing but spaces follow", "非官方統計 · ", ["非官方統計 ·"]],
+    ["an empty text has no run", "", []],
+  ];
+
+  it.each(OTHER_TEXTS)("holds a text by its phrases: %s", (_name, text, phrases) => {
+    expect(heldIn(text, { phrases: true })).toEqual(phrases);
   });
 });
 
@@ -594,6 +743,80 @@ describe("glueUnits", () => {
     expect(glueUnits(text)).toBe(expected(WJ));
     expect(glueUnits(text, { joiner: ZERO_WIDTH_NO_BREAK_SPACE })).toBe(expected(ZERO_WIDTH_NO_BREAK_SPACE));
     expect(glueUnits(text, { joiner: "" })).toBe(expected(""));
+  });
+
+  // The link preview is drawn by satori, which has no span to hold a phrase in. A phrase is held by the spaces inside it, which are no-break spaces, and the plain
+  // space after each dot is the one place where a line breaks. The characters of a CJK word are held to each other by what holds words where the text is drawn,
+  // and not here: `break-keep` in a share frame, and in the link preview the joiner that `keepWords` writes (OgImages.tsx) before this runs.
+  const GLUED_NOTES: Array<[note: string, glued: string]> = [
+    [
+      "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
+      `非官方統計${NBSP}· 算到${NBSP}12/31${NBSP}· YouTube${NBSP}全年${NBSP}· Twitch${NBSP}10/1${NBSP}起`,
+    ],
+    [
+      "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月",
+      `非官方統計${NBSP}· 算到${NBSP}11/30${NBSP}· YouTube${NBSP}和${NBSP}Twitch${NBSP}全月`,
+    ],
+    [
+      "非官方統計 · 算到 12/31 · 僅 YouTube · Twitch 未收錄",
+      `非官方統計${NBSP}· 算到${NBSP}12/31${NBSP}· 僅${NBSP}YouTube${NBSP}· Twitch${NBSP}未收錄`,
+    ],
+    [
+      "非官方統計 · 算到 12/31 · 僅 YouTube 5/27 起 · Twitch 未收錄",
+      `非官方統計${NBSP}· 算到${NBSP}12/31${NBSP}· 僅${NBSP}YouTube${NBSP}5/27${NBSP}起${NBSP}· Twitch${NBSP}未收錄`,
+    ],
+    [
+      "非官方統計 · 算到 12/31 · YouTube 6/12 起 · Twitch 10/1 起",
+      `非官方統計${NBSP}· 算到${NBSP}12/31${NBSP}· YouTube${NBSP}6/12${NBSP}起${NBSP}· Twitch${NBSP}10/1${NBSP}起`,
+    ],
+  ];
+
+  it.each(GLUED_NOTES)("writes every space inside a phrase of 「%s」 as a no-break space with `phrases`, and leaves the one after each dot plain", (note, glued) => {
+    expect(glueUnits(note, { joiner: "", phrases: true })).toBe(glued);
+  });
+
+  // A pair is written first, and the spaces of the phrase after it: 「11.6 小時」 is a pair only while its space is a plain one, and made a no-break space
+  // first it would lose the joiner between 「小」 and 「時」, which holds the two characters of the hour together.
+  it("still puts the joiner between the two characters of 「小時」 in a phrase, with the joiner it is given", () => {
+    const text = "182 場直播 · 最長 11.6 小時 · 累計 1,620 小時";
+    expect(glueUnits(text, { phrases: true })).toBe(`182${NBSP}場直播${NBSP}· 最長${NBSP}11.6${NBSP}小${WJ}時${NBSP}· 累計${NBSP}1,620${NBSP}小${WJ}時`);
+    expect(glueUnits(text, { joiner: ZERO_WIDTH_NO_BREAK_SPACE, phrases: true })).toBe(
+      `182${NBSP}場直播${NBSP}· 最長${NBSP}11.6${NBSP}小\ufeff時${NBSP}· 累計${NBSP}1,620${NBSP}小\ufeff時`,
+    );
+    expect(glueUnits(text, { joiner: "", phrases: true })).toBe(`182${NBSP}場直播${NBSP}· 最長${NBSP}11.6${NBSP}小時${NBSP}· 累計${NBSP}1,620${NBSP}小時`);
+  });
+
+  it("holds a text with no dot between phrases as one phrase, leaves every space after a dot plain, and writes an empty text as it is, with `phrases`", () => {
+    expect(glueUnits("YouTube 和 Twitch 全月", { joiner: "", phrases: true })).toBe(`YouTube${NBSP}和${NBSP}Twitch${NBSP}全月`);
+    expect(glueUnits("非官方統計 ·  算到 12/31", { joiner: "", phrases: true })).toBe(`非官方統計${NBSP}·  算到${NBSP}12/31`);
+    expect(glueUnits("", { phrases: true })).toBe("");
+  });
+
+  it("writes the note's dots and numbers alone without `phrases`, and with it off", () => {
+    const text = "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起";
+    const dotsAndNumbers = `非官方統計${NBSP}· 算到 12/31${NBSP}· YouTube 全年${NBSP}· Twitch 10/1${NBSP}起`;
+    expect(glueUnits(text, { joiner: "" })).toBe(dotsAndNumbers);
+    expect(glueUnits(text, { joiner: "", phrases: false })).toBe(dotsAndNumbers);
+  });
+
+  // The component and the text are one rule. The spaces of a phrase that the component holds in a span are no-break spaces here, and the plain spaces that stay
+  // are the ones between the spans: where a line breaks. A text that the two read differently would break in one place on the card and in another in the preview.
+  it("holds the same phrases as the component does with `phrases`: the spaces inside a span are no-break spaces, and the ones between spans stay", () => {
+    const viaSpans = (text: string) => {
+      const { container, unmount } = render(<p><NoBreakUnits text={text} phrases /></p>);
+      const written = [...container.firstElementChild!.childNodes]
+        .map((node) => (node instanceof HTMLElement ? node.textContent!.replaceAll(" ", NBSP) : node.textContent))
+        .join("");
+      unmount();
+      return written;
+    };
+    for (const text of [
+      ...NOTES.map(([note]) => note),
+      "182 場直播 · 最長 11.6 小時", "YouTube 和 Twitch 全月", "非官方統計   · 算到 12/31", "非官方統計 ·   算到 12/31", "非官方統計 · ", "3·4 和 5·6", " · 算到 12/31",
+      "A / B · 汐月ミナ 2 號 / Mina", "",
+    ]) {
+      expect(glueUnits(text, { phrases: true }).replaceAll(WJ, ""), text).toBe(viaSpans(text));
+    }
   });
 
   it("holds the same pairs as the component does, which holds the unit by a span that does not wrap and writes no word joiner", () => {

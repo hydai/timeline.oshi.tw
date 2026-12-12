@@ -96,13 +96,19 @@ type PairGroups =
  * (keep-all holds letters together, and not punctuation). The text has no `<wbr>` after a mark: a `<wbr>` lets a line break wherever it stands,
  * even before a closing mark, so one after the 「，」 of 「，」」 would let a line begin with the 「」」.
  *
+ * A note of facts joined by middle dots, 「非官方統計 · 算到 12/31 · YouTube 全年」, is held phrase by phrase with `phrases`: each phrase is one span, with its dot at
+ * the end of it, and the plain space after each dot is the one place where a line breaks (heldRuns). Held by its dots alone, the note broke inside a phrase
+ * on real data: 「YouTube」 at the end of a line with its date at the start of the next, and 「僅」 alone before 「YouTube」. A phrase does not wrap inside itself,
+ * so one wider than its line would run past it: the widest of the notes' phrases, a month's 「YouTube 和 Twitch 全月」, is about 11 em (widthEm), and the
+ * narrowest line that holds a note, the page's at 320 px, is about 21.
+ *
  * A span is an element of its own to `getByText`, which reads one element's text nodes. Role-name queries and `textContent`
  * see the whole string, so a heading is found by its name, and a split sentence by a test that asks for its whole text.
  */
-export function NoBreakUnits({ text }: { text: string }) {
+export function NoBreakUnits({ text, phrases }: { text: string; phrases?: boolean }) {
   const parts: ReactNode[] = [];
   let from = 0;
-  for (const [start, end] of heldRuns(text)) {
+  for (const [start, end] of heldRuns(text, { phrases })) {
     if (start > from) parts.push(text.slice(from, start));
     parts.push(<span key={start} className="whitespace-pre">{text.slice(start, end)}</span>);
     from = end;
@@ -136,10 +142,10 @@ const SPACED_SLASH = /\s\//u;
  * the phrase before it, since Chinese typesetting does not start a line with a separating dot (間隔號): a line breaks after it, at the space, and never
  * before it, where the next line would start with it. The run takes the character before its spaces with the letters and digits before that character,
  * 「YouTube ·」 and not its 「e」, which a browser would shape apart from the rest of the word, and of a CJK phrase its last character, 「計 ·」; the rest of
- * the phrase is left to break where it would. A dot that touches a word, 「3·4」, a katakana middle
+ * the phrase is left to break where it would, unless the text is held phrase by phrase (`phrases`). A dot that touches a word, 「3·4」, a katakana middle
  * dot, 「ミナ・シヅキ」, a dot with nothing but spaces before it, and a dot with no space after it, as at the end of the text, are not a separator. The
- * match is the spaces and the dot; the first group is the character with the letters and digits before it, which `heldRuns` adds to the run and
- * `glueUnits` leaves as they are.
+ * match is the spaces and the dot; the first group is the last code point before the spaces with the letters and digits before it, which `glueUnits` leaves as
+ * they are and which `dotRunsOf` starts the run from, as it says there.
  */
 const SEPARATOR_DOT = /(?<=([\p{Script=Latin}\p{N}]*\S))( +)·(?= )/gu;
 
@@ -159,6 +165,52 @@ export function charactersOf(text: string): Array<{ segment: string; index: numb
   return [...text.matchAll(GRAPHEME)].map((match) => ({ segment: match[0], index: match.index }));
 }
 
+/** A character made of nothing but letters and digits, the ones that SEPARATOR_DOT reads before the last code point of a dot's phrase. */
+const LETTER_OR_DIGIT = /^[\p{Script=Latin}\p{N}]+$/u;
+
+/**
+ * The run of each middle dot between two phrases (SEPARATOR_DOT) of `text`, as [start, end) in order: the character before the dot's spaces with the letters and
+ * digits before it, the spaces and the dot, 「YouTube ·」. The pattern reads code points, and what it reads last of an emoji of several is not the emoji: the second
+ * emoji that a joiner joins, a flag's second letter, a keycap's enclosing mark or a skin tone. A run that began at the pattern's group could cut the emoji in two,
+ * one half in the span and the other outside it, and stop short of the letters and digits before the emoji, which the run takes before a single code point,
+ * 「Mina🎤 ·」. So the run begins at the start of the character that holds the first code point of the group, and takes the letters and digits right before that
+ * character.
+ */
+function dotRunsOf(text: string): Array<[number, number]> {
+  const dots = [...text.matchAll(SEPARATOR_DOT)];
+  if (dots.length === 0) return [];
+  const characters = charactersOf(text);
+  return dots.map((dot): [number, number] => {
+    const start = dot.index - dot[1]!.length;
+    let first = characters.filter(({ index }) => index <= start).length - 1;
+    while (first > 0 && LETTER_OR_DIGIT.test(characters[first - 1]!.segment)) first--;
+    return [characters[first]!.index, dot.index + dot[0].length];
+  });
+}
+
+/**
+ * The phrases of `text`, as [start, end) in order: the facts that a note joins with middle dots, cut where a line may break. Each separator dot
+ * (SEPARATOR_DOT) ends the phrase before it, and the next phrase begins where the spaces after that dot end; the last is the text after the last dot's
+ * spaces. A text with no separator is one phrase, and an empty text has none. The spaces after a dot are in no phrase: they are the one place where a line
+ * breaks.
+ *
+ * Which side of the line a dot goes to in a text held by its phrases is decided here and nowhere else: it goes with the phrase before it, since a line does
+ * not start with a separating dot. `heldRuns` holds each phrase whole and `glueUnits` writes the spaces inside it as no-break spaces, and neither knows which
+ * side a dot is on.
+ */
+function phrasesOf(text: string): Array<[number, number]> {
+  const phrases: Array<[number, number]> = [];
+  let start = 0;
+  for (const { index, 0: spacesAndDot } of text.matchAll(SEPARATOR_DOT)) {
+    const end = index + spacesAndDot.length;
+    phrases.push([start, end]);
+    start = end;
+    while (start < text.length && text[start] === " ") start++;
+  }
+  if (start < text.length) phrases.push([start, text.length]);
+  return phrases;
+}
+
 /**
  * The runs of `text` that a line must not break inside, as [start, end) in order: each number, or Chinese numeral, with its unit, each
  * closing bracket with the two characters before it, and each middle dot that stands between two phrases with the word before it
@@ -176,7 +228,13 @@ export function charactersOf(text: string): Array<{ segment: string; index: numb
  * A middle dot between two phrases is held to what comes before it as well, since a line does not start with a separating dot in Chinese
  * typesetting: the note 「非官方統計 · 算到 12/31 · YouTube 全年」 breaks after a dot, at the space, and a line never starts with one. The held
  * run is the last word before the dot, its spaces and the dot, 「計 ·」 or 「YouTube ·」; where a number's pair comes before it, the two are one
- * run, 「512 小時 ·」.
+ * run, 「512 小時 ·」. An emoji of several code points before the dot is one character: the run begins with all of it, and with the letters and digits before
+ * it, as it does before a single code point (dotRunsOf).
+ *
+ * With `phrases` the text is held phrase by phrase as well (phrasesOf), for a note of facts joined by middle dots: each phrase is one run, 「非官方統計 ·」,
+ * 「算到 12/31 ·」, 「僅 YouTube 5/27 起 ·」, so that a line breaks only at the space after a dot, and never inside a phrase, between 「僅」 and 「YouTube」 or
+ * between 「YouTube」 and its date. The runs above that fall inside a phrase are one with it, and a dot is held by its phrase alone, and not by the run of the
+ * word next to it. Without `phrases` the runs are exactly those above.
  *
  * A character is taken whole, an emoji of several code points with it. A space is not one of the two: it is held with them, so that
  * 「〈深夜雜談 〉」 holds 「雜談 〉」 and not a space and the bracket. A run that overlaps a number's run is one run with it: 「〈歌枠 3 週年〉」
@@ -185,9 +243,11 @@ export function charactersOf(text: string): Array<{ segment: string; index: numb
  * A paragraph that holds nothing but text (glueUnits) can hold no bracket so: no character keeps that break away. The series card counts the lines
  * of the VTuber's words with these runs whole, as they are drawn (SeriesCard).
  */
-export function heldRuns(text: string): Array<[number, number]> {
+export function heldRuns(text: string, { phrases = false }: { phrases?: boolean } = {}): Array<[number, number]> {
   const runs: Array<[number, number]> = [...text.matchAll(NUMBER_AND_UNIT)].map((match) => [match.index, match.index + match[0].length]);
-  for (const match of text.matchAll(SEPARATOR_DOT)) runs.push([match.index - match[1]!.length, match.index + match[0].length]);
+  // With the phrases, the phrase that a dot is in holds it, and phrasesOf alone says which side of the line the dot is on.
+  if (phrases) runs.push(...phrasesOf(text));
+  else runs.push(...dotRunsOf(text));
   if (text.includes(CLOSING_BRACKET) || SPACED_SLASH.test(text)) {
     const characters = charactersOf(text);
     characters.forEach(({ segment, index }, at) => {
@@ -257,8 +317,20 @@ const SPACES_BEFORE_SLASH = /(?<=\S) +(?=\/)/gu;
  * stands between two phrases (SEPARATOR_DOT) are no-break spaces as well, whatever the joiner is, since a no-break space holds the dot to the
  * character before it as a span does, and the space after the dot stays plain: a line may break after the dot, at that space, and never before
  * it, since a line does not start with a separating dot.
+ *
+ * With `phrases` the text is held phrase by phrase (phrasesOf), as the component holds it with its own `phrases`: every plain space inside a phrase is a
+ * no-break space, and the only plain spaces left are the ones between two phrases, next to a separator dot, where a line breaks. The spaces of a phrase are
+ * written after its pairs and its slashes, so that the joiner is still put inside 「11.6 小時」, whose space is a plain one until then. The CJK characters inside a
+ * phrase are held by what holds words where the text is drawn, `break-keep` in a share frame and `keepWords` in the link preview (OgImages.tsx), and not by this.
  */
-export function glueUnits(text: string, { joiner = WORD_JOINER }: { joiner?: string } = {}): string {
+export function glueUnits(text: string, { joiner = WORD_JOINER, phrases = false }: { joiner?: string; phrases?: boolean } = {}): string {
+  if (phrases) {
+    // The phrases are written from the last to the first, so that what one gains, a joiner, does not move the ones before it. What lies between them stays as it is.
+    return phrasesOf(text).reduceRight(
+      (glued, [start, end]) => glued.slice(0, start) + glueUnits(glued.slice(start, end), { joiner }).replaceAll(" ", NO_BREAK_SPACE) + glued.slice(end),
+      text,
+    );
+  }
   return text
     .replace(
       NUMBER_AND_UNIT,

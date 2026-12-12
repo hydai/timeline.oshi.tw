@@ -74,7 +74,7 @@ function Identity({ summary, title }: { summary: SummaryView; title: string }) {
 /**
  * The foot (spec §11): the address of the recap, and the note on the numbers, which says that they are not the platforms' own, where
  * they stop and what they cover (SummaryView.note). Both are in the colour of the surface. The address breaks after its slashes
- * (BreakAfterSlashes), and anywhere it has to only where its slug is a run longer than a line; the note breaks only between its words, balanced.
+ * (BreakAfterSlashes), and inside its slug only where the slug is longer than a line; the note breaks only between its phrases, balanced.
  */
 function Foot({ summary }: { summary: SummaryView }) {
   return (
@@ -83,7 +83,7 @@ function Foot({ summary }: { summary: SummaryView }) {
         <BreakAfterSlashes text={summary.url} />
       </p>
       <p className="text-[10px] leading-[1.3] text-balance break-keep">
-        <NoBreakUnits text={summary.note} />
+        <NoBreakUnits text={summary.note} phrases />
       </p>
     </div>
   );
@@ -162,7 +162,7 @@ function Landscape({ summary }: { summary: SummaryView }) {
           <BreakAfterSlashes text={summary.url} />
         </p>
         <p data-testid="landscape-note" className="text-[10px] leading-[1.3] text-balance break-keep">
-          <NoBreakUnits text={summary.note} />
+          <NoBreakUnits text={summary.note} phrases />
         </p>
       </div>
     </div>

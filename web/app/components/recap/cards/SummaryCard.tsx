@@ -278,7 +278,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                   <BreakAfterSlashes text={view.url} />
                 </p>
                 <p data-testid="summary-note" className="text-balance">
-                  <NoBreakUnits text={view.note} />
+                  <NoBreakUnits text={view.note} phrases />
                 </p>
               </div>
             </div>
