@@ -77,16 +77,21 @@ export function expectSparkles(card: HTMLElement, min: number, max: number, wher
  * R15: the colours of a redrawn card are the roles of the palette, whatever the palette. The only colours it writes itself are the four that
  * every palette shares (the sticker yellow, the gold, the amber, white), and for shading only, black, white or a fixed colour at a reduced
  * opacity, which the card names in `shading`. Spec §12: no bold, and nothing that `NOT_IN_AN_IMAGE` names.
+ *
+ * A hex is one of the fixed four, and an `rgb()` is one of them or shading that is named. An `oklch()` or an `hsl()` is no role either, and none of the
+ * fixed four is written so: it is shading that is named, or it is found. `where` names the card, its size and its period, for a failed expectation.
  */
-export function expectOnlyRolesAndFixedColours(container: HTMLElement, { shading = [] }: { shading?: string[] } = {}) {
+export function expectOnlyRolesAndFixedColours(container: HTMLElement, { shading = [], where }: { shading?: string[]; where?: string } = {}) {
   const written = [...container.querySelectorAll("[class], [style]")].map(lookOf).join(" ");
   const hexes = [...written.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0].toUpperCase());
-  for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"]).toContain(hex);
+  for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"], where).toContain(hex);
   const rgbs = [...written.matchAll(/rgba?\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
-  for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)", ...shading]).toContain(rgb);
-  expect(written).not.toMatch(/\b(?:bg|text|border|fill|stroke|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d/);
-  expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|filter|blur/);
-  expect(written).not.toMatch(NOT_IN_AN_IMAGE);
+  for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)", ...shading], where).toContain(rgb);
+  const others = [...written.matchAll(/(?:oklch|hsla?)\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
+  for (const other of others) expect(shading, `${where ?? "the render"}: ${other} is no role, and no shading that the card names`).toContain(other);
+  expect(written, where).not.toMatch(/\b(?:bg|text|border|fill|stroke|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d/);
+  expect(written, where).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|filter|blur/);
+  expect(written, where).not.toMatch(NOT_IN_AN_IMAGE);
 }
 
 const NO_PREFERENCE = "(prefers-reduced-motion: no-preference)";

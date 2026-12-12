@@ -10,7 +10,7 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { stampsView } from "@/lib/recap/views/time";
 import { NAME_BEYOND, monthDocument, recapContext } from "../fixtures/recap";
-import { NOT_IN_AN_IMAGE, stubBrowser } from "./card-helpers";
+import { expectOnlyRolesAndFixedColours, sizeOf as sizeOfElement, stubBrowser } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText, textsOf } from "./text-queries";
 
@@ -130,6 +130,24 @@ describe("the stamp card of a month", () => {
     expect(within(weeks[0]!).getByTestId("day-2026-08-01")).toBeInTheDocument();
     expect(within(weeks[5]!).getAllByTestId("stamp-blank")).toHaveLength(5);
     expect(screen.getAllByTestId(/^day-/)).toHaveLength(31);
+  });
+
+  // A month of six rows has a narrower card than one of five, and so smaller cells: a story is a picture of fixed size, with no room for a sixth row
+  // of the cells that five rows have. Each width is pinned by the class that sets it: 324 and 268 px on the page and in the story, 244 and 216 in a post.
+  it.each([
+    ["page", "max-w-[324px]", "max-w-[268px]"],
+    ["story", "max-w-[324px]", "max-w-[268px]"],
+    ["post", "max-w-[244px]", "max-w-[216px]"],
+  ] as const)("sets the card of a month of five rows at one width and the card of a month of six rows at a narrower one, in the %s", (mode, five, six) => {
+    const fiveRows = render(stampsCard(mode));
+    expect(screen.getAllByTestId("stamp-week")).toHaveLength(5);
+    expect(screen.getByTestId("stamp-card")).toHaveClass(five);
+    expect(screen.getByTestId("stamp-card")).not.toHaveClass(six);
+    fiveRows.unmount();
+    render(stampsCard(mode, august()));
+    expect(screen.getAllByTestId("stamp-week")).toHaveLength(6);
+    expect(screen.getByTestId("stamp-card")).toHaveClass(six);
+    expect(screen.getByTestId("stamp-card")).not.toHaveClass(five);
   });
 
   it("stamps the 17 days that were streamed in the palette's base and prints the other 13 in the strong colour alone", () => {
@@ -350,10 +368,14 @@ describe("the stamp card of a month", () => {
       }
     });
 
-    it("never sets the title under 11 px on the page, or under 10 px in an image", () => {
-      const floor = { page: 11, story: 10, post: 10 };
-      for (const mode of MODES) {
-        for (const size of Object.values(TITLE_SIZE[mode])) expect(Number(/\[(\d+)px\]/.exec(size)![1]), `${mode} ${size}`).toBeGreaterThanOrEqual(floor[mode]);
+    // The size is read from the title that is drawn, for each name that the card is tried on, and not from the table above, which the card does not read.
+    it.each(MODES)("never sets the title under 11 px on the page, or under 10 px in an image, whatever the name, in the %s", (mode) => {
+      const floor = mode === "page" ? 11 : 10;
+      for (const name of NAMES_UP_TO_LONGEST.concat(NAME_BEYOND)) {
+        const { unmount } = render(stampsCard(mode, named(name)));
+        // A title that names no size is one that this test has not read: it is NaN, and fails.
+        expect(sizeOfElement(titleOf(name)), `${mode} ${name}`).toBeGreaterThanOrEqual(floor);
+        unmount();
       }
     });
 
@@ -562,13 +584,7 @@ describe("the stamp card of a month", () => {
   // shadow, no backdrop, no blend and no clipped gradient.
   it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
     const { container } = render(stampsCard(mode));
-    const written = [...container.querySelectorAll("[class], [style]")].map((element) => `${element.getAttribute("class") ?? ""} ${element.getAttribute("style") ?? ""}`).join(" ");
-    const hexes = [...written.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0].toUpperCase());
-    for (const hex of hexes) expect(["#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF", "#FFF"]).toContain(hex);
-    const rgbs = [...written.matchAll(/rgba?\([^)]*\)/gi)].map((match) => match[0].replaceAll(/\s+/g, ""));
-    for (const rgb of rgbs) expect(["rgb(253,230,138)", "rgb(251,191,36)", "rgb(245,158,11)", "rgb(255,255,255)"]).toContain(rgb);
-    expect(written).not.toMatch(/font-(?:bold|black|semibold|extrabold|medium)|filter|blur/);
-    expect(written).not.toMatch(NOT_IN_AN_IMAGE);
+    expectOnlyRolesAndFixedColours(container);
   });
 
   it("draws every stamp of a month of six rows too, in every mode", () => {

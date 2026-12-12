@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { CardBody } from "@/app/components/recap/cards/CardBody";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
@@ -28,7 +29,6 @@ import { untitledMonthDocument } from "./untitled-month";
 
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
 });
 
 const ctx = recapContext();
@@ -682,10 +682,11 @@ describe("the landscape image", () => {
     expect(beyond).toHaveAttribute("title", NAME_BEYOND);
   });
 
-  it("holds a number in a long name to its unit, in the same piece of text", () => {
-    const name = within(landscape(named("星見ミナ 2 號機 / Mina Unit 2"))).getByTestId("landscape-name");
+  // The number is held to its unit by a no-break space (U+00A0), and the two characters of 「週年」 to each other by a word joiner (U+2060).
+  it("holds a number in a long name to its unit, and 「週年」 whole, in the same piece of text", () => {
+    const name = within(landscape(named("星見ミナ 2 號機 3 週年 / Mina Unit 2"))).getByTestId("landscape-name");
     expect(name.childElementCount).toBe(0);
-    expect(name.textContent).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2");
+    expect(name.textContent).toBe("星見ミナ 2\u00a0號機 3\u00a0週\u2060年\u00a0/ Mina Unit 2");
   });
 
   it("draws the channel's initial where the avatar is not there", () => {
@@ -987,6 +988,52 @@ describe("the share images of a month", () => {
     expect(() => expectNoTextUnder(container, 9)).not.toThrow();
     // A frame that names no size is one that the guard has not read, and it fails.
     expect(() => expectNoTextUnder(render(<p>no size named</p>).container, 10)).toThrow();
+  });
+
+  // What the colour guard looks for it must be able to find too: a colour that is no role and none of the four fixed colours, in each way that a colour is
+  // written. jsdom turns a hex or an hsl() of an inline style into an rgb() and keeps an oklch() as it is, so the hsl() is tried in a class.
+  it.each([
+    ["a hex in a class", <p className="bg-[#123456]">a</p>, "#123456"],
+    ["an rgb() in a style", <p style={{ color: "rgb(1, 2, 3)" }}>b</p>, "rgb(1,2,3)"],
+    ["an oklch() in a class", <p className="bg-[oklch(0.7_0.1_200)]">c</p>, "oklch("],
+    ["an oklch() in a style", <p style={{ color: "oklch(70% 0.1 200)" }}>d</p>, "oklch("],
+    ["an hsl() in a class", <p className="text-[hsl(200,50%,50%)]">e</p>, "hsl("],
+    ["an hsla() in a class", <p className="border-[hsla(200,50%,50%,0.5)]">f</p>, "hsla("],
+  ] as Array<[string, ReactElement, string]>)("finds what it looks for: %s that is no role and no fixed colour", (_written, markup, named) => {
+    // It is the colour that the guard names, and not something else of the markup that it fails for.
+    expect(() => expectOnlyRolesAndFixedColours(render(markup).container)).toThrow(named);
+  });
+
+  it("lets through what a card may write: the palette's roles, the four fixed colours, and a shading that it names", () => {
+    const { container } = render(
+      <div>
+        <p className="bg-recap-base text-recap-on-base border-recap-line" style={{ color: "var(--recap-ink)" }}>roles</p>
+        <p className="bg-[#FDE68A] text-[#fff] border-[#F59E0B]" style={{ fill: "rgb(251, 191, 36)" }}>fixed</p>
+        <p className="bg-white">white</p>
+      </div>,
+    );
+    expect(() => expectOnlyRolesAndFixedColours(container)).not.toThrow();
+    // A shading is named to be let through, whichever way it is written.
+    const shaded = render(<p className="bg-[hsla(0,0%,0%,0.1)] text-[oklch(0_0_0/0.1)]">shading</p>).container;
+    expect(() => expectOnlyRolesAndFixedColours(shaded)).toThrow("hsla(0,0%,0%,0.1)");
+    expect(() => expectOnlyRolesAndFixedColours(shaded, { shading: ["hsla(0,0%,0%,0.1)", "oklch(0_0_0/0.1)"] })).not.toThrow();
+  });
+
+  // What it holds a card to besides the colours it writes: no colour of Tailwind's own palette, no bold, and nothing that no image can have. Each is
+  // named in the failure by what the markup wrote, which the patterns of the guard do not spell out.
+  it.each([
+    ["a colour of Tailwind's palette", <p className="bg-red-500">g</p>, "bg-red-500"],
+    ["bold", <p className="font-bold">h</p>, "font-bold"],
+    ["a shadow, which no image can have", <p className="shadow-md">i</p>, "shadow-md"],
+  ] as Array<[string, ReactElement, string]>)("finds %s", (_written, markup, named) => {
+    expect(() => expectOnlyRolesAndFixedColours(render(markup).container)).toThrow(named);
+  });
+
+  // A guard that runs over several periods or sizes of a card says which of them failed, for the shading it was not told of as for the rest.
+  it("says where it failed, when it is told", () => {
+    expect(() => expectOnlyRolesAndFixedColours(render(<p className="bg-red-500">g</p>).container, { where: "the page, 2026" })).toThrow("the page, 2026");
+    const shaded = render(<p className="bg-[hsla(0,0%,0%,0.1)]">shading</p>).container;
+    expect(() => expectOnlyRolesAndFixedColours(shaded, { where: "the post, 2026-11" })).toThrow("the post, 2026-11");
   });
 });
 

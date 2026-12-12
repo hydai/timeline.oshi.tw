@@ -98,6 +98,10 @@ const EDGES: Case[] = [
     d.calendar.dayMinutes = new Array<number>(30).fill(0);
     [40, 40, 40, 40, 40, 150, 250].forEach((minutes, day) => { d.calendar.dayMinutes[8 + day] = minutes; });
   }, "週末限定", "七成的時間在週末播"],
+  ["every minute on a Saturday and a Sunday", (d) => {
+    // 11/7 is a Saturday and 11/8 a Sunday: a share of 100% is 「幾乎全部」, which is what a share of 95% or more is called.
+    d.calendar.dayMinutes = Array.from({ length: 30 }, (_, i) => (i === 6 ? 360 : i === 7 ? 240 : 0));
+  }, "週末限定", "幾乎全部的時間在週末播"],
   ["no stream on the two days of the partial weeks", (d) => {
     // 11/1 is a Sunday and 11/30 a Monday: each is alone in a week that is not wholly in the month, so neither week counts.
     d.calendar.dayMinutes = Array.from({ length: 30 }, (_, i) => (i === 0 || i === 29 ? 0 : 60));

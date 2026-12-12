@@ -454,6 +454,14 @@ describe("the cover card", () => {
       expect(title(mode), mode).toBeLessThanOrEqual(40);
     }
   });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { container, unmount } = render(<CoverCard view={coverView(ctx)} mode={mode} />);
+      expectOnlyRolesAndFixedColours(container, { where: `${mode}, ${ctx.doc.period.id}` });
+      unmount();
+    }
+  });
 });
 
 describe("the tease card", () => {
@@ -576,6 +584,14 @@ describe("the tease card", () => {
     const post = starsOf("post");
     expect(post.length).toBeGreaterThanOrEqual(1);
     for (const star of post) expect(page, star).toContain(star);
+  });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { container, unmount } = render(<TeaseCard view={teaseView(ctx)} mode={mode} />);
+      expectOnlyRolesAndFixedColours(container, { where: `${mode}, ${ctx.doc.period.id}` });
+      unmount();
+    }
   });
 });
 
@@ -808,6 +824,14 @@ describe("the total hours card", () => {
     cleanup();
     expect(size("182", "post")).toBeLessThan(size("182", "story"));
     expect(size("512", "post")).toBeLessThan(size("512", "story"));
+  });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { container, unmount } = render(<TotalsCard view={totalsView(ctx)} mode={mode} />);
+      expectOnlyRolesAndFixedColours(container, { where: `${mode}, ${ctx.doc.period.id}` });
+      unmount();
+    }
   });
 });
 
@@ -1082,6 +1106,22 @@ describe("the first and last streams card", () => {
     expect(within(polaroids()[0]!).getByText("11/1（日）09:00")).toBeInTheDocument();
     expect(byWholeText("【早安】十一月第一場", polaroids()[0]!)).toBeInTheDocument();
     expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  // Two streams are a first and a last with none between them: each is a polaroid, there is no line to join them and no count to put in its bend, and
+  // the gold star by the second polaroid is drawn all the same.
+  it.each(MODES)("shows two polaroids for a month of two streams, with no line and no count between them, and the gold star by the second, in the %s", (mode) => {
+    const doc = monthDocument();
+    doc.totals.sessions = 2;
+    const { container } = render(bookends(mode, recapContext(doc)));
+    expect(screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" })).toBeInTheDocument();
+    expect(polaroids()).toHaveLength(2);
+    expect(screen.queryByTestId("bookends-line")).toBeNull();
+    expect(screen.queryByTestId("bookends-between")).toBeNull();
+    expect(screen.queryByText(/中間還有/)).toBeNull();
+    const stars = [...container.querySelectorAll<SVGElement>("[data-sparkle]")];
+    expect(stars).toHaveLength(2);
+    expect(stars[1]!.getAttribute("style")).toMatch(/fill:\s*(?:#FBBF24|rgb\(251,\s*191,\s*36\))/i);
   });
 
   it("says a year of one stream the same way", () => {

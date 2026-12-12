@@ -2854,14 +2854,17 @@ describe("the collector's card", () => {
     for (const ancestor of [screen.getByRole("heading"), screen.getByTestId("summary-body")]) expect(ancestor.className).not.toMatch(/word-break|break-normal/);
   });
 
-  it("holds a number of the name to its unit with a no-break space, in the one piece of text that a clamp needs", () => {
-    render(collector("page", named("星見ミナ 2 號機 / Mina Unit 2")));
+  // A number is held to its unit by a no-break space (U+00A0), and the two characters of 「週年」 are held to each other by a word joiner (U+2060). A line
+  // breaks at neither.
+  it("holds a number of the name to its unit with a no-break space, and 「週年」 whole with a word joiner, in the one piece of text that a clamp needs", () => {
+    const words = "星見ミナ 2 號機 3 週年 / Mina Unit 2";
+    render(collector("page", named(words)));
     const name = screen.getByTestId("summary-name");
     expect(name.childElementCount).toBe(0);
-    expect(name.textContent).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2");
+    expect(name.textContent).toBe("星見ミナ 2\u00a0號機 3\u00a0週\u2060年\u00a0/ Mina Unit 2");
     // The label of the heading and the title are the plain words.
-    expect(screen.getByRole("heading")).toHaveAttribute("aria-label", "星見ミナ 2 號機 / Mina Unit 2的 2026 年 11 月");
-    expect(name).toHaveAttribute("title", "星見ミナ 2 號機 / Mina Unit 2");
+    expect(screen.getByRole("heading")).toHaveAttribute("aria-label", `${words}的 2026 年 11 月`);
+    expect(name).toHaveAttribute("title", words);
   });
 
   it("puts the name first, and the label that names the month after it, in the row of the heading", () => {
@@ -3197,6 +3200,20 @@ describe("the collector's card", () => {
       expect(story).toBeLessThan(614);
       expect(post).toBeLessThan(424);
       expect(post).toBeLessThan(story);
+    });
+
+    // The photo's basis is its least height, from which it grows into the room that the card is given. A story is a picture of fixed size with room for a tall
+    // photo, so it starts highest; a post has less room, and a page has what the screen leaves it, so each starts lower. The card drawn has a title.
+    it("starts the photo of a post lower than a story's, and the page's lower than a story's", () => {
+      const photoOf = (mode: CardMode) => {
+        const { unmount } = render(collector(mode));
+        const basis = basisOf(screen.getByTestId("summary-photo"));
+        unmount();
+        return basis;
+      };
+      const [page, story, post] = [photoOf("page"), photoOf("story"), photoOf("post")];
+      expect(post).toBeLessThan(story);
+      expect(page).toBeLessThan(story);
     });
   });
 
