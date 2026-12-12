@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { glueUnits, NoBreakUnits, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
+import { CHINESE_NUMERALS, CHINESE_UNITS, glueUnits, NoBreakUnits, TWO_CHARACTER_UNITS, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
 
 // A number stays with its unit (hydai, 2026-12-09: 「9 點」 must never be left as 「9」 / 「點」). jsdom lays nothing out, so
 // these tests pin what the component writes into the DOM; the real browser proves the wrapping, in the task's screenshots.
 
 /** The parts of the text that the component glued together, in order. */
 const gluedParts = (container: HTMLElement) => [...container.querySelectorAll("span")].map((span) => span.textContent);
+
+/**
+ * Words that only look like a numeral and a unit, and a numeral and a unit with a space between them: the copy puts none, so nothing in them is
+ * held. 「幾」 is not a numeral here: 「最常幾點」, 「連續開了幾天」 and 「幾個小時」 hold nothing. A unit that would make one of them a
+ * pair, 「起」 for the 「一起」, fails the tests that go through them.
+ */
+const NOT_PAIRS = ["週一到週日", "一起", "統一", "一樣", "一定", "一直", "一路", "兩邊", "一刻", "第一", "兩小朋友", "一 場", "最常幾點", "連續開了幾天", "幾個小時"];
 
 describe("NoBreakUnits", () => {
   // WebKit (27.2) lays out a line as if a `white-space: nowrap` span were narrower by the space inside it, so a line that is too long
@@ -146,6 +153,14 @@ describe("NoBreakUnits", () => {
     ["往上滑，一張一張看", ["一張", "一張"]],
     ["最長的一場播了 12 小時", ["一場", "12 小時"]],
     ["第 3 場，也是最後一場", ["3 場", "一場"]],
+    ["第三次", ["三次"]],
+    ["每月一日", ["一日"]],
+    ["二號機", ["二號"]],
+    ["十二點開台", ["十二點"]],
+    ["三種歌", ["三種"]],
+    ["分成兩段", ["兩段"]],
+    ["唱了十首", ["十首"]],
+    ["第五集", ["五集"]],
   ])("holds the Chinese numeral of 「%s」 to its unit, in a span that does not wrap: %j", (text, glued) => {
     const { container } = render(<p><NoBreakUnits text={text} /></p>);
     expect(gluedParts(container)).toEqual(glued);
@@ -153,12 +168,37 @@ describe("NoBreakUnits", () => {
     for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
   });
 
-  // The units of the list: the measure words and the units of time that the copy, and the VTuber's own words, put after a numeral. 「成」 and 「半」
-  // are the share words of the platform card (「一成」 to 「九成」, 「一半」), 「級」 is the badges' 「最高的一級」.
-  it.each([..."場天次週個年月日號點位種段張首集分成半級"])("holds 「一%s」, a unit of the list, in a span", (unit) => {
+  // The numerals and the units come from the module (CHINESE_NUMERALS, CHINESE_UNITS, TWO_CHARACTER_UNITS), so that one added to a list is tried by
+  // these tests as well, and no copy of a list is kept here.
+  it.each([...CHINESE_UNITS])("holds 「一%s」, a unit of the list, in a span", (unit) => {
     const { container } = render(<p><NoBreakUnits text={`那是一${unit}喔`} /></p>);
     expect(gluedParts(container)).toEqual([`一${unit}`]);
     expect(container.textContent).toBe(`那是一${unit}喔`);
+  });
+
+  it.each([...CHINESE_NUMERALS])("holds 「%s場」, a numeral of the list, in a span", (numeral) => {
+    const { container } = render(<p><NoBreakUnits text={`那是${numeral}場喔`} /></p>);
+    expect(gluedParts(container)).toEqual([`${numeral}場`]);
+    expect(container.textContent).toBe(`那是${numeral}場喔`);
+  });
+
+  it.each(TWO_CHARACTER_UNITS)("holds the unit 「%s」 whole, after a numeral, after a number and a space, and after a number with none", (unit) => {
+    const cases: Array<[text: string, held: string]> = [[`那是一${unit}喔`, `一${unit}`], [`那是 3 ${unit}喔`, `3 ${unit}`], [`那是3${unit}喔`, `3${unit}`]];
+    for (const [text, held] of cases) {
+      const { container, unmount } = render(<p><NoBreakUnits text={text} /></p>);
+      expect(gluedParts(container), text).toEqual([held]);
+      unmount();
+    }
+  });
+
+  it("keeps each list to single Han characters, each once, and no character in two of them", () => {
+    for (const list of [CHINESE_NUMERALS, CHINESE_UNITS]) {
+      expect(list).toMatch(/^\p{Script=Han}+$/u);
+      expect(new Set([...list]).size).toBe([...list].length);
+    }
+    expect([...CHINESE_UNITS].filter((unit) => CHINESE_NUMERALS.includes(unit))).toEqual([]);
+    for (const unit of TWO_CHARACTER_UNITS) expect([...unit]).toHaveLength(2);
+    expect(new Set(TWO_CHARACTER_UNITS).size).toBe(TWO_CHARACTER_UNITS.length);
   });
 
   // A run of numerals is held whole with its unit, as the digits of a number are, and the two units of two characters are tried first, as an Arabic
@@ -179,8 +219,7 @@ describe("NoBreakUnits", () => {
 
   // The words that begin with a numeral, or end with one, are not a numeral and a unit: 「統一」 and the 「週一」 of 「週一到週日」 have none after it,
   // and 「小」 alone is not a unit of the list, as 「小時」 is held only whole. A space between the two is not held either: the copy puts none.
-  // 「幾」 is not a numeral here (Ruling R58): 「最常幾點」, 「連續開了幾天」 and 「幾個小時」 hold nothing.
-  it.each(["週一到週日", "一起", "統一", "一樣", "一定", "一直", "一路", "兩邊", "一刻", "第一", "兩小朋友", "一 場", "最常幾點", "連續開了幾天", "幾個小時"])(
+  it.each(NOT_PAIRS)(
     "leaves 「%s」 as it is: a word that only looks like a numeral and a unit, or a numeral and a unit with a space between them",
     (text) => {
       const { container } = render(<p><NoBreakUnits text={text} /></p>);
@@ -370,7 +409,14 @@ describe("glueUnits", () => {
     ["【3 週年】3D 新衣裝初公開 × 3 週年紀念", `【3${NBSP}週${WJ}年】3D 新衣裝初公開 × 3${NBSP}週${WJ}年紀念`],
   ])("puts a word joiner between the two characters of the unit of 「%s」", (text, glued) => {
     expect(glueUnits(text)).toBe(glued);
-    expect(glued.split(WJ)).toHaveLength(text.match(/小時|週年/g)!.length + 1);
+    expect(glued.split(WJ)).toHaveLength(text.match(new RegExp(TWO_CHARACTER_UNITS.join("|"), "g"))!.length + 1);
+  });
+
+  it.each(TWO_CHARACTER_UNITS)("joins the two characters of 「%s」 after a numeral and after a number, with its space or with none", (unit) => {
+    const [first, second] = [...unit];
+    expect(glueUnits(`一${unit}`)).toBe(`一${WJ}${first}${WJ}${second}`);
+    expect(glueUnits(`3 ${unit}`)).toBe(`3${NBSP}${first}${WJ}${second}`);
+    expect(glueUnits(`3${unit}`)).toBe(`3${WJ}${first}${WJ}${second}`);
   });
 
   // The link preview is drawn by satori, which breaks a line by the Unicode line breaking rules, as a browser does, and so keeps a unit
@@ -436,9 +482,7 @@ describe("glueUnits", () => {
   });
 
   it("leaves a word that only looks like a numeral and a unit as it is, and a numeral and a unit with a space between them", () => {
-    for (const text of ["週一到週日", "一起", "統一", "一樣", "一定", "一直", "一路", "兩邊", "一刻", "第一", "兩小朋友", "一 場", "最常幾點", "連續開了幾天", "幾個小時"]) {
-      expect(glueUnits(text)).toBe(text);
-    }
+    for (const text of NOT_PAIRS) expect(glueUnits(text)).toBe(text);
   });
 
   it("takes the joiner it is given for a Chinese numeral as well: the zero width no-break space for the link preview, or none", () => {

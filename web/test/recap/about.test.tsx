@@ -3,6 +3,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CHINESE_NUMERALS, CHINESE_UNITS, TWO_CHARACTER_UNITS } from "@/app/components/recap/NoBreakUnits";
 import RecapAboutPage, { generateMetadata } from "@/app/recap/about/page";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { EMPTY_RECAP_INDEX, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
@@ -346,7 +347,7 @@ describe("the page", () => {
     for (const [element] of texts) expect(element.tagName === "LI" ? element.parentElement : element).toHaveClass("text-balance");
     expect(item("每個數字怎麼算", NUMBERS[0]!).parentElement).toHaveClass("list-disc");
     // And no paragraph or item of the page is left with a Chinese numeral before a unit that no span holds: a text added as plain text shows here.
-    const pair = /[零〇一二兩三四五六七八九十百千萬]+(?:小時|週年|[場天次週個年月日號點位種段張首集分成半級])/gu;
+    const pair = new RegExp(`[${CHINESE_NUMERALS}]+(?:${TWO_CHARACTER_UNITS.join("|")}|[${CHINESE_UNITS}])`, "gu");
     const everyText = [...screen.getByRole("main").querySelectorAll("p, li")];
     expect(everyText.length).toBeGreaterThan(40);
     for (const element of everyText) {

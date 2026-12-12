@@ -1,6 +1,25 @@
 import type { ReactNode } from "react";
 
 /**
+ * The characters of a Chinese numeral: 「一」 to 「九」, 「兩」, the zero in both of its forms, and the places 「十」, 「百」, 「千」 and 「萬」. A run of them is
+ * one numeral: 「十二」, 「一百二十」. The tests read the list from here, so that a character added to it is tried by them as well.
+ */
+export const CHINESE_NUMERALS = "零〇一二兩三四五六七八九十百千萬";
+
+/**
+ * The units of two characters, which a number or a numeral takes whole: the hour, 「小時」, and the anniversary, 「週年」. They come first in the
+ * expressions that follow, before the single characters that begin them: 「3 小時」 is one pair, and 「2 小朋友」 is the single character 「2 小」.
+ */
+export const TWO_CHARACTER_UNITS: readonly string[] = ["小時", "週年"];
+
+/**
+ * The units of one character that a Chinese numeral takes: the measure words and the units of time that the copy and the VTuber's own words put
+ * after a numeral. 「成」 and 「半」 are the platform card's share words (「一成」 to 「九成」, 「一半」: `tenthsWords`), and 「級」 is the one of the badges'
+ * 「最高的一級」. A unit added here is held to a numeral by the tests as well.
+ */
+export const CHINESE_UNITS = "場天次週個年月日號點位種段張首集分成半級";
+
+/**
  * A number, the plain space after it and the CJK character that follows: 「9 點」, 「33 場」, 「2026 直」, and the whole of 「10/1 起」,
  * 「11.6 小時」 and 「1,620 小時」. The copy puts that space between a number and its unit (hydai, 2026-12-09: a lone 「點」 on a line of
  * its own is a defect), and a browser would break a line at it.
@@ -21,7 +40,10 @@ import type { ReactNode } from "react";
  * it are a pair as well. A letter, a bracket or a symbol after a number is not a unit (「3D」, 「2026【」), and a browser keeps a letter
  * with a digit on its own.
  */
-const ARABIC_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/u;
+const ARABIC_AND_UNIT = new RegExp(
+  String.raw`(\d+(?:[,./]\d+)*)( ?)(${TWO_CHARACTER_UNITS.join("|")}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])`,
+  "u",
+);
 
 /**
  * A Chinese numeral and the unit after it: the 「一場」 of 「最長的一場」, the 「一年」 of 「這一年」, 「兩個」, 「四成」, the whole of 「十二月」, and the 「三十分」 of
@@ -29,16 +51,14 @@ const ARABIC_AND_UNIT = /(\d+(?:[,./]\d+)*)( ?)(小時|週年|[\p{Script=Han}\p{
  * 「最長的一場播了」 broke as 「最長的一」 and 「場播了」 at 360 px.
  *
  * A Chinese numeral is itself a Han character, and it begins common words (「一起」, 「一定」, 「一樣」, 「一直」, 「一路」), so its unit is not any Han
- * character, as an Arabic number's is: it is one of a closed list, the measure words and the units of time that the copy and the VTuber's own
- * words put after a numeral. 「成」 and 「半」 are the platform card's share words (「一成」 to 「九成」, 「一半」: `tenthsWords`), and 「級」 is the one of the
- * badges' 「最高的一級」. A word that is not a numeral and a unit holds nothing: 「一起」, 「統一」, 「一路」, 「兩邊」, 「一刻」, and the 「週一」 of 「週一到週日」.
- * A run of numerals is held whole, as the digits of a number are: 「十二月」 is one pair.
+ * character, as an Arabic number's is: it is one of a closed list (CHINESE_UNITS). A word that is not a numeral and a unit holds nothing: 「一起」,
+ * 「統一」, 「一路」, 「兩邊」, 「一刻」, and the 「週一」 of 「週一到週日」. A run of numerals is held whole, as the digits of a number are: 「十二月」 is one pair.
  *
  * The two units of two characters come first, as an Arabic number's do: 「兩小時」 and 「三週年」 are one pair each, and 「一週末」 is still the single
  * character 「一週」. 「小」 is not a unit by itself, so 「兩小朋友」 holds nothing, where 「2 小朋友」 holds 「2 小」. Chinese copy puts no space between a
  * numeral and its unit, so none is taken: 「一 場」 holds nothing. 「一個半小時」 holds 「一個」, and not 「半小時」, which has no numeral before it.
  */
-const CHINESE_AND_UNIT = /([零〇一二兩三四五六七八九十百千萬]+)(小時|週年|[場天次週個年月日號點位種段張首集分成半級])/u;
+const CHINESE_AND_UNIT = new RegExp(`([${CHINESE_NUMERALS}]+)(${TWO_CHARACTER_UNITS.join("|")}|[${CHINESE_UNITS}])`, "u");
 
 /**
  * Both kinds of pair in one expression, so that `heldRuns` and `glueUnits` cannot disagree about what a pair is. A match has the groups of one
