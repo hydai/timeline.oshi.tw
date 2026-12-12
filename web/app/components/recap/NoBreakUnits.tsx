@@ -91,6 +91,11 @@ type PairGroups =
  *
  * The words around the pairs are balanced by the element that holds them, with `text-balance`.
  *
+ * A sentence's phrases meet after its 「，」 and its 「、」, and its lines break there and not inside a phrase (spec §12): the element that holds it
+ * keeps the characters of a phrase together (`break-keep`), and Chromium and WebKit still break such a line after the marks, as CSS has them do
+ * (keep-all holds letters together, and not punctuation). The text has no `<wbr>` after a mark: a `<wbr>` lets a line break wherever it stands,
+ * even before a closing mark, so one after the 「，」 of 「，」」 would let a line begin with the 「」」.
+ *
  * A span is an element of its own to `getByText`, which reads one element's text nodes. Role-name queries and `textContent`
  * see the whole string, so a heading is found by its name, and a split sentence by a test that asks for its whole text.
  */

@@ -21,13 +21,19 @@ export function byWholeText(text: string, scope?: HTMLElement): HTMLElement {
   );
 }
 
-/** Every piece of text a render shows, one per text node. */
+/**
+ * Every piece of text a render shows, one per text node. A `<wbr>` between two text nodes, a place to break that a card writes, does not end a
+ * piece: the text on both sides of it is one, as a reader sees it.
+ */
 export function textsOf(container: HTMLElement): string[] {
-  const texts: string[] = [];
+  const pieces: string[] = [];
+  let last: Node | null = null;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.textContent?.trim();
-    if (text) texts.push(text);
+    const before = node.previousSibling;
+    if (last !== null && before?.nodeName === "WBR" && before.previousSibling === last) pieces[pieces.length - 1] += node.textContent ?? "";
+    else pieces.push(node.textContent ?? "");
+    last = node;
   }
-  return texts;
+  return pieces.map((piece) => piece.trim()).filter(Boolean);
 }

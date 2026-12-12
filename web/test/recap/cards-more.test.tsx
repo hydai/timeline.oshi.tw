@@ -2604,9 +2604,10 @@ describe("the five cards together", () => {
 
   // The rule for line breaks: every headline and short line is balanced, so that none ends on a character or two. A line that cannot
   // wrap is one line already. What a browser then makes of the lines is measured in the task's report, which jsdom cannot do. A short line
-  // is a heading, a paragraph or a caption of text and glued numbers, or an item of a list made of spans of such text: a category's pill.
+  // is a heading, a paragraph or a caption of text and glued numbers, or an item of a list made of spans of such text: a category's pill. The
+  // place to break after an anniversary (`<wbr>`) that the badges card writes is part of such text.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
-    const isGlued = (child: Element) => child.matches("span.whitespace-pre") && child.children.length === 0;
+    const isGlued = (child: Element) => child.matches("span.whitespace-pre, wbr") && child.children.length === 0;
     const isWords = (child: Element) => child.matches("span") && Boolean(child.textContent?.trim()) && [...child.children].every(isGlued);
     const isPlainText = (element: Element) =>
       Boolean(element.textContent?.trim()) && [...element.children].every(element.matches("li") ? isWords : isGlued);

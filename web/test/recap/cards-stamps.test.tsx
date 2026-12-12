@@ -78,9 +78,10 @@ describe("the stamp card of a month", () => {
     expect(within(heading).getByText("天開台")).toHaveClass("text-[30px]", "whitespace-nowrap");
   });
 
+  // Its words break between phrases and not inside one (spec §12: `break-keep`), as the year's pill does.
   it("puts the streak on a tilted pill of the accent, in the ink, from three days", () => {
     render(stampsCard("page"));
-    expect(byWholeText("11/14 到 11/21 連開 8 天")).toHaveClass("bg-recap-accent", "text-recap-ink", "rounded-full", "-rotate-2");
+    expect(byWholeText("11/14 到 11/21 連開 8 天")).toHaveClass("bg-recap-accent", "text-recap-ink", "rounded-full", "-rotate-2", "text-balance", "break-keep");
   });
 
   it("draws no pill for a streak of under three days, and still bands it", () => {
@@ -296,7 +297,18 @@ describe("the stamp card of a month", () => {
     expect(busiest).toHaveClass("text-balance");
   });
 
-  // R23. The published names run to 22 characters of CJK and Latin, 14.4 full-width characters wide, and the next to 8.6 (nameUnits), and the
+  // Spec §12: the sentence under the card breaks between its phrases, after its 「，」, as every sentence of the cards does, and not inside a phrase, where
+  // a line of CJK text may break between any two characters. `break-keep` holds a phrase's characters together, and a line still breaks after its
+  // punctuation, as CSS has it (keep-all holds letters, and not punctuation). jsdom lays out no lines, so what is pinned is the classes.
+  it("breaks the busiest day's sentence only between its phrases", () => {
+    for (const mode of ["page", "story"] as const) {
+      const { unmount } = render(stampsCard(mode));
+      expect(byWholeText("11/22 播最久，播了 8.0 小時")).toHaveClass("text-balance", "break-keep");
+      unmount();
+    }
+  });
+
+  // The published names run to 22 characters of CJK and Latin, 14.4 full-width characters wide, and the next to 8.6 (nameUnits), and the
   // title bar says the name and 「集點卡」, 17.9 wide, between the card's two edges and beside its date. It must show the whole name, on the page
   // and in both images, for every name up to the longest that is published: the title steps down a size for a name that is not short (a
   // step that never goes under 11 px on the page or 10 px in an image), and takes a second line, balanced, where the first is not enough. Only

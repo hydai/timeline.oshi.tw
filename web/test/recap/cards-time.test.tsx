@@ -985,10 +985,11 @@ describe("the cards together", () => {
 
   // The rule for line breaks: every headline and short line is balanced, so that none ends on a character or two. A line that cannot
   // wrap is one line already, and a stream's title is the VTuber's own words (`text-pretty`). What a browser then makes of the lines
-  // is measured in the task's report, which jsdom cannot do.
+  // is measured in the task's report, which jsdom cannot do. Plain text may hold the glued numbers and a place to break (`<wbr>`) that a
+  // card writes.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre, wbr") && child.children.length === 0);
     for (const [, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));

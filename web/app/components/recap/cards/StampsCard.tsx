@@ -236,7 +236,7 @@ export function StampsCard({ view, mode }: { view: StampsView; mode: CardMode })
       {sizes.pill !== null && view.streak !== null && (
         <p
           data-testid="stamps-streak"
-          className={`${sizes.pillGap} w-fit max-w-full self-start -rotate-2 rounded-full bg-recap-accent ${sizes.pill} text-balance text-recap-ink`}
+          className={`${sizes.pillGap} w-fit max-w-full self-start -rotate-2 rounded-full bg-recap-accent ${sizes.pill} text-balance break-keep text-recap-ink`}
         >
           <NoBreakUnits text={view.streak} />
         </p>
@@ -298,7 +298,7 @@ export function StampsCard({ view, mode }: { view: StampsView; mode: CardMode })
       {mode !== "post" && view.busiest !== null && (
         <p data-testid="stamps-busiest" className={`${sizes.lineGap} flex items-center gap-2 ${sizes.line} leading-[1.4]`}>
           <span data-testid="busiest-mark" aria-hidden="true" className="h-[15px] w-[15px] flex-none rounded-full border-[2.5px] border-[#F59E0B]" />
-          <span className="text-balance">
+          <span className="text-balance break-keep">
             <NoBreakUnits text={view.busiest} />
           </span>
         </p>
