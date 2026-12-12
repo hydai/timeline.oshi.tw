@@ -29,7 +29,7 @@ import { byWholeText, textsOf } from "./text-queries";
 // the three modes of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
 // is written out by hand from the spec and the fixture, 汐月ミナ's 2026 and her 2026-11. jsdom lays nothing out, so what a
 // browser does with these classes (the balanced lines, the glued numbers) is shown in the task's screenshots, not here. The summary, which is the
-// collector's card (spec §7.10), has its own tests in cards-more.test.tsx, and is drawn here only with the rest, in the tests of the cards together.
+// collector's card (spec §7.10), has its own tests in cards-summary.test.tsx, and is drawn here only with the rest, in the tests of the cards together.
 
 const MODES: CardMode[] = ["page", "story", "post"];
 /** U+2060 WORD JOINER: what `glueUnits` writes between two characters that a line does not break between. */
