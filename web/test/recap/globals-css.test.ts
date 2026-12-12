@@ -25,9 +25,10 @@ describe("the focus ring, in globals.css", () => {
   });
 
   it("draws its own ring 2 px inside its edge, where the fade at the bottom does not cut it off, on every surface", () => {
-    // `mask-image` clips an element's outline to its border box, so a ring that is 2 px out never shows while the fade is on.
-    expect(declarationsOf(".recap-night [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
+    // `mask-image` clips an element's outline to its border box, so a ring that is 2 px out never shows while the fade is on. A card's area is on its
+    // surface, inside the page's `.recap-type`, and never in the night, so the night has no rule for it.
     expect(declarationsOf(".recap-type [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
+    expect(allDeclarationsOf(".recap-night [data-overflow]:focus-visible")).toEqual([]);
   });
 
   // The review of Task 15: the dismiss button of a share link (useShareLink) is the site's, and it draws a ring of its own, a box-shadow,

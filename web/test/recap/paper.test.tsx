@@ -18,12 +18,6 @@ describe("Paper", () => {
     expect(paper).toHaveTextContent("內容");
   });
 
-  // The night's own gradient is the paint of `.recap-night`, which the surface of the night (the deep tokens) does not have.
-  it("carries the night's look beside its tokens when it is the night", () => {
-    render(<Paper surface="night" testId="paper" />);
-    expect(screen.getByTestId("paper")).toHaveClass("recap-surface-night", "recap-night");
-  });
-
   it("keeps the classes that place it, after its own", () => {
     render(<Paper surface="soft" className="absolute inset-0" testId="paper" />);
     expect(screen.getByTestId("paper").className).toBe("recap-surface-soft absolute inset-0");

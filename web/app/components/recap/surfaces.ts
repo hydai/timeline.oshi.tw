@@ -6,12 +6,12 @@ import type { CardView } from "@/lib/recap/views/labels";
 
 /**
  * The paper a card is painted on, and what its bars take their colours from. `light`, `soft`, `base` and `deep` are the VTuber's own; `sky`
- * is the late-night card's (spec §5.6); `night` is the old look, which every card has until its task redraws it (P15).
+ * is the late-night card's (spec §5.6).
  */
-export type Surface = "light" | "soft" | "base" | "deep" | "sky" | "night";
+export type Surface = "light" | "soft" | "base" | "deep" | "sky";
 
 /** The surface of each card of the deck, from the tables of spec §7.1 and §8.1. */
-export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
+export const SURFACE_OF: Record<DeckCardId, Surface> = {
   cover: "light",
   tease: "soft",
   totals: "base",
@@ -29,22 +29,8 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
   summary: "light",
 };
 
-/**
- * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign, but for the ones
- * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list), the calendar, which
- * a month draws as the stamp card (Task 9) and a year as the stamp book (release 2's Task 5), the records, which is the longest stream and the
- * late night now (Task 10; the two never were on the list), the first and last streams (Task 11; the highlight, which is new, was never on the
- * list either) and the summary, which is the collector's card (Task 12, the last card that release 1 redraws). A card lay on the night, inside
- * the light deck, until its task had redrawn it and taken its id off this list: the six that were left were the ones that release 2 redraws, and
- * its Task 4 has redrawn the rhythm, its Task 6 the series, as a shelf of books, its Task 7 the platforms, as one bar in a white panel, its
- * Task 8 the milestones, as a row of medals, its Task 9 the archetype, as a member card, and its Task 10 the badges, as round badges in a grid,
- * the last of them. The list is empty, and its Task 11 retires the night.
- */
-export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>();
-
-/** The surface a card lies on: the night while its card is one of the legacy ones, and its own once it is not. */
+/** The surface a card lies on: its own, which its id says (spec §7.1 and §8.1). */
 export function surfaceOf(view: CardView): Surface {
-  if (LEGACY_CARDS.has(view.id)) return "night";
   return SURFACE_OF[view.id];
 }
 

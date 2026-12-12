@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import CardContent from "@/app/components/recap/CardContent";
 import NightBackground from "@/app/components/recap/NightBackground";
 import RecapDeck from "@/app/components/recap/RecapDeck";
-import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { NAME_22, monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
@@ -35,10 +34,9 @@ const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最�
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
 const MONTH_LAST = 8;
-/** The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 to 10, which lie on their own surfaces whatever the night's list says. */
-const REDRAWN_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
-];
+/** The surface of each card of the year's deck and of the month's, in order, written out by hand from spec §7.1 and §8.1. */
+const YEAR_SURFACES = ["light", "soft", "base", "soft", "light", "soft", "sky", "light", "base", "soft", "deep", "light", "base", "light"];
+const MONTH_SURFACES = ["light", "soft", "base", "light", "soft", "sky", "light", "base", "light"];
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
 const immediateFrames = (callback: FrameRequestCallback) => { callback(0); return 1; };
@@ -93,12 +91,6 @@ function sized(area: Element, { scrollHeight, clientHeight }: { scrollHeight: nu
 /** The surface that a card is painted on: the one that its section's paper names in a class. */
 const surfaceOfSection = (label: string) =>
   /(?:^|\s)recap-surface-(\w+)(?:\s|$)/.exec(screen.getByRole("region", { name: label }).firstElementChild!.className)?.[1];
-
-/**
- * Takes the cards off the list of those still drawn in the night (P15), so that each of them is on the surface of its own, as it will be
- * once its task has redrawn it.
- */
-const redrawEveryCard = () => vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
 
 describe("the deck's cards", () => {
   it("is a section for each view, in order, named by the card's label", () => {
@@ -167,24 +159,18 @@ describe("the deck's surfaces", () => {
     expect(screen.getByRole("main").parentElement).toBe(deck);
   });
 
-  it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
-    renderDeck();
-    // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, the longest stream and the late
-    // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, the collector's card,
-    // which Task 12 did, on the light, the rhythm, which release 2's Task 4 did, on the soft, the stamp book, which its Task 5 did, on the light,
-    // the series, which its Task 6 did, on the base, the platforms, which its Task 7 did, on the soft, the milestones, which its Task 8 did, on the
-    // deep, the archetype, which its Task 9 did, on the light, and the badges, which its Task 10 did, on the base: no night under them.
-    const own: Record<string, string> = {
-      封面: "light", 猜猜看: "soft", 直播時數: "base", 作息: "soft", 集點冊: "light", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light",
-      招牌節目: "base", "YouTube 和 Twitch": "soft", 里程碑: "deep", 型態: "light", 成就: "base", 收藏卡: "light",
-    };
-    expect(REDRAWN_LABELS).toEqual(Object.keys(own));
+  it.each([
+    ["a year", yearDocument, YEAR_LABELS, YEAR_SURFACES],
+    ["a month", monthDocument, MONTH_LABELS, MONTH_SURFACES],
+  ] as const)("lays each card of %s on a paper of its own, filling its section", (_name, makeDocument, labels, surfaces) => {
+    renderDeck({ ctx: recapContext(makeDocument()) });
+    expect(labels.map(surfaceOfSection)).toEqual(surfaces);
     for (const section of screen.getAllByRole("region")) {
       const label = section.getAttribute("aria-label")!;
       const paper = section.firstElementChild!;
-      expect(paper, label).toHaveClass(`recap-surface-${own[label] ?? "night"}`, "absolute", "inset-0");
-      expect(paper.classList.contains("recap-night"), label).toBe(own[label] === undefined);
-      expect(paper.querySelector("[data-overflow]")).not.toBeNull();
+      expect(paper, label).toHaveClass("absolute", "inset-0");
+      expect(paper, label).not.toHaveClass("recap-night");
+      expect(paper.querySelector("[data-overflow]"), label).not.toBeNull();
     }
   });
 
@@ -205,33 +191,10 @@ describe("the deck's surfaces", () => {
     }
   });
 
-  it("lays each card on the surface of its own once it is no longer one of the night's", () => {
-    redrawEveryCard();
-    renderDeck();
-    expect(YEAR_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "soft", "light", "soft", "sky", "light", "base", "soft", "deep", "light", "base", "light",
-    ]);
-    // Only the night's paper carries the night's own look.
-    for (const section of screen.getAllByRole("region")) {
-      expect(section.firstElementChild!.classList.contains("recap-night")).toBe(surfaceOfSection(section.getAttribute("aria-label")!) === "night");
-    }
-  });
-
-  it("lays a month's cards on their surfaces too", () => {
-    redrawEveryCard();
+  // A month's calendar is the stamp card, on the light paper (Task 9).
+  it("lays a month's calendar on the light paper as the stamp card", () => {
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "light", "soft", "sky", "light", "base", "light",
-    ]);
-  });
-
-  // Task 9 redrew a month's calendar as the stamp card, Task 10 the records as the longest stream and the late night, Task 11 the first and last
-  // streams and added the highlight, and Task 12 the summary as the collector's card: each is on its own surface with no night under it, whatever
-  // the list of the night's says, and a month has no card left on the night.
-  it("lays each of a month's cards on its own surface, with no card of the month left on the night", () => {
-    renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "soft", "sky", "light", "base", "light"]);
-    expect(screen.getByRole("region", { name: "集點卡" }).firstElementChild!.classList.contains("recap-night")).toBe(false);
+    expect(surfaceOfSection("集點卡")).toBe("light");
     expect(within(screen.getByRole("region", { name: "集點卡" })).getByTestId("stamp-card")).toBeInTheDocument();
   });
 });
@@ -351,7 +314,6 @@ describe("the deck's bars", () => {
   });
 
   it("themes the bars by the card in view: the column takes the surface's tokens, and follows the scroll", () => {
-    redrawEveryCard();
     const { scroller } = renderDeck();
     const column = screen.getByRole("main");
     expect(column).toHaveAttribute("data-surface", "light");
@@ -379,15 +341,13 @@ describe("the deck's bars", () => {
     expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
   });
 
-  it("themes the bars as the night while the card in view is one of the night's", () => {
-    // The cover is redrawn (Task 8), so the deck opens on the light. Release 2's Task 10 redrew the badges, the last card on the night, and its Task 11
-    // retires the night: until then the year's badges card, the thirteenth, is put back on the list, and is the night's.
-    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id === "badges");
-    const { scroller } = renderDeck();
-    expect(screen.getByRole("main")).toHaveAttribute("data-surface", "light");
-    scrollToCard(scroller, 12);
-    expect(screen.getByRole("main")).toHaveAttribute("data-surface", "night");
-    expect(screen.getByRole("main")).toHaveClass("recap-tokens-night");
+  // A deck with no cards has none in view: its bars are the light that the page behind the cards is, and no card's surface is the night.
+  it("themes the bars in the light before any card is in view", () => {
+    render(<RecapDeck ctx={recapContext()} views={[]} />);
+    const column = screen.getByRole("main");
+    expect(column).toHaveAttribute("data-surface", "light");
+    expect(column).toHaveClass("recap-tokens-light");
+    expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
   });
 
   it("lets a swipe through the bars, so a card can be swiped from anywhere on it", () => {

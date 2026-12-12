@@ -167,10 +167,9 @@ function Landscape({ summary }: { summary: SummaryView }) {
 
 /**
  * The frame every share image shares (spec §11): the card itself, on the surface that the card lies on, with who it is on top, and the
- * address with the note on the numbers at the foot. There is no header and no night of its own: the paper is the card's, which is the
- * night while the card is not redrawn (surfaceOf), and the dots that the surface paints are all the texture it has. A story is 360 x 640 CSS px
- * and a post 360 x 450, with 20 px at the sides, which is 320 px for the card; the landscape is 400 x 210 and draws the summary itself,
- * whatever `view` is, and takes no body.
+ * address with the note on the numbers at the foot. There is no header and no night of its own: the paper is the card's (surfaceOf), and the
+ * dots that the surface paints are all the texture it has. A story is 360 x 640 CSS px and a post 360 x 450, with 20 px at the sides, which
+ * is 320 px for the card; the landscape is 400 x 210 and draws the summary itself, whatever `view` is, and takes no body.
  *
  * The root is the paper, and carries the fonts, the spacing and the class that holds the card's headings to the weight of the page
  * (CONTENT_STYLE, `.recap-share-frame`). The card's body sits in the middle of what the rest leaves, so a body that is shorter than that

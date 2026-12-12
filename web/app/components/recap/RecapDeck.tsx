@@ -193,8 +193,8 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
   const sharingView = sharing === null ? undefined : views[sharing];
   const inView = views[current];
   const onSummary = inView?.id === "summary";
-  // What the bars are drawn in: the surface of the card in view. A card in the night has the night's tokens, which are the deep ones.
-  const surface = inView ? surfaceOf(inView) : "night";
+  // What the bars are drawn in: the surface of the card in view, and the light that the page behind the cards is before any card is.
+  const surface = inView ? surfaceOf(inView) : "light";
 
   return (
     <Paper surface="light" className="fixed inset-0 flex items-center justify-center" testId="recap-deck">

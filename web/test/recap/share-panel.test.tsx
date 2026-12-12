@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SharePanel from "@/app/components/recap/SharePanel";
-import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import { SHARE_SIZES } from "@/lib/recap/config";
 import { inlinePicture, loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
 import type { CardId } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, shareText } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { monthDocument, recapContext } from "../fixtures/recap";
 import { GLOBALS_CSS, declarationsOf } from "./css";
 import { byWholeText } from "./text-queries";
 
@@ -291,31 +290,25 @@ describe("the image", () => {
     expect(stage().querySelector<HTMLElement>("[data-share-size='post'] > *")).toHaveClass("h-[450px]", "w-[360px]");
   });
 
-  // Spec §11: a share image is the card itself, on the surface that the card lies on. Release 2's Task 10 redrew the badges, the last card on the night,
-  // and its Task 11 retires the night: until then the badges card is put back on the list of the ones not redrawn, and the others are reached the way the
-  // deck's tests reach them: by taking the card off the list.
-  it("is drawn on the night while the card is not redrawn, in each size", async () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id === "badges");
+  // Spec §11: a share image is the card itself, on the surface that the card lies on, whichever size it is drawn in, with who it is on top. No card lies
+  // on the night.
+  it("is drawn on the surface of the card that is shared, in each size", async () => {
     const user = userEvent.setup();
-    await renderPanel({ card: "badges" });
-    await user.click(screen.getByRole("radio", { name: "貼文" }));
-    await drawn(2);
-    for (const frame of stage().querySelectorAll<HTMLElement>("[data-share-size] > *")) {
-      expect(frame).toHaveClass("recap-surface-night", "recap-night");
-    }
-  });
-
-  it("is drawn on the surface of the card that is shared, once the card is redrawn", async () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
     await renderPanel({ card: "totals" });
     const [node] = vi.mocked(renderToPng).mock.calls[0]!;
     expect(node).toHaveClass("recap-surface-base");
-    expect(node).not.toHaveClass("recap-night");
-    expect(within(stage()).getByTestId("share-identity")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "貼文" }));
+    await drawn(2);
+    const frames = [...stage().querySelectorAll<HTMLElement>("[data-share-size] > *")];
+    expect(frames).toHaveLength(2);
+    for (const frame of frames) {
+      expect(frame).toHaveClass("recap-surface-base");
+      expect(frame).not.toHaveClass("recap-night");
+      expect(within(frame).getByTestId("share-identity")).toBeInTheDocument();
+    }
   });
 
   it("is the summary on its own surface in the landscape too, with no identity row or foot", async () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
     const user = userEvent.setup();
     await renderPanel({ card: "summary" });
     await user.click(screen.getByRole("radio", { name: "橫式" }));

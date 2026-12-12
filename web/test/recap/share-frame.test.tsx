@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { CardBody } from "@/app/components/recap/cards/CardBody";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
-import { LEGACY_CARDS, surfaceOf } from "@/app/components/recap/surfaces";
+import { surfaceOf } from "@/app/components/recap/surfaces";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import type { DeckCardId, RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView, type CardView } from "@/lib/recap/views/labels";
-import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import {
   RING_UTILITY,
   expectImageSafe,
@@ -52,29 +52,18 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
 }
 
 /**
- * The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 to 10: they lie on their own surface (spec §7.1, §8.1) with nothing taken off the list
- * of the ones that are not.
+ * The surface that each card of a year and of a month lies on (spec §7.1, §8.1), written out by hand: the highlight is a month's card alone, and the
+ * rhythm, the series, the platforms, the milestones, the archetype and the badges a year's.
  */
-const REDRAWN = [
-  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
-] as const;
-
-/**
- * The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand, for the cards of a year: the highlight is a month's card, and has
- * its own tests.
- */
-const OWN_SURFACE: Record<string, string> = {
-  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", longest: "soft", night: "sky", bookends: "light",
-  series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
+const OWN_SURFACE: Record<"year" | "month", Record<string, string>> = {
+  year: {
+    cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", longest: "soft", night: "sky", bookends: "light",
+    series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
+  },
+  month: {
+    cover: "light", tease: "soft", totals: "base", calendar: "light", longest: "soft", night: "sky", bookends: "light", highlight: "base", summary: "light",
+  },
 };
-
-/**
- * The cards of a year whose share images the guard at the end of this file holds to what snapdom can draw (Review Focus 4). A card joins the list when its
- * task redraws it, and the task that retires the night replaces the list with every card of every year.
- */
-const YEAR_GUARDED: readonly DeckCardId[] = [
-  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges", "summary",
-];
 
 describe("the size of a frame", () => {
   // A frame is laid out at a third of its image and exported at 3x (plan decision 2): 360 x 640 CSS px for the story, 360 x 450 for
@@ -112,30 +101,26 @@ describe("the size of a frame", () => {
 });
 
 describe("the surface of a frame", () => {
-  // Release 2's Task 10 redrew the badges, the last card that was not, and its Task 11 retires the night: until then, a card put back on the list of the
-  // ones that are not redrawn is framed in the night.
-  it.each(["story", "post"] as const)("is the night for a card that is on the list of the ones not redrawn, in a %s", (size) => {
-    expect(cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id))).toEqual([]);
-    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id === "badges");
-    const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf("badges")}><p>本文</p></ShareFrame>);
-    expect(container.firstElementChild).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
-  });
-
-  // Tasks 8, 10, 11 and 12, and release 2's Tasks 4 to 10: the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night,
-  // the first and last streams, the series, the platforms, the milestones, the archetype, the badges and the collector's card are drawn the new way, so their
-  // frames are their own paper, with the list as it is.
-  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night, the first and last streams, the series, the platforms, the milestones, the archetype, the badges and the collector's card, which are redrawn, in a %s", (size) => {
-    for (const id of REDRAWN) {
-      const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
-      const root = container.firstElementChild!;
-      expect(root, id).toHaveClass(`recap-surface-${OWN_SURFACE[id]!}`, "overflow-hidden");
-      expect(root.classList.contains("recap-night"), id).toBe(false);
-      cleanup();
+  // Spec §7.1 and §8.1: a frame is the card's own paper, a year's and a month's alike, and the dots that the surface paints are all the texture it has.
+  // No card is framed in the night: the paper of a frame is never `.recap-night`, and it has no stars of its own.
+  it.each(["story", "post"] as const)("is the own surface of every card of a year and of a month, in a %s", (size) => {
+    for (const [kind, context] of [["year", ctx], ["month", monthCtx]] as const) {
+      const views = cardViews(context);
+      expect(views.map((view) => view.id).sort(), kind).toEqual(Object.keys(OWN_SURFACE[kind]).sort());
+      for (const view of views) {
+        const where = `${kind} ${view.id}`;
+        const { container } = render(<ShareFrame ctx={context} size={size} view={view}><p>本文</p></ShareFrame>);
+        const root = container.firstElementChild!;
+        expect(root, where).toHaveClass(`recap-surface-${OWN_SURFACE[kind][view.id]!}`, "overflow-hidden");
+        expect(root.classList.contains("recap-night"), where).toBe(false);
+        expect(root.querySelector("[data-star]"), where).toBeNull();
+        cleanup();
+      }
     }
   });
 
-  // Task 9: a month's calendar is the stamp card, which is redrawn, so its frame is the light paper with the list as it is; and so is a year's, the
-  // stamp book of release 2's Task 5. Each frame draws its card whole, with every stamp or dot, and nothing waits for the page's motion.
+  // Task 9: a month's calendar is the stamp card, so its frame is the light paper; and so is a year's, the stamp book of release 2's Task 5. Each
+  // frame draws its card whole, with every stamp or dot, and nothing waits for the page's motion.
   it.each(["story", "post"] as const)("is the light of the stamp card of a month and of the stamp book of a year, in a %s", (size) => {
     const stamps = viewOf("calendar", monthCtx);
     expect(stamps).toMatchObject({ variant: "stamps" });
@@ -193,23 +178,6 @@ describe("the surface of a frame", () => {
     const month = viewOf("longest", monthCtx);
     const twitch = render(<ShareFrame ctx={monthCtx} size="story" view={month}><CardBody view={month} mode="story" ctx={monthCtx} /></ShareFrame>);
     expect(within(twitch.container).getByTestId("longest-picture").querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
-  });
-
-  // Task 5's way: take the cards off the list of the ones that are not redrawn, and each lies on its own surface.
-  it.each(["story", "post"] as const)("is the card's own surface once it is redrawn, in a %s", (size) => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-    const views = cardViews(ctx);
-    expect(views.map((view) => view.id).sort()).toEqual(Object.keys(OWN_SURFACE).sort());
-    for (const view of views) {
-      const surface = OWN_SURFACE[view.id]!;
-      const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
-      const root = container.firstElementChild!;
-      expect(root, view.id).toHaveClass(`recap-surface-${surface}`, "overflow-hidden");
-      expect(root.classList.contains("recap-night"), view.id).toBe(surface === "night");
-      // Whichever surface it is, the frame is that paper and not a night of its own: the dots of the surface are its only texture.
-      expect(root.querySelector("[data-star]"), view.id).toBeNull();
-      cleanup();
-    }
   });
 
   // Task 11: the first and last streams are drawn whole on the light paper, a year's and a month's, with nothing in them to press, and its
@@ -296,27 +264,29 @@ describe("the type of a frame", () => {
 
   // Ruling R5a. The stage that the frames are drawn on stands in `.recap-night-scope`, which the page's rule for the elements that default
   // to bold leaves alone (the share panel's own title asks for 900 with a utility). So the frame carries a rule of its own, for the same
-  // elements and with the same exceptions but for that scope: what a redrawn card's `<strong>` computes in an image is what it computes
-  // on the page, and the image does not depend on snapdom carrying `font-synthesis` over.
+  // elements and with the same exceptions but for the night and its scope: no card lies on the night any more, so no frame has `.recap-night`
+  // for its root, and what a card's `<strong>` computes in an image is what it computes on the page, whatever snapdom carries over of
+  // `font-synthesis`.
   describe("in globals.css", () => {
-    const IN_FRAME = ".recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *)";
+    const IN_FRAME = ".recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label)";
 
-    it("sets the elements that default to bold to 400 inside a frame, except the numbers and their labels and the old night", () => {
+    it("sets the elements that default to bold to 400 inside a frame, except the numbers and their labels", () => {
       expect(allDeclarationsOf(IN_FRAME)).toEqual(["font-weight: 400;"]);
     });
 
-    it("names the elements that the page's rule names, with its exceptions but the scope of the night that the stage stands in", () => {
+    it("names the elements that the page's rule names, with its exceptions but the night and the scope of it that the stage stands in", () => {
       const onPage = selectorsContaining(".recap-type :is(h1");
       expect(onPage).toHaveLength(1);
+      expect(onPage[0]).toContain(".recap-night *");
       expect(onPage[0]).toContain(".recap-night-scope *");
-      expect(onPage[0]!.replace(".recap-type ", ".recap-share-frame ").replace(", .recap-night-scope *", "")).toBe(IN_FRAME);
+      expect(onPage[0]!.replace(".recap-type ", ".recap-share-frame ").replace(", .recap-night *", "").replace(", .recap-night-scope *", "")).toBe(IN_FRAME);
     });
 
     it.each(["story", "post", "landscape"] as const)("is the class that the root of a %s frame carries, whatever its surface", (size) => {
-      expect(frame(size, "summary")).toHaveClass("recap-share-frame");
-      cleanup();
-      vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-      expect(frame(size, "summary")).toHaveClass("recap-share-frame");
+      for (const view of cardViews(ctx)) {
+        expect(frame(size, view.id), view.id).toHaveClass("recap-share-frame");
+        cleanup();
+      }
     });
   });
 });
@@ -479,15 +449,6 @@ describe("what the card already says for itself (Ruling R30)", () => {
       expect(within(node).queryByTestId("share-footer")).toBeNull();
       cleanup();
     }
-  });
-
-  it("leaves them out for the same cards when they are redrawn, whatever the surface", () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-    expect(within(frame("story", "cover")).queryByTestId("share-identity")).toBeNull();
-    cleanup();
-    const summary = frame("post", "summary");
-    expect(within(summary).queryByTestId("share-identity")).toBeNull();
-    expect(within(summary).queryByTestId("share-footer")).toBeNull();
   });
 
   it.each(["tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges"] as const)(
@@ -759,13 +720,17 @@ describe("the landscape image", () => {
 
 /**
  * Calls `visit` with every card of `context` as the share panel draws it, in each frame it has, and with the card on the page too
- * when `page` is set. `where` names the card and its size, for the message of a failed expectation.
+ * when `page` is set. `where` names the card and its size, for the message of a failed expectation, and `mode` is the size, or the page.
  */
-function eachCard(context: RecapContext, visit: (container: HTMLElement, where: string) => void, { page = false } = {}) {
+function eachCard(
+  context: RecapContext,
+  visit: (container: HTMLElement, where: string, mode: "page" | ShareSize) => void,
+  { page = false } = {},
+) {
   for (const view of cardViews(context)) {
     if (page) {
       const drawn = render(<CardBody view={view} mode="page" ctx={context} />);
-      visit(drawn.container, `${view.id} page`);
+      visit(drawn.container, `${view.id} page`, "page");
       drawn.unmount();
     }
     for (const size of ["story", "post", "landscape"] as const) {
@@ -775,7 +740,7 @@ function eachCard(context: RecapContext, visit: (container: HTMLElement, where: 
           {size === "landscape" ? null : <CardBody view={view} mode={size} ctx={context} />}
         </ShareFrame>,
       );
-      visit(drawn.container, `${view.id} ${size}`);
+      visit(drawn.container, `${view.id} ${size}`, size);
       drawn.unmount();
     }
   }
@@ -909,9 +874,10 @@ describe("the browser's text size", () => {
   });
 });
 
-describe("no backdrop-filter", () => {
-  // UI §11: snapdom draws a hole where one is. The frame is held to the whole of what an image cannot have, a backdrop among it.
-  it("is nowhere in the frame", () => {
+describe("what an image cannot have, in the frame itself", () => {
+  // UI §11: snapdom draws a hole where a backdrop is. The frame, which every card's image has round it, is held to the whole of what an image cannot have,
+  // a backdrop among it, in each size, as the cards in it are by the guards below.
+  it("is named in no class and no inline style of the frame, in any size", () => {
     for (const size of ["story", "post", "landscape"] as const) {
       expectImageSafe(frame(size, "summary"));
       cleanup();
@@ -1023,22 +989,33 @@ describe("the share images of a month", () => {
   });
 });
 
-// Review Focus 4: the share images of a year, held to what a month's are. Each card of YEAR_GUARDED is drawn in a story and in a post as the share panel's stage
-// draws it, with its body, and is held to what snapdom can draw and to the smallest type that an image has; its page has one to three stars.
+// Review Focus 4: the share images of a year, held to what a month's are, for every card of every year that the fixtures have: the year of the mockups, a
+// year at its edges (no records card, a channel that began late, a title with a sticker) and a debut year (no platforms and no archetype). Each card is drawn in
+// a story and in a post as the share panel's stage draws it, with its body, and the summary in its landscape too; each image is held to what snapdom can draw
+// and to the smallest type that an image has, and each page to one to three stars.
 describe("the share images of a year", () => {
-  it.each(YEAR_GUARDED)("holds the %s card's story and post to what an image can have, and its page to one to three sparkles", (id) => {
-    const view = viewOf(id);
-    for (const size of ["story", "post"] as const) {
-      const { container, unmount } = render(
-        <ShareFrame ctx={ctx} size={size} view={view}>
-          <CardBody view={view} mode={size} ctx={ctx} />
-        </ShareFrame>,
+  it("guards every share image of a year: no banned effect, nothing under 10 px, one to three sparkles", () => {
+    const seen = { pages: 0, images: 0 };
+    for (const [name, doc] of [["a year", yearDocument()], ["a year at its edges", yearEdgeDocument()], ["a debut year", yearDebutDocument()]] as const) {
+      eachCard(
+        recapContext(doc),
+        (container, where, mode) => {
+          const at = `${name}: ${where}`;
+          if (mode === "page") {
+            expectSparkles(container, 1, 3, at);
+            seen.pages += 1;
+          } else {
+            expectImageSafe(container, at);
+            expectNoTextUnder(container, 10, at);
+            // A frame is a picture of a fixed size, whatever the screen it is drawn on, and holds no step of the screen's width.
+            expect(container.innerHTML, at).not.toMatch(/max-\[|min-\[|max-(?:sm|md|lg):|(?:^|[\s"])(?:sm|md|lg):/);
+            seen.images += 1;
+          }
+        },
+        { page: true },
       );
-      expectImageSafe(container, `${id} ${size}`);
-      expectNoTextUnder(container, 10, `${id} ${size}`);
-      unmount();
     }
-    const page = render(<CardBody view={view} mode="page" ctx={ctx} />);
-    expectSparkles(page.container, 1, 3, `${id} page`);
+    // Not an empty search: 14, 12 and 12 cards, a story and a post of each, and a landscape of each summary.
+    expect(seen).toEqual({ pages: 38, images: 38 * 2 + 3 });
   });
 });
