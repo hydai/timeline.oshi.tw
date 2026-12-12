@@ -8,6 +8,7 @@ import { NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
+import { heldName } from "./nameWidth";
 
 interface Sizes {
   lead: string;
@@ -63,11 +64,17 @@ const SIZES: Record<CardMode, Sizes> = {
  * the digits at its right: the pill under the number's corner follows its width, and would otherwise slide a digit's width each time the
  * count adds one. A still number is its final text alone and needs no sizer.
  *
- * The lead carries the VTuber's name, so it breaks as a headline does (HEADLINE): only at a space or after a punctuation mark, balanced, so
- * that no line splits one of the name's runs. The price is a run with no space that is wider than its line, which a long kana name and the
- * 「一共播了」 after it can make: it is cut where the line ends (`wrap-anywhere`, without which forty letters with no space ran 71 px out of
- * the card), and that can leave 「播了」 alone. The colours are the palette's roles, through the surface's own tokens, so that a bright or a
- * pastel palette reads as well as a vivid one.
+ * The lead carries the VTuber's name and breaks as a headline does (HEADLINE): only at a space or after a punctuation mark, balanced. It holds
+ * the name whole, as a NameLead does (NoBreakUnits' `whole`): on real data a name with a separator dot was split at its dot at 320 px, and now,
+ * where the name does not fit on the line, the whole of it goes to the next. A name of two spellings is held a spelling at a time and breaks
+ * after its slash. A line may break right before the name, after the 「，」, where NoBreakUnits writes a `<wbr>`: under `keep-all` WebKit does not
+ * break between the 「，」 and the held name, and drew 「…<name>一共」 over 「播了」 at 320 px, where Chromium draws 「2026 年，」 over 「<name>一共播了」.
+ * Which name the lead holds is heldName's to say, as for a NameLead: not one with a spelling wider than the narrowest line that a lead is set on,
+ * which would run out of the card in a span that does not wrap, and not one beyond the longest that is published, whatever its spellings. The
+ * price is a run with no space that is wider than its line, which a long kana name and the 「一共播了」 after it can make: it is cut where the line
+ * ends (`wrap-anywhere`, without which forty letters with no space ran 71 px out of the card), never inside a name that is held, and that can
+ * leave 「播了」 alone. The colours are the palette's roles, through the surface's own tokens, so that a bright or a pastel palette reads as well
+ * as a vivid one.
  */
 export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode }) {
   const [ref, phase] = useMotionPhase<HTMLDivElement>(mode === "page");
@@ -75,7 +82,7 @@ export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode })
   const format = (value: number) => formatTotalHours(value, view.hoursTenths);
   return (
     <div ref={ref} data-testid="totals" data-motion={phase} className={`relative flex flex-col text-surface-fg ${sizes.gap}`}>
-      <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} /></p>
+      <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} whole={heldName(view.name)} /></p>
       <h2 aria-label={view.headline} className="relative flex items-end">
         <span className={`recap-num ${view.hours.length > 3 ? sizes.hoursLong : sizes.hours} leading-[0.92] tracking-[-0.04em] tabular-nums`}>
           {phase === "still" ? (

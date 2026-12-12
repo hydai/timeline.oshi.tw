@@ -155,7 +155,10 @@ export interface StampsView extends CardBase {
   lead: string; days: string; unit: "天開台";
   /** 「11/14 到 11/21 連開 8 天」, for the pill, from three days in a row; null under that. */
   streak: string | null;
-  /** The title bar of the card, 「汐月ミナ 集點卡」, and the month it is dated, 「2026.11」. `name` is the VTuber's alone: the bar is set by its width. */
+  /**
+   * The title bar of the card, 「汐月ミナ 集點卡」, and the month it is dated, 「2026.11」. `name` is the VTuber's alone: the bar is set by its width, and
+   * the lead holds it whole, each name that heldName holds.
+   */
   title: string; stamp: string; name: string;
   weeks: (StampDay | null)[][];
   /** The last sentence, 「11/22 播最久，播了 8.0 小時」; null when the month has no records, which also leaves the ring out. */

@@ -8,7 +8,7 @@ import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
 import { HighlightCard } from "@/app/components/recap/cards/HighlightCard";
 import { Medal } from "@/app/components/recap/cards/Medal";
-import { ASCII_ADVANCES, FULL_SIZE_UNITS, LONGEST_UNITS, advanceOf, nameTier, nameUnits, widthEm } from "@/app/components/recap/cards/nameWidth";
+import { ASCII_ADVANCES, FULL_SIZE_UNITS, LONGEST_UNITS, advanceOf, heldName, nameTier, nameUnits, widthEm } from "@/app/components/recap/cards/nameWidth";
 import { PaletteAvatar } from "@/app/components/recap/cards/PaletteAvatar";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
 import { TeaseCard } from "@/app/components/recap/cards/TeaseCard";
@@ -23,7 +23,7 @@ import { cardViews, summaryView } from "@/lib/recap/views/labels";
 import { NAME_22, NAME_BEYOND, monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser, styleSizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
-import { byWholeText, textsOf } from "./text-queries";
+import { breaksBeforeHeld, byWholeText, textsOf } from "./text-queries";
 
 // The cover, tease, total hours, first and last streams and highlight cards (UI §6.1, §6.2, spec §7.2 to §7.4, §7.8, §7.9), each in
 // the three modes of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
@@ -223,6 +223,37 @@ describe("the cover card", () => {
       expect(nameTier("ミ".repeat(15))).toBe("long");
       expect(nameTier("ミ".repeat(16))).toBe("beyond");
       expect(nameTier(NAME_BEYOND)).toBe("beyond");
+    });
+
+    // A lead holds the name whole (NoBreakUnits' `whole`) in a span that does not wrap, which would run out of the card where it is wider than its line. So
+    // a lead holds a name only where each spelling that the hold makes fits the narrowest line that a lead is set on, 280 px at 18 px, with room for each
+    // two printable ASCII characters side by side that kerning may draw 0.049 em apart; and a name beyond the longest that is published, never.
+    it("holds a name in a lead only where each of its spellings fits the narrowest line of a lead, and never one beyond the longest", () => {
+      // 27 capitals count 14.85, a long name, and are about 18 em wide: no line of 15.56 em holds them.
+      const capitals = "HOSHINOMINATOSHIOZUKIRUNARU";
+      expect(nameTier(capitals)).toBe("long");
+      expect(widthEm(capitals)).toBeCloseTo(17.934, 3);
+      expect(heldName(capitals)).toBeUndefined();
+      // Each spelling of NAME_22 fits, 「愛海ヒソラ /」 at 5.7 em and 「Manaumi Hisora」 at 7.6, and so does a name with a separator dot that counts 8.65.
+      expect(heldName(NAME_22)).toBe(NAME_22);
+      expect(nameUnits("星野ミナ · 月夜ユ")).toBeCloseTo(8.65);
+      expect(heldName("星野ミナ · 月夜ユ")).toBe("星野ミナ · 月夜ユ");
+      expect(heldName("汐月ミナ")).toBe("汐月ミナ");
+      expect(heldName("ミ".repeat(15))).toBe("ミ".repeat(15));
+      expect(heldName(NAME_BEYOND)).toBeUndefined();
+      expect(heldName("ミ".repeat(16))).toBeUndefined();
+      // At the edge: 27 small letters are 14.21 em, and 15.49 with 0.049 em for each of their 26 pairs, which the line holds; with an 「m」 for the last
+      // 「a」 they are 14.56 em, and 15.83 with their pairs, which it may not.
+      expect(widthEm("abcdefghijklmnopqrstuvwxyza")).toBeCloseTo(14.211, 3);
+      expect(heldName("abcdefghijklmnopqrstuvwxyza")).toBe("abcdefghijklmnopqrstuvwxyza");
+      expect(widthEm("abcdefghijklmnopqrstuvwxyzm")).toBeCloseTo(14.558, 3);
+      expect(heldName("abcdefghijklmnopqrstuvwxyzm")).toBeUndefined();
+      // A name of two spellings is measured a spelling at a time, the slash with the first: 16.8 em in all, held, since it breaks after its slash, and
+      // not held where one spelling alone is wider than the line.
+      expect(widthEm("WWWWWWWW / WWWWWWWW")).toBeCloseTo(16.811, 3);
+      expect(heldName("WWWWWWWW / WWWWWWWW")).toBe("WWWWWWWW / WWWWWWWW");
+      expect(heldName(`ミ / ${"W".repeat(15)}`)).toBe(`ミ / ${"W".repeat(15)}`);
+      expect(heldName(`ミ / ${"W".repeat(16)}`)).toBeUndefined();
     });
 
     it.each(MODES)("sets a name up to 7 wide at the size of the mockup in the %s, and a wider one at the smaller size", (mode) => {
@@ -703,6 +734,59 @@ describe("the total hours card", () => {
     expect(screen.getByText("天有開台")).toBeInTheDocument();
   });
 
+  /**
+   * The lead of the totals card for a VTuber named `name`, in a year or a month, the runs that it holds in spans that do not wrap, and its places to break
+   * with what is on each side of them (breaksBeforeHeld).
+   */
+  function totalsLead(name: string, doc: RecapDocument) {
+    doc.channel.displayName = name;
+    const view = totalsView(recapContext(doc));
+    const { container } = render(<TotalsCard view={view} mode="page" />);
+    const lead = container.querySelector("p")!;
+    expect(lead.textContent, name).toBe(view.lead);
+    return { lead, held: [...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), breaks: breaksBeforeHeld(lead) };
+  }
+
+  // On real data the lead split a name with a separator dot at 320 px, in Chromium and in WebKit. The lead holds the name whole, as a NameLead does:
+  // where the name does not fit on the line, the whole of it goes to the next. A month's card is the same card. A place to break (`<wbr>`) right before
+  // the name lets WebKit break after the 「，」, which it does not do before a held name under `keep-all`: it drew 「…<name>一共」 over 「播了」 at 320 px.
+  it.each([
+    ["a year", yearDocument, "2026 年"],
+    ["a month", monthDocument, "11 月"],
+  ] as const)("holds a name with a separator dot whole in the lead, in %s, with a place to break before it, and its text is the lead's", (_, make, when) => {
+    const { lead, held, breaks } = totalsLead("星野 · ルナ", make());
+    expect(lead.textContent).toBe(`${when}，星野 · ルナ一共播了`);
+    expect(held).toEqual([when, "星野 · ルナ"]);
+    expect(breaks).toEqual([["，", "星野 · ルナ"]]);
+  });
+
+  // A name of two spellings is two names, each held whole, and the plain space after its slash is the one place where it breaks.
+  it.each([
+    ["a year", yearDocument, "2026 年"],
+    ["a month", monthDocument, "11 月"],
+  ] as const)("holds each spelling of a name of two spellings whole in the lead, in %s, with a plain space after the slash", (_, make, when) => {
+    const { lead, held, breaks } = totalsLead(NAME_22, make());
+    expect(held).toEqual([when, "愛海ヒソラ /", "Manaumi Hisora"]);
+    expect(breaks).toEqual([["，", "愛海ヒソラ /"]]);
+    const [, first, second] = lead.querySelectorAll("span.whitespace-pre");
+    expect(first!.nextSibling).toBe(second!.previousSibling);
+    expect(first!.nextSibling!.nodeType).toBe(Node.TEXT_NODE);
+    expect(first!.nextSibling!.textContent).toBe(" ");
+  });
+
+  // The lead holds the name that heldName says, as a NameLead does: not one beyond the longest that is published, and not one with a spelling wider than
+  // the narrowest line of a lead, such as 27 capitals, about 18 em, which a span that does not wrap would run out of the card with. Such a lead holds what
+  // it held before, the numbers with their units and the slash with the character before it, and has no place to break of its own.
+  it.each([
+    ["a name beyond the longest that is published", NAME_BEYOND, ["2026 年", "ナ /"]],
+    ["a name wider than the narrowest line of a lead", "HOSHINOMINATOSHIOZUKIRUNARU", ["2026 年"]],
+  ])("leaves %s as the lead had it", (_, name, runs) => {
+    const { lead, held, breaks } = totalsLead(name, yearDocument());
+    expect(held).toEqual(runs);
+    expect(breaks).toEqual([]);
+    expect(lead.textContent).toBe(`2026 年，${name}一共播了`);
+  });
+
   it("sets the hours in the number font, 120 px, with digits of one width, and the unit on a pill in the accent", () => {
     render(<TotalsCard view={totalsView(recapContext())} mode="page" />);
     const number = screen.getByText("512");
@@ -804,11 +888,11 @@ describe("the total hours card", () => {
 
   it("balances the lead, and keeps every number with its unit", () => {
     render(<TotalsCard view={totalsView(recapContext(monthDocument()))} mode="page" />);
-    const lead = screen.getByText("，汐月ミナ一共播了", { exact: false });
-    // The lead carries the VTuber's name, so it breaks as a headline does (HEADLINE), only at its spaces and after its punctuation, never
-    // inside one of the name's runs; a run with no space is cut only where it cannot fit its line, which can leave 「播了」 alone: the price.
+    const lead = byWholeText("11 月，汐月ミナ一共播了");
+    // The lead carries the VTuber's name and breaks as a headline does (HEADLINE), only at its spaces and after its punctuation, and never inside
+    // the name, which it holds whole; a run with no space is cut only where it cannot fit its line, which can leave 「播了」 alone: the price.
     expect(lead).toHaveClass("text-balance", "break-keep", "wrap-anywhere");
-    expect([...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11 月"]);
+    expect([...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11 月", "汐月ミナ"]);
     // The label of a box is not broken: 「天有開台」 is 60 px wide, and beside a number of three digits in a box of 126 px (360 px of width,
     // a story image) it would have left 「天有」 over 「開台」. The box wraps its row instead, and the label moves under the number whole.
     for (const label of ["場直播", "天有開台"]) {
@@ -1653,17 +1737,65 @@ describe("the highlight card", () => {
     expect(lead().textContent).toBe("11/24 這場直播，是汐月ミナ在 timeline 上的");
   });
 
-  // The lead carries the VTuber's name, so it breaks by the headline's rule, which breaks a name at its own spaces, with nothing around the
-  // name that lets a browser cut it between characters.
-  it("keeps the name in the lead as plain text of the headline's rule, with no word-break of its own around it", () => {
-    for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {
-      render(cardOf(highlight, "page", (doc) => { doc.channel.displayName = NAME_22; }));
-      const named = [...lead().children].find((line) => line.textContent!.includes(NAME_22))!;
-      expect(named).toBeTruthy();
-      expect(lead().innerHTML).not.toMatch(/word-break|break-normal/);
-      expect(lead()).toHaveClass(...HEADLINE.split(" "));
-      cleanup();
-    }
+  /**
+   * The lead of `highlight`'s card for a VTuber named `name`, whose lines are the view's: the runs that it holds in spans that do not wrap, and its places
+   * to break with what is on each side of them (breaksBeforeHeld).
+   */
+  function highlightLead(highlight: Highlight, name: string) {
+    const doc = monthDocument();
+    doc.summary.highlight = highlight;
+    doc.channel.displayName = name;
+    const view = highlightView(recapContext(doc))!;
+    render(<HighlightCard view={view} mode="page" />);
+    expect([...lead().children].map((line) => line.textContent), name).toEqual(view.lead);
+    return { held: [...lead().querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), breaks: breaksBeforeHeld(lead()) };
+  }
+
+  /**
+   * Each kind's lead: the run that it holds of the day, and what stands right before the place to break before the name, where the lead has one. The two
+   * crossed leads put the name right after a 「是」 or a 「讓」, and have none.
+   */
+  const LEAD_KINDS = [
+    ["crossed sessions", SESSIONS, ["11/24 這"], null],
+    ["crossed hours", HOURS, ["8/3 這"], null],
+    ["anniversary", ANNIVERSARY, [], "11/20，"],
+    ["debut", DEBUT, [], "11/8，"],
+  ] as const;
+
+  /** The places to break that a lead has before its held name, `name`, given what stands before the first of them (LEAD_KINDS). */
+  const breaksBefore = (before: string | null, name: string) => (before === null ? [] : [[before, name]]);
+
+  // The lead holds the name whole, as a NameLead does (heldName): where the name does not fit on the line, the whole of it goes to the next, after the
+  // 「，」 before it, where a place to break (`<wbr>`) lets WebKit break as well, which it does not do before a held name under `keep-all`. After a 「是」 or a
+  // 「讓」 there is none: neither engine breaks between it and the name under `keep-all`, and a place to break could leave the 「是」 alone on its line.
+  it.each(LEAD_KINDS)("holds a name with a separator dot whole in the lead of the %s, with a place to break right before it only after a 「，」", (_kind, highlight, day, before) => {
+    const { held, breaks } = highlightLead(highlight, "星野 · ルナ");
+    expect(held).toEqual([...day, "星野 · ルナ"]);
+    expect(breaks).toEqual(breaksBefore(before, "星野 · ルナ"));
+  });
+
+  // A name of two spellings is held a spelling at a time and breaks after its slash, at a plain space, with no place to break before its second spelling.
+  // Nothing around the name sets a word-break of its own: the lead breaks by the headline's rule.
+  it.each(LEAD_KINDS)("holds each spelling of a name of two spellings whole in the lead of the %s", (_kind, highlight, day, before) => {
+    const { held, breaks } = highlightLead(highlight, NAME_22);
+    expect(held).toEqual([...day, "愛海ヒソラ /", "Manaumi Hisora"]);
+    expect(breaks).toEqual(breaksBefore(before, "愛海ヒソラ /"));
+    const [first, second] = [...lead().querySelectorAll("span.whitespace-pre")].slice(-2);
+    expect(first!.nextSibling).toBe(second!.previousSibling);
+    expect(first!.nextSibling!.textContent).toBe(" ");
+    expect(lead().innerHTML).not.toMatch(/word-break|break-normal/);
+    expect(lead()).toHaveClass(...HEADLINE.split(" "));
+  });
+
+  // Not one beyond the longest that is published, and not one with a spelling wider than the narrowest line of a lead, 27 capitals of about 18 em: such
+  // a lead holds what it held before, and has no place to break of its own.
+  it.each([
+    ["a name beyond the longest that is published", NAME_BEYOND, ["11/24 這", "ナ /"]],
+    ["a name wider than the narrowest line of a lead", "HOSHINOMINATOSHIOZUKIRUNARU", ["11/24 這"]],
+  ])("leaves %s as the lead had it", (_, name, runs) => {
+    const { held, breaks } = highlightLead(SESSIONS, name);
+    expect(held).toEqual(runs);
+    expect(breaks).toEqual([]);
   });
 
   it("sizes the medal by the words it has: 230 px for a number of three characters, and larger for a thousand", () => {

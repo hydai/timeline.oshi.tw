@@ -76,7 +76,7 @@ describe("the rhythm card", () => {
     render(rhythmCard("page"));
     const lead = byWholeText("2026 年，汐月ミナ最常在");
     expect(lead).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
-    expect(gluedIn(lead)).toEqual(["2026 年"]);
+    expect(gluedIn(lead)).toEqual(["2026 年", "汐月ミナ"]);
     const heading = screen.getByRole("heading", { level: 2, name: "最常在晚上 9 點開台" });
     expect(heading.textContent).toBe("晚上 9 點開台");
     expect(heading).toHaveClass("text-[40px]", ...HEADLINE.split(" "));
@@ -472,7 +472,7 @@ describe("the stamp book of a year", () => {
     const lead = screen.getByTestId("book-lead");
     expect(lead.textContent).toBe("2026 年，汐月ミナ有");
     expect(lead).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
-    expect(gluedIn(lead)).toEqual(["2026 年"]);
+    expect(gluedIn(lead)).toEqual(["2026 年", "汐月ミナ"]);
     const heading = screen.getByRole("heading", { level: 2, name: "2026 年有 168 天開台" });
     expect(heading).toHaveClass("flex", "items-baseline");
     expect(within(heading).getByText("168")).toHaveClass("recap-num", "text-[76px]", "text-recap-strong", "tabular-nums");

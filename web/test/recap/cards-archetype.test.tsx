@@ -66,7 +66,7 @@ describe("the archetype card", () => {
     const lead = screen.getByTestId("archetype-lead");
     expect(lead.textContent).toBe("2026 年，汐月ミナ的直播型態是");
     expect(lead).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
-    expect(gluedIn(lead)).toEqual(["2026 年"]);
+    expect(gluedIn(lead)).toEqual(["2026 年", "汐月ミナ"]);
     const heading = screen.getByRole("heading", { level: 2, name: "黃金時段 × 穩定" });
     expect(heading).toHaveClass("text-[34px]", "leading-[1.25]", ...HEADLINE.split(" "));
     expect(heading.className).not.toMatch(HELD_OR_CUT);
@@ -410,6 +410,15 @@ describe("the archetype card", () => {
     expect(title.textContent).toBe(`${NAME_BEYOND.replace(" /", "\u00a0/")} 型態卡`);
     // Nothing else of the card changes for the name.
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("黃金時段 × 穩定");
+  });
+
+  // On real data a name with a separator dot broke at its dot in the story's lead, one half of the name on each line. The lead holds the name whole
+  // (NameLead): where it does not fit on the line, the whole of it goes to the next.
+  it.each(MODES)("holds a name with a separator dot whole in the lead, in the %s", (mode) => {
+    render(archetypeCard(mode, named("星野 · ルナ")));
+    const lead = screen.getByTestId("archetype-lead");
+    expect(lead.textContent).toBe("2026 年，星野 · ルナ的直播型態是");
+    expect(gluedIn(lead)).toEqual(["2026 年", "星野 · ルナ"]);
   });
 
   // Spec §6: the mockup's gold star stands on the card's top edge near its right end, for the eye alone. A karaoke channel's sticker has that corner,

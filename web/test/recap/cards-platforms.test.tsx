@@ -59,7 +59,7 @@ describe("the platforms card", () => {
     const lead = screen.getByTestId("platforms-lead");
     expect(lead.textContent).toBe("10 月起，汐月ミナ有");
     expect(lead).toHaveClass("text-[18px]", "leading-[1.4]", ...HEADLINE.split(" "));
-    expect(gluedIn(lead)).toEqual(["10 月"]);
+    expect(gluedIn(lead)).toEqual(["10 月", "汐月ミナ"]);
     const big = screen.getByRole("heading", { level: 2, name: "10 月起，四成的時間在 Twitch" });
     expect(big.textContent).toBe("四成的時間在 Twitch");
     expect(big).toHaveClass("text-[34px]", "leading-[1.25]", ...HEADLINE.split(" "));

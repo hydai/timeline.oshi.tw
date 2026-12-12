@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { widthEm } from "@/app/components/recap/cards/nameWidth";
 import { CHINESE_NUMERALS, CHINESE_UNITS, glueUnits, heldRuns, NoBreakUnits, TWO_CHARACTER_UNITS, ZERO_WIDTH_NO_BREAK_SPACE } from "@/app/components/recap/NoBreakUnits";
+import { NAME_22 } from "../fixtures/recap";
+import { breaksBeforeHeld } from "./text-queries";
 
 // A number stays with its unit (hydai, 2026-12-09: 「9 點」 must never be left as 「9」 / 「點」). jsdom lays nothing out, so
 // these tests pin what the component writes into the DOM; the real browser proves the wrapping, in the task's screenshots.
@@ -463,6 +465,211 @@ describe("NoBreakUnits", () => {
     expect(empty.container.firstElementChild!.childNodes).toHaveLength(0);
   });
 
+  // A lead holds the VTuber's name whole (NameLead), in a span that does not wrap, as the other runs are held. A name of two spellings is two names:
+  // each is held whole, and the plain space after the slash is the one place where the name breaks.
+  it("holds the text that `whole` names in a span that does not wrap, a name of two spellings a spelling at a time, with a plain space between", () => {
+    const text = `2026 年，${NAME_22}最常在`;
+    const { container } = render(<p><NoBreakUnits text={text} whole={NAME_22} /></p>);
+    expect(gluedParts(container)).toEqual(["2026 年", "愛海ヒソラ /", "Manaumi Hisora"]);
+    for (const span of container.querySelectorAll("span")) expect(span).toHaveClass("whitespace-pre");
+    const [, first, second] = container.querySelectorAll("span");
+    expect(first!.nextSibling).toBe(second!.previousSibling);
+    expect(first!.nextSibling!.nodeType).toBe(Node.TEXT_NODE);
+    expect(first!.nextSibling!.textContent).toBe(" ");
+    expect(container.textContent).toBe(text);
+  });
+
+  // A name that ends with a digit has the character after it for the unit of a pair, 「2的」. A span that held the pair would be a character wider than the name that heldName
+  // measured, which admits a name only if each spelling fits the narrowest lead line, and it could run out of the card. The pair is not held, so the span is exactly the name,
+  // with the place to break right before it, after the 「，」.
+  it("holds a name that ends with a digit in a span as wide as the name, and not with the character after it", () => {
+    const text = "2026 年，測試名2的直播型態是";
+    const { container } = render(<p><NoBreakUnits text={text} whole="測試名2" /></p>);
+    expect(gluedParts(container)).toEqual(["2026 年", "測試名2"]);
+    expect(breaksBeforeHeld(container)).toEqual([["，", "測試名2"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  // Under `keep-all` WebKit does not break between a 「，」 and the held name after it: it kept the name on the line of the 「，」 and broke the words after it,
+  // 「2026 年，<name>的直播型態」 over 「是」, where Chromium breaks after the 「，」. A place to break (`<wbr>`) right before the name has WebKit break there too.
+  it("writes a place to break right before each place where the name stands, after the 「，」, and leaves the text as it is", () => {
+    const text = "2026 年，星野 · ルナ最常在";
+    const { container } = render(<p><NoBreakUnits text={text} whole="星野 · ルナ" /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([["，", "星野 · ルナ"]]);
+    expect([...container.firstElementChild!.childNodes].map((node) => node.nodeName)).toEqual(["SPAN", "#text", "WBR", "SPAN", "#text"]);
+    expect(container.textContent).toBe(text);
+    // After a 「、」 as well, and before every place where the name stands after such a mark.
+    const twice = render(<p><NoBreakUnits text="星野 · ルナ，星野 · ルナ、星野 · ルナ" whole="星野 · ルナ" /></p>);
+    expect(breaksBeforeHeld(twice.container)).toEqual([["，", "星野 · ルナ"], ["、", "星野 · ルナ"]]);
+  });
+
+  // Measured on a line of 110 px under `keep-all` with 「中文中文」, a mark and a held run, 「24 小時」 or 「Mina 歌回」, and no `<wbr>`: Chromium 156, Chrome 159 and Firefox 153
+  // break before the run after each of these marks, and WebKit 27.2 after none of them, though it breaks after every one with a `<wbr>` there. 「〉」 is left out: the
+  // closing bracket of the VTuber's own words is held to the characters before it, and has a test of its own.
+  const FULL_WIDTH_MARKS = ["，", "、", "。", "：", "；", "！", "？", "）", "」", "』", "》", "】", "〕", "〗", "〙", "〛", "］", "｝", "｠", "｣"];
+
+  // The other closing marks of the blocks of the full-width forms (U+3000 to U+303F, U+FE30 to U+FE6F and U+FF00 to U+FFEF), which no engine was measured on: 「〞」,
+  // 「︶」 and 「﹚」.
+  const OTHER_FULL_WIDTH_MARKS = ["\u{301e}", "\u{fe36}", "\u{fe5a}"];
+
+  // The marks that no place to break goes after, as measured above: the right parenthesis, the right square bracket, the right curly bracket, the double and the
+  // single right quotation mark, and the guillemets 「»」 and 「›」. Chromium 156, Chrome 159 and Firefox 153 do not break before the run after 「)」, 「]」, 「’」, 「»」 or
+  // 「›」, Firefox 153 alone breaks after 「}」 and Chrome 159 alone after 「”」, so a place to break there would give the others a break that they do not make.
+  const NOT_FULL_WIDTH_MARKS = [")", "]", "}", "\u{201d}", "\u{2019}", "\u{bb}", "\u{203a}"];
+
+  // A place to break goes after a full-width mark that a line may end with, and after nothing else: the marks of a sentence, 「，」 and 「、」 among them, and a closing
+  // bracket of the full-width forms.
+  it.each([...FULL_WIDTH_MARKS, ...OTHER_FULL_WIDTH_MARKS])("writes a place to break right before the name after the mark %s", (mark) => {
+    const text = `2026 年${mark}星野 · ルナ最常在`;
+    const { container } = render(<p><NoBreakUnits text={text} whole="星野 · ルナ" /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([[mark, "星野 · ルナ"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  // The closing bracket of the VTuber's own words, 「〉」, is held to the number before it, so the text right before the place to break is the span that holds both.
+  it("writes a place to break right before the name after the closing bracket of the VTuber's own words", () => {
+    const text = "2026 年〉星野 · ルナ最常在";
+    const { container } = render(<p><NoBreakUnits text={text} whole="星野 · ルナ" /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([["2026 年〉", "星野 · ルナ"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  it("writes a place to break right before a held run after the closing bracket of the VTuber's own words", () => {
+    const text = "3 場〉六成都在晚上";
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([["3 場〉", "六成"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  it.each(NOT_FULL_WIDTH_MARKS)("writes no place to break before a held run or the name after the mark %s", (mark) => {
+    const numeral = `3 場${mark}六成都在晚上`;
+    const run = render(<p><NoBreakUnits text={numeral} /></p>);
+    expect(gluedParts(run.container)).toEqual(["3 場", "六成"]);
+    expect(run.container.querySelectorAll("wbr")).toHaveLength(0);
+    expect(run.container.textContent).toBe(numeral);
+    run.unmount();
+    const named = `2026 年${mark}星野 · ルナ最常在`;
+    const name = render(<p><NoBreakUnits text={named} whole="星野 · ルナ" /></p>);
+    expect(name.container.querySelectorAll("wbr")).toHaveLength(0);
+    expect(name.container.textContent).toBe(named);
+  });
+
+  // A line breaks at the start of the text, and after white space, already; it may not end with an opening bracket or quote; and after a letter or a digit there is
+  // no mark for a line to end with. The highlight's two crossed lines put the name right after a 「是」 or a 「讓」, which a place to break could leave alone on its line.
+  const NO_PLACE_TO_BREAK: Array<[where: string, text: string, name?: string]> = [
+    ["at the start of the text", "星野 · ルナ最常在"],
+    ["after white space", "2026 年 星野 · ルナ最常在"],
+    ["after an opening bracket", "2026 年（星野 · ルナ）"],
+    ["after an opening corner bracket", "2026 年「星野 · ルナ」"],
+    ["after an opening quote", "2026 年“星野 · ルナ”"],
+    ["after the bracket of the VTuber's own words", "2026 年〈星野 · ルナ〉"],
+    ["after the 「是」 of a crossed line", "11/24 這場直播，是星野 · ルナ在 timeline 上的"],
+    ["after the 「讓」 of a crossed line", "8/3 這場直播，讓星野 · ルナ在 timeline 上累計到"],
+    ["after a letter of Chinese", "最常看到星野 · ルナ"],
+    ["after a Latin letter", "Mina星野 · ルナ"],
+    // A number takes the character after it, a Han one among them, for its unit, so a name that begins with a letter is the name that stands after a digit.
+    ["after a digit", "No.7Mina", "Mina"],
+  ];
+
+  it.each(NO_PLACE_TO_BREAK)("writes no place to break before the name %s", (_where, text, name = "星野 · ルナ") => {
+    const { container } = render(<p><NoBreakUnits text={text} whole={name} /></p>);
+    expect(container.querySelectorAll("wbr")).toHaveLength(0);
+    expect(container.textContent).toBe(text);
+  });
+
+  it("writes one place to break at the second place where the name stands when the first starts the text", () => {
+    const text = "星野 · ルナ的 2026 年，星野 · ルナ最常在";
+    const { container } = render(<p><NoBreakUnits text={text} whole="星野 · ルナ" /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([["，", "星野 · ルナ"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  // A name of two spellings breaks after its slash at a plain space, and needs no place to break before its second spelling.
+  it("writes the place to break before the first spelling of a name of two spellings, and none before the second", () => {
+    const text = `2026 年，${NAME_22}最常在`;
+    const { container } = render(<p><NoBreakUnits text={text} whole={NAME_22} /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([["，", "愛海ヒソラ /"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  // Under `keep-all` WebKit does not break between a 「，」 and any held run after it, a number's or a numeral's as well as a name: a year's reason that starts on 10/15, at 320 px, is
+  // 「10/15 起，六成的時間在黃金時段播，」 over 「平均每週 4.1 場」 in WebKit 27.2, its first line 8.5 px past its 232 px box, where Chromium 156 breaks after the first 「，」, 「10/15 起，」
+  // over 「六成的時間在黃金時段播，」 over 「平均每週 4.1 場」. A place to break (`<wbr>`) right before the held 「六成」 has WebKit break there too, with `whole` or without it.
+  it("writes a place to break right before a held run after a 「，」, whether or not `whole` names the run", () => {
+    const text = "10/15 起，六成的時間在黃金時段播，平均每週 4.1 場";
+    for (const whole of [undefined, "六成", "汐月ミナ"]) {
+      const { container, unmount } = render(<p><NoBreakUnits text={text} whole={whole} /></p>);
+      expect(gluedParts(container), String(whole)).toEqual(["10/15 起", "六成", "4.1 場"]);
+      expect(breaksBeforeHeld(container), String(whole)).toEqual([["，", "六成"]]);
+      expect([...container.firstElementChild!.childNodes].map((node) => node.nodeName), String(whole)).toEqual(["SPAN", "#text", "WBR", "SPAN", "#text", "SPAN"]);
+      expect(container.textContent).toBe(text);
+      unmount();
+    }
+  });
+
+  it("writes a place to break right before each held run that a mark stands right before, and none inside a run or before the run that follows white space", () => {
+    const text = "一共 3 場，六成的時間在晚上、七成在週末，4.1 場";
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(["3 場", "六成", "七成", "4.1 場"]);
+    expect(breaksBeforeHeld(container)).toEqual([["，", "六成"], ["的時間在晚上、", "七成"], ["在週末，", "4.1 場"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  // A place to break goes before a held run after each of the full-width marks, as it does before the name.
+  it.each([...FULL_WIDTH_MARKS, ...OTHER_FULL_WIDTH_MARKS])("writes a place to break right before a held run after the mark %s", (mark) => {
+    const text = `3 場${mark}六成都在晚上`;
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(breaksBeforeHeld(container)).toEqual([[mark, "六成"]]);
+    expect(container.textContent).toBe(text);
+  });
+
+  // A line breaks at the start of the text, and after white space, already; it may not end with an opening bracket or quote; and after a letter or a digit there is no mark
+  // for a line to end with: a held run after any of these has no place to break before it, as the name has none (NO_PLACE_TO_BREAK).
+  const NO_PLACE_TO_BREAK_BEFORE_RUN: Array<[where: string, text: string, held: string[]]> = [
+    ["at the start of the text", "六成的時間在晚上，每週 4 場", ["六成", "4 場"]],
+    ["after white space", "平均每週 4.1 場", ["4.1 場"]],
+    ["after an opening bracket", "晚上（六成的時間）", ["六成"]],
+    ["after an opening corner bracket", "晚上「六成的時間」", ["六成"]],
+    ["after an opening quote", "晚上“六成的時間”", ["六成"]],
+    ["after a letter of Chinese", "最常看到六成的時間", ["六成"]],
+    ["after a Latin letter", "Mina六成的時間", ["六成"]],
+  ];
+
+  it.each(NO_PLACE_TO_BREAK_BEFORE_RUN)("writes no place to break before a held run %s", (_where, text, held) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toEqual(held);
+    expect(container.querySelectorAll("wbr")).toHaveLength(0);
+    expect(container.textContent).toBe(text);
+  });
+
+  // A line does not begin with a closing bracket or a mark, and a place to break lets one begin wherever it stands. The closing bracket of the VTuber's own words is held to the two
+  // characters before it, so a run can begin with a mark that another mark stands before: `，」〉` after the first 「，」 of `歌回，，」〉`, and `」）〉` after the 「，」 of `歌，」）〉`.
+  it.each(["歌回，，」〉", "歌，」）〉"])("writes no place to break before a held run that begins with a mark, though a mark stands before it: %s", (text) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toHaveLength(1);
+    expect(gluedParts(container)[0]).toMatch(/〉$/u);
+    expect(container.querySelectorAll("wbr")).toHaveLength(0);
+    expect(container.textContent).toBe(text);
+  });
+
+  // The guard does not depend on the width of the mark that begins the run: a line does not begin with 「)」 or 「”」 either. Here the run of the closing bracket begins
+  // with one, after a 「，」, which is a mark that a place to break goes after.
+  it.each(["歌回，)」〉", "歌回，\u{201d}」〉"])("writes no place to break before a held run that begins with a mark of any width after a full-width mark: %s", (text) => {
+    const { container } = render(<p><NoBreakUnits text={text} /></p>);
+    expect(gluedParts(container)).toHaveLength(1);
+    expect(gluedParts(container)[0]).toMatch(/〉$/u);
+    expect(container.querySelectorAll("wbr")).toHaveLength(0);
+    expect(container.textContent).toBe(text);
+  });
+
+  it("writes no place to break after a mark that no held run follows, with or without `whole`, or before a name that does not stand", () => {
+    for (const whole of [undefined, "", "汐月ミナ"]) {
+      const { container, unmount } = render(<p><NoBreakUnits text="2026 年，星野 · ルナ最常在" whole={whole} /></p>);
+      expect(container.querySelectorAll("wbr"), String(whole)).toHaveLength(0);
+      unmount();
+    }
+  });
+
   // A dot that touches a word on either side is no separator, 「3·4」 or 「計 ·算」, and neither is one with nothing but spaces before it, or with no space after
   // it, as at the end of the text. The katakana middle dot of a name, 「ミナ・シヅキ」, and the other dots are other characters.
   it("leaves a dot as it is where it touches a word, nothing but spaces come before it, no space comes after it, or it is not the middle dot", () => {
@@ -525,7 +732,7 @@ describe("NoBreakUnits", () => {
 
 describe("heldRuns", () => {
   /** The text of each run, read back as `text.slice(start, end)`. */
-  const heldIn = (text: string, options?: { phrases?: boolean }) => heldRuns(text, options).map(([start, end]) => text.slice(start, end));
+  const heldIn = (text: string, options?: { phrases?: boolean; whole?: string }) => heldRuns(text, options).map(([start, end]) => text.slice(start, end));
 
   // A line breaks at the space after a dot. Each phrase ends with its dot, and the next begins where the spaces after that dot end: those spaces are in
   // no run, and a line may break at each of them. The last phrase is the text after the last dot.
@@ -567,6 +774,63 @@ describe("heldRuns", () => {
 
   it.each(OTHER_TEXTS)("holds a text by its phrases: %s", (_name, text, phrases) => {
     expect(heldIn(text, { phrases: true })).toEqual(phrases);
+  });
+
+  // `whole` names a text to hold whole wherever it stands, the VTuber's name in a lead (NameLead), as one run with the runs inside it. A name of two
+  // spellings, a slash with white space on each side of it between them, is held a spelling at a time, the slash with the first, so that it breaks
+  // after its slash as it does without `whole`.
+  const WHOLE: Array<[name: string, text: string, whole: string, runs: string[]]> = [
+    ["a name with a separator dot is one run, its dot's run inside it", "2026 年，星野 · ルナ最常在", "星野 · ルナ", ["2026 年", "星野 · ルナ"]],
+    ["a name with a space is one run", "2026 年，Shiozuki Mina最常在", "Shiozuki Mina", ["2026 年", "Shiozuki Mina"]],
+    ["a name with a number's pair in it is one run with the pair", "2026 年，汐月ミナ 2 號機最常在", "汐月ミナ 2 號機", ["2026 年", "汐月ミナ 2 號機"]],
+    ["a name of two spellings is held a spelling at a time", `2026 年，${NAME_22}最常在`, NAME_22, ["2026 年", "愛海ヒソラ /", "Manaumi Hisora"]],
+    ["a slash with no space before it is no place between two spellings", "2026 年，汐月ミナ/Mina最常在", "汐月ミナ/Mina", ["2026 年", "汐月ミナ/Mina"]],
+    ["every place the name stands is held", "星野 · ルナ的 2026 年，星野 · ルナ最常在", "星野 · ルナ", ["星野 · ルナ", "2026 年", "星野 · ルナ"]],
+    ["a text without the name holds nothing more", "2026 年，最常在", "星野 · ルナ", ["2026 年"]],
+    ["an empty name holds nothing more", "2026 年，汐月ミナ最常在", "", ["2026 年"]],
+  ];
+
+  it.each(WHOLE)("holds the text that `whole` names: %s", (_name, text, whole, runs) => {
+    expect(heldIn(text, { whole })).toEqual(runs);
+  });
+
+  // A number's or a numeral's pair that crosses the edge of a place where a spelling of `whole` stands is not held, so that no pair makes the name wider than heldName measured it: a span
+  // that does not wrap runs out of a line that is narrower than it. A digit that ends the name takes the character after it for its unit, the 「2的」 of 「測試名2的」, and so does a numeral
+  // that ends it, the 「七場」 of 「測試名七場」; a digit before the name takes its first character, the 「3 測」 of 「3 測試名」. Such a pair is dropped, and not cut to the part outside
+  // the name, which holds nothing alone. A pair that lies inside a spelling is held with it.
+  const CROSSING: Array<[name: string, text: string, whole: string, runs: string[]]> = [
+    ["a digit that ends the name makes no pair with the 「的」 after it", "2026 年，測試名2的直播型態是", "測試名2", ["2026 年", "測試名2"]],
+    ["a digit that ends the name makes no pair with the 「最」 after it", "2026 年，測試名2最常在", "測試名2", ["2026 年", "測試名2"]],
+    ["a digit that ends the name makes no pair with the 「有」 after it", "2026 年，測試名2有", "測試名2", ["2026 年", "測試名2"]],
+    ["a digit that ends the name makes no pair with the 「在」 after it, in the highlight's crossed line", "11/24 這場直播，是測試名2在 timeline 上的", "測試名2", ["11/24 這", "測試名2"]],
+    ["a digit that ends the second spelling of a name of two spellings makes no pair with the 「的」 after it", "2026 年，測試名 / Test 2的直播型態是", "測試名 / Test 2", ["2026 年", "測試名 /", "Test 2"]],
+    ["a numeral that ends the name makes no pair with the 「場」 after it", "那天，測試名七場都在", "測試名七", ["測試名七"]],
+    ["a digit before the name makes no pair with the name's first character", "看了 3 測試名的", "測試名", ["測試名"]],
+    ["a pair that lies inside the name is held with it", "2026 年，測試三月名的直播型態是", "測試三月名", ["2026 年", "測試三月名"]],
+  ];
+
+  it.each(CROSSING)("holds no number's or numeral's pair that crosses the edge of the name: %s", (_name, text, whole, runs) => {
+    expect(heldIn(text, { whole })).toEqual(runs);
+  });
+
+  // Only a pair is dropped. The run of a mark that crosses the edge of a spelling is one run with the name, since a line does not start with the mark: a separator dot with the word
+  // before it, the closing bracket of the VTuber's own words with the two characters before it, and a slash with a space before it with the character before that space. A pair that
+  // lies beside the name, touching its edge or apart from it, is a run of its own.
+  const BESIDE_THE_NAME: Array<[name: string, text: string, whole: string, runs: string[]]> = [
+    ["the run of a separator dot right after the name is one run with it", "測試名 · 次", "測試名", ["測試名 ·"]],
+    ["the run of the closing bracket right after the name is one run with it", "〈測試名〉", "測試名", ["測試名〉"]],
+    ["the run of a slash with a space before it, right after the name, is one run with it", "測試名 / 2026 年", "測試名", ["測試名 /", "2026 年"]],
+    ["a pair that touches the name's edge is a run of its own", "3 場測試名的", "測試名", ["3 場", "測試名"]],
+    ["a pair with a word between it and the name is a run of its own", "測試名的 3 場", "測試名", ["測試名", "3 場"]],
+  ];
+
+  it.each(BESIDE_THE_NAME)("holds what stands beside the name by its own rule: %s", (_name, text, whole, runs) => {
+    expect(heldIn(text, { whole })).toEqual(runs);
+  });
+
+  // Where no `whole` names a place, no pair crosses an edge: the pair of a digit and the character after it is held as it is.
+  it("holds the pair of a digit and the character after it where no `whole` names the name", () => {
+    expect(heldIn("2026 年，測試名2的直播型態是")).toEqual(["2026 年", "2的"]);
   });
 });
 

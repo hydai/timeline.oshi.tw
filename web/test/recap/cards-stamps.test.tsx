@@ -9,10 +9,10 @@ import { surfaceOf } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { stampsView } from "@/lib/recap/views/time";
-import { NAME_BEYOND, monthDocument, recapContext } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf as sizeOfElement, stubBrowser } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
-import { byWholeText, textsOf } from "./text-queries";
+import { breaksBeforeHeld, byWholeText, textsOf } from "./text-queries";
 
 // The stamp card (spec §7.5, §13) in the three modes of UI §7.4: the page, and the story and post images, which show no tip, no table and no link. Every
 // expected string is written out by hand from the spec and the fixture, 汐月ミナ's 2026-11. jsdom lays nothing out, so what a browser does with these
@@ -32,7 +32,7 @@ afterEach(() => {
   expect(errors).toEqual([]);
 });
 
-/** The glued parts of an element: the numbers that NoBreakUnits holds to their units. */
+/** The glued parts of an element: the numbers that NoBreakUnits holds to their units, and the name that a lead holds whole. */
 const gluedIn = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
 // The stamp card (spec §7.5, §10, §13, §14) is what a month's calendar is in the deck: a card with a title bar and a stamp on each day that
@@ -290,11 +290,53 @@ describe("the stamp card of a month", () => {
     render(stampsCard("page"));
     const lead = byWholeText("11 月，汐月ミナ有");
     expect(lead).toHaveClass("text-[18px]", "text-balance", "break-keep", "wrap-anywhere");
-    expect(gluedIn(lead)).toEqual(["11 月"]);
+    expect(gluedIn(lead)).toEqual(["11 月", "汐月ミナ"]);
     expect(gluedIn(byWholeText("11/14 到 11/21 連開 8 天"))).toEqual(["11/14 到", "11/21 連", "8 天"]);
     const busiest = byWholeText("11/22 播最久，播了 8.0 小時");
     expect(gluedIn(busiest)).toEqual(["11/22 播", "8.0 小時"]);
     expect(busiest).toHaveClass("text-balance");
+  });
+
+  /** The lead of the card for a VTuber named `name`, whose text is the view's: the runs that it holds in spans that do not wrap, and its places to break. */
+  function stampsLead(name: string) {
+    const doc = monthDocument();
+    doc.channel.displayName = name;
+    const view = stampsView(recapContext(doc));
+    const { container } = render(<StampsCard view={view} mode="page" />);
+    const lead = container.querySelector("p")!;
+    expect(lead.textContent, name).toBe(view.lead);
+    return { lead, held: gluedIn(lead), breaks: breaksBeforeHeld(lead) };
+  }
+
+  // The lead holds the name whole, as a NameLead does (heldName): where the name does not fit on the line, the whole of it goes to the next, after the
+  // 「，」, where a place to break (`<wbr>`) lets WebKit break as well, which it does not do before a held name under `keep-all`.
+  it("holds a name with a separator dot whole in the lead, with a place to break right before it, and its text is the lead's", () => {
+    const { lead, held, breaks } = stampsLead("星野 · ルナ");
+    expect(lead.textContent).toBe("11 月，星野 · ルナ有");
+    expect(held).toEqual(["11 月", "星野 · ルナ"]);
+    expect(breaks).toEqual([["，", "星野 · ルナ"]]);
+  });
+
+  // A name of two spellings is two names, each held whole, and the plain space after its slash is the one place where it breaks.
+  it("holds each spelling of a name of two spellings whole in the lead, with a plain space after the slash", () => {
+    const { lead, held, breaks } = stampsLead(NAME_22);
+    expect(held).toEqual(["11 月", "愛海ヒソラ /", "Manaumi Hisora"]);
+    expect(breaks).toEqual([["，", "愛海ヒソラ /"]]);
+    const [, first, second] = lead.querySelectorAll("span.whitespace-pre");
+    expect(first!.nextSibling).toBe(second!.previousSibling);
+    expect(first!.nextSibling!.textContent).toBe(" ");
+  });
+
+  // Not one beyond the longest that is published, and not one with a spelling wider than the narrowest line of a lead, 27 capitals of about 18 em: such
+  // a lead holds what it held before, the numbers with their units and the slash with the character before it, and has no place to break of its own.
+  it.each([
+    ["a name beyond the longest that is published", NAME_BEYOND, ["11 月", "ナ /"]],
+    ["a name wider than the narrowest line of a lead", "HOSHINOMINATOSHIOZUKIRUNARU", ["11 月"]],
+  ])("leaves %s as the lead had it", (_, name, runs) => {
+    const { lead, held, breaks } = stampsLead(name);
+    expect(held).toEqual(runs);
+    expect(breaks).toEqual([]);
+    expect(lead.textContent).toBe(`11 月，${name}有`);
   });
 
   // Spec §12: the sentence under the card breaks between its phrases, after its 「，」, as every sentence of the cards does, and not inside a phrase, where

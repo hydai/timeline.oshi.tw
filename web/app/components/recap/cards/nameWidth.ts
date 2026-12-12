@@ -1,3 +1,5 @@
+import { spellingsOf } from "../NoBreakUnits";
+
 /**
  * How wide a VTuber's name is, in full-width characters, which is what the cover goes by to decide the size it sets the name in and the room
  * it leaves for it (CoverCard), and the cards that carry the name after it (nameTier). A CJK character, a kana, a full-width form or an emoji
@@ -77,3 +79,43 @@ export function advanceOf(char: string): number {
 
 /** How wide a run of text is, in em: the sum of its characters' advances (advanceOf), which a browser draws a word a little narrower than, as a rule. */
 export const widthEm = (text: string): number => [...text].reduce((em, char) => em + advanceOf(char), 0);
+
+/**
+ * The narrowest line that a lead which carries the name is set on, in em: 280 px at 18 px, 15.56 em. A page of 320 px, the narrowest, leaves a card
+ * 280 px (CardContent: 16 and 4 px at each side), and each lead that carries the name is as wide as its card and 18 px there: measured in Chromium at
+ * 320 x 568 for the totals, rhythm, stamp book, series, milestones, archetype, badges and month stamp cards, and the same by the SIZES of the platforms
+ * card and of the highlight, whose lead is as wide as its card. A share image's lines are wider in em: a story and a post give the card 320 px
+ * (ShareFrame), 17.8 em at a story's 18 px, and 21.3 em or more at a post's 15 or 14 px.
+ */
+const NARROWEST_LEAD_EM = 280 / 18;
+
+/**
+ * The most that a browser draws two printable ASCII characters further apart than their advances: it kerns 102 of Huninn's 9,025 pairs apart, 「YY」 the
+ * furthest, by 0.049 em (ASCII_ADVANCES).
+ */
+const KERNED_APART_EM = 0.049;
+
+const isPrintableAscii = (char: string): boolean => {
+  const code = char.codePointAt(0)!;
+  return code >= 0x20 && code <= 0x7e;
+};
+
+/** How wide a run of text may be drawn, in em: its advances (widthEm), and the most that kerning adds for each two printable ASCII characters side by side. */
+function widestEm(text: string): number {
+  const chars = [...text];
+  const pairs = chars.filter((char, at) => at > 0 && isPrintableAscii(char) && isPrintableAscii(chars[at - 1]!)).length;
+  return widthEm(text) + pairs * KERNED_APART_EM;
+}
+
+/**
+ * The name that a lead holds whole (NoBreakUnits' `whole`), or `undefined` for one that it does not hold: the one rule for NameLead and for the leads of
+ * TotalsCard, StampsCard and HighlightCard. A held spelling does not wrap, so one wider than its line would run out of the card: a lead holds a name
+ * only where each spelling that the hold makes (spellingsOf: 「愛海ヒソラ /」 and 「Manaumi Hisora」, the slash with the first) fits the narrowest line a
+ * lead is set on, with room for the pairs that kerning draws apart (NARROWEST_LEAD_EM, KERNED_APART_EM). A name beyond the longest that is published is
+ * not held in any lead, whatever its spellings: a NameLead cuts such a lead to the card's clamp, where the line that a held name went to would be cut
+ * away, and the leads that have no clamp keep to the same rule.
+ */
+export function heldName(name: string): string | undefined {
+  if (nameTier(name) === "beyond") return undefined;
+  return spellingsOf(name).every(([start, end]) => widestEm(name.slice(start, end)) <= NARROWEST_LEAD_EM) ? name : undefined;
+}

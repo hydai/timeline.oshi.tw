@@ -87,6 +87,8 @@ export function teaseView(ctx: RecapContext): TeaseView {
 
 export interface TotalsView extends CardBase {
   id: "totals"; lead: string;
+  /** The VTuber's name, which the lead carries: the card holds it whole there, each name that heldName holds. */
+  name: string;
   /**
    * The hours as the card writes them, 「1,620」, and as the number that the counter counts up to: whole, or with one decimal, 「5.9」, where
    * whole hours would print 0 or less than the longest stream beside them (`totalHours`), as every card and image that prints the total does.
@@ -113,6 +115,7 @@ export function totalsView(ctx: RecapContext): TotalsView {
   return {
     id: "totals", label: "直播時數", headline, shareLine: `一共播了 ${headline}`,
     lead: `${periodWords(doc.period).when}，${doc.channel.displayName}一共播了`,
+    name: doc.channel.displayName,
     hours: total.text,
     hoursValue: total.value,
     hoursTenths: total.tenths,

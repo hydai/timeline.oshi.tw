@@ -35,7 +35,7 @@ export interface HighlightView extends CardBase {
   medal: MedalWords;
   /**
    * The channel's avatar and name, for the picture of a stream that has no thumbnail: the share panel puts the avatar that it fetched in place of
-   * this address, as it does for the cover, and the initial comes from the name.
+   * this address, as it does for the cover, and the initial comes from the name. The lead holds the name whole, each name that heldName holds.
    */
   avatar: string | null;
   name: string;

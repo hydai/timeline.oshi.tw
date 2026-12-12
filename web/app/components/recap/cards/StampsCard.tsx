@@ -6,7 +6,7 @@ import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
-import { nameTier } from "./nameWidth";
+import { heldName, nameTier } from "./nameWidth";
 
 interface Sizes {
   lead: string;
@@ -205,10 +205,13 @@ function Week({ week, sizes, order, delays }: { week: (StampDay | null)[]; sizes
  * name held to its unit by a no-break space (glueUnits), as everywhere the name is shown: 「2 號機」 is not cut after 「2」.
  *
  * The lead and the title carry the VTuber's name, and break as a headline does (HEADLINE; spec §12: a line breaks only between words,
- * `keep-all` for CJK): at the name's own spaces and the copy's, and after a 「，」, never inside a run of kana or Chinese characters. So the
- * 「有」 stays with the word before it and 「集點卡」 is kept whole, and no line is left with one of them alone. A run with no space in it
- * breaks only where it cannot fit its line, which none of the published names does here. (The `[word-break:normal]` that a headline sets on a
- * show or a stream title is for words that can be long with no space in them, and not for a name.)
+ * `keep-all` for CJK): at the copy's spaces, and after a 「，」, never inside a run of kana or Chinese characters, and the title at the name's
+ * own spaces as well. So the 「有」 stays with the word before it and 「集點卡」 is kept whole, and no line is left with one of them alone. The
+ * lead holds the name whole, as a NameLead does (NoBreakUnits' `whole`), for each name that heldName says: where the name does not fit on the
+ * line, the whole of it goes to the next, after the 「，」, where NoBreakUnits writes a `<wbr>` (WebKit does not break between the 「，」 and the
+ * held name without it). A run with no space in it breaks only where it cannot fit its line, which none of the published names does here. (The
+ * `[word-break:normal]` that a headline sets on a show or a stream title is for words that can be long with no space in them, and not for a
+ * name.)
  *
  * The card is one picture to a screen reader (`role="img"`, labelled with the headline), and its table sits beside it: the children of an image
  * are not read. The colours are the palette's roles, through the surface's own tokens, but the amber ring, which is the same in every palette;
@@ -227,7 +230,7 @@ export function StampsCard({ view, mode }: { view: StampsView; mode: CardMode })
   return (
     <div ref={ref} data-testid="stamps" data-motion={phase} className="relative flex flex-col text-surface-fg">
       <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}>
-        <NoBreakUnits text={view.lead} />
+        <NoBreakUnits text={view.lead} whole={heldName(view.name)} />
       </p>
       <h2 aria-label={view.headline} className={`flex items-baseline ${sizes.numberGap}`}>
         <span className={`recap-num ${sizes.number} leading-none tracking-[-0.03em] tabular-nums text-recap-strong`}>{view.days}</span>

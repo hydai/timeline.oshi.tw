@@ -8,6 +8,7 @@ import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
 import { Medal } from "./Medal";
+import { heldName } from "./nameWidth";
 import { StreamPicture } from "./StreamPicture";
 
 interface Sizes {
@@ -72,12 +73,18 @@ const SIZES: Record<CardMode, Sizes> = {
  * every `.recap-pop` below it. What is only for the eye and out of the flow (the stars, the medal's ribbons) lets a click through
  * (`pointer-events-none`): it is positioned, so it paints over what is not, and the link is one of those.
  *
- * The lead carries the VTuber's name, so it breaks by the headline's rule: at the spaces of the name and of the copy, and for a run that cannot
- * fit its line, where it cannot, with nothing around the name that lets a browser cut it between characters. Each line of it is a line of its
- * own. The stream's title is the VTuber's own words: it breaks between any two characters like any text, kept from a last line of a character or
- * two by `text-pretty` (as far as a browser manages), and a run that cannot fit its line breaks where it has to. It is clamped, so it holds nothing
- * but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element
- * (glueUnits), and the whole title is in `title`.
+ * The lead carries the VTuber's name and breaks by the headline's rule, at the spaces of the copy and after its 「，」, and for a run that cannot
+ * fit its line, where it cannot. It holds the name whole, as a NameLead does (NoBreakUnits' `whole`), for each name that heldName says: where the
+ * name does not fit on the line, the whole of it goes to the next, after the 「，」 before it, where NoBreakUnits writes a `<wbr>`. Without it WebKit
+ * does not break between a 「，」 and the held name. The two crossed lines put the name right after a 「是」 or a 「讓」, and have no `<wbr>` there: under
+ * `keep-all` neither engine breaks between it and the name, so the line holds the two together, and the name goes to the next line only when the
+ * two do not fit on one, where `overflow-wrap: anywhere` breaks (a 280 px line at 18 px, in Chromium 156 and WebKit 27.2). A held name wider than
+ * the line less one character still moves there and leaves the 「是」 or the 「讓」 alone on its line (a name of 15 full-width characters does, with a
+ * `<wbr>` or without); while the name is held whole, nothing avoids that. A run that cannot fit its line is cut outside the name. Each line of the
+ * lead is a line of its own. The stream's title is the VTuber's own words: it breaks between any two characters like any text, kept from a last
+ * line of a character or two by `text-pretty` (as far as a browser manages), and a run that cannot fit its line breaks where it has to. It is
+ * clamped, so it holds nothing but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such
+ * an element (glueUnits), and the whole title is in `title`.
  *
  * The colours are the palette's roles, through the surface's own tokens, and the sticker yellow of the medal's ring: on a base that is yellow (a
  * bright palette's) the ring is a paler yellow than its ground, and the stars are the accent and white, which a base of any palette shows.
@@ -87,11 +94,12 @@ export function HighlightCard({ view, mode }: { view: HighlightView; mode: CardM
   const sizes = SIZES[mode];
   const { stream, medal } = view;
   const size = sizes.medal[(medal.value?.length ?? 0) > 3 ? 1 : 0];
+  const whole = heldName(view.name);
   return (
     <div ref={ref} data-testid="highlight" data-motion={phase} className={`relative flex flex-col text-surface-fg ${sizes.gap}`}>
       <p data-testid="highlight-lead" className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}>
         {view.lead.map((line) => (
-          <span key={line} className="block"><NoBreakUnits text={line} /></span>
+          <span key={line} className="block"><NoBreakUnits text={line} whole={whole} /></span>
         ))}
       </p>
       <div className="relative self-center">

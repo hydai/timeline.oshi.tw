@@ -322,7 +322,7 @@ describe("the tease", () => {
 describe("the total hours", () => {
   it("says how long a year was streamed, and what that comes to", () => {
     const totals = totalsView(recapContext());
-    expect(totals).toMatchObject({ label: "直播時數", lead: "2026 年，汐月ミナ一共播了", headline: "512 小時", hours: "512", hoursValue: 512,
+    expect(totals).toMatchObject({ label: "直播時數", lead: "2026 年，汐月ミナ一共播了", name: "汐月ミナ", headline: "512 小時", hours: "512", hoursValue: 512,
       conversion: ["等於不吃不睡，", "連續播了 21 天又 8 小時"], shareLine: "一共播了 512 小時" });
     expect(totals.id).toBe("totals");
     expect(totals.boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }]);

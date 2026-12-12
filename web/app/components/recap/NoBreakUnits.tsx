@@ -93,8 +93,10 @@ type PairGroups =
  *
  * A sentence's phrases meet after its 「，」 and its 「、」, and its lines break there and not inside a phrase (spec §12): the element that holds it
  * keeps the characters of a phrase together (`break-keep`), and Chromium and WebKit still break such a line after the marks, as CSS has them do
- * (keep-all holds letters together, and not punctuation). The text has no `<wbr>` after a mark: a `<wbr>` lets a line break wherever it stands,
- * even before a closing mark, so one after the 「，」 of 「，」」 would let a line begin with the 「」」.
+ * (keep-all holds letters together, and not punctuation), where plain text follows the mark (measured for the 「，」 in Chromium 156 and WebKit 27.2); before a held run
+ * (heldRuns) that a full-width mark stands right before, Chromium 156, Chrome 159 and Firefox 153 break and WebKit 27.2 does not. The text has no `<wbr>` after a mark
+ * but the one before such a run (below): a `<wbr>` lets a line break wherever it stands, even before a closing mark, so one after the 「，」 of 「，」」 would let a line
+ * begin with the 「」」.
  *
  * A note of facts joined by middle dots, 「非官方統計 · 算到 12/31 · YouTube 全年」, is held phrase by phrase with `phrases`: each phrase is one span, with its dot at
  * the end of it, and the plain space after each dot is the one place where a line breaks (heldRuns). Held by its dots alone, the note broke inside a phrase
@@ -102,14 +104,35 @@ type PairGroups =
  * so one wider than its line would run past it: the widest of the notes' phrases, a month's 「YouTube 和 Twitch 全月」, is about 11 em (widthEm), and the
  * narrowest line that holds a note, the page's at 320 px, is about 21.
  *
+ * A text that `whole` names, the VTuber's name in a lead (NameLead, and the leads of TotalsCard, StampsCard and HighlightCard), is held whole wherever it
+ * stands, a name of two spellings a spelling at a time (heldRuns): where it does not fit on a line, the whole of it goes to the next. A lead names only a
+ * name whose spellings fit its narrowest line (heldName), since a span that does not wrap runs out of a line that is narrower than it.
+ *
+ * Right before a held run goes a `<wbr>`, a place where a line may break, when a full-width mark stands right before it and the run does not begin with a mark that a
+ * line may end with (breaksBefore). WebKit does not break between a 「，」 and the held run after it under `keep-all`, so it kept the run on the line of the 「，」 and broke
+ * the words after the run instead. A year's reason that starts on 10/15, at 320 px, is 「10/15 起，六成的時間在黃金時段播，」 over 「平均每週 4.1 場」 in WebKit 27.2, its
+ * first line 8.5 px past its 232 px box, where Chromium 156 breaks after the first 「，」: 「10/15 起，」 over 「六成的時間在黃金時段播，」 over 「平均每週 4.1 場」. With
+ * the `<wbr>` before the held 「六成」 WebKit draws the lines that Chromium does. The name that `whole` holds is a held run like any other, before its first spelling.
+ * Without the `<wbr>` WebKit drew, in the archetype card at 360 px, 「2026 年，<name>的直播型態」 over 「是」, and at 320 px 「…<name>最常」 over 「在」 in the rhythm card, 「…<name>一共」
+ * over 「播了」 in the totals card and 「…<name>最常」 over 「開的是」 in the series card, where Chromium breaks after the 「，」: 「2026 年，」 over 「<name>…」. With the `<wbr>` WebKit
+ * draws the lines that Chromium does. None goes where no such mark stands: at the start of the text, after white space, where a line breaks
+ * already, after an opening bracket or quote, which a line does not end with, after a letter or a digit, or after one of `)` `]` `}` `”` `’` `»` and `›`, after which
+ * Chromium 156 does not break; nor before a run that begins with a closing bracket or a mark of any width, which a line does not begin with. The highlight's crossed
+ * lines put the name right after a 「是」 or a 「讓」, and under `keep-all` neither engine breaks between it and the name, held
+ * or not, so the two stay on one line where they fit. A `<wbr>` between them gave the line a place to break, and it took it: with a name of 14 full-width
+ * characters on a 280 px line at 18 px, 「是」 over 「<name>在」 over 「timeline 上的」, where without it the lines were 「是<name>」 and 「在 timeline 上的」
+ * (Chromium 156 and WebKit 27.2).
+ *
  * A span is an element of its own to `getByText`, which reads one element's text nodes. Role-name queries and `textContent`
  * see the whole string, so a heading is found by its name, and a split sentence by a test that asks for its whole text.
  */
-export function NoBreakUnits({ text, phrases }: { text: string; phrases?: boolean }) {
+export function NoBreakUnits({ text, phrases, whole = "" }: { text: string; phrases?: boolean; whole?: string }) {
   const parts: ReactNode[] = [];
   let from = 0;
-  for (const [start, end] of heldRuns(text, { phrases })) {
+  for (const [start, end] of heldRuns(text, { phrases, whole })) {
     if (start > from) parts.push(text.slice(from, start));
+    // The place to break goes where the run begins, which is where the first of the runs that it merges begins (heldRuns).
+    if (breaksBefore(text, start)) parts.push(<wbr key={`break-${start}`} />);
     parts.push(<span key={start} className="whitespace-pre">{text.slice(start, end)}</span>);
     from = end;
   }
@@ -136,6 +159,9 @@ const WHITE_SPACE = /^\s+$/u;
 
 /** A slash with white space before it, somewhere in a text: the one test of the text before it is cut into characters. */
 const SPACED_SLASH = /\s\//u;
+
+/** The white space after a slash that has white space before it: where a name of two spellings breaks, 「愛海ヒソラ / Manaumi Hisora」. */
+const SPACES_AFTER_SPACED_SLASH = /(?<=\s\/)\s+/gu;
 
 /**
  * A middle dot between two phrases, 「非官方統計 · 算到 12/31」: a character, spaces after it, the dot, and a space after the dot. The dot belongs to
@@ -212,6 +238,65 @@ function phrasesOf(text: string): Array<[number, number]> {
 }
 
 /**
+ * The spellings of a name, as [start, end) in order, as `whole` holds them: a name of two spellings, 「愛海ヒソラ / Manaumi Hisora」, has two, the slash
+ * with the first, so that the white space after the slash stays where the name breaks, as the slash's own run has it (HELD_BEFORE_SLASH). Any other
+ * name is one spelling, and an empty one has none. Which name a lead holds is decided by the width of these (heldName).
+ */
+export function spellingsOf(name: string): Array<[number, number]> {
+  const spellings: Array<[number, number]> = [];
+  let from = 0;
+  for (const { index, 0: spaces } of name.matchAll(SPACES_AFTER_SPACED_SLASH)) {
+    spellings.push([from, index]);
+    from = index + spaces.length;
+  }
+  spellings.push([from, name.length]);
+  return spellings.filter(([start, end]) => end > start);
+}
+
+/** Where `whole` stands in `text`, each place where it starts, in order; an empty `whole` stands nowhere. */
+function placesOf(text: string, whole: string): number[] {
+  const places: number[] = [];
+  if (whole === "") return places;
+  for (let at = text.indexOf(whole); at >= 0; at = text.indexOf(whole, at + whole.length)) places.push(at);
+  return places;
+}
+
+/** Each place where `whole` stands in `text`, as [start, end) in order, to hold whole: a spelling at a time (spellingsOf). */
+function wholeRuns(text: string, whole: string): Array<[number, number]> {
+  const spellings = spellingsOf(whole);
+  return placesOf(text, whole).flatMap((at) => spellings.map(([start, end]): [number, number] => [at + start, at + end]));
+}
+
+/** A mark that a line may end with, and may not begin with: the 「，」, 「、」, 「。」, 「：」, 「；」, 「！」 and 「？」 of the copy, and a closing bracket or quote, of any width. */
+const LINE_ENDING_MARK = /[，、。：；！？\p{Pe}\p{Pf}]/u;
+
+/**
+ * The blocks of the full-width forms: CJK Symbols and Punctuation (U+3000 to U+303F), CJK Compatibility Forms and Small Form Variants (U+FE30 to U+FE6F), and Halfwidth
+ * and Fullwidth Forms (U+FF00 to U+FFEF).
+ */
+const FULL_WIDTH_FORMS = /[\u{3000}-\u{303f}\u{fe30}-\u{fe6f}\u{ff00}-\u{ffef}]/u;
+
+/**
+ * Whether a line may break right before the held run that starts at `start`: when a full-width mark that a line may end with (LINE_ENDING_MARK in FULL_WIDTH_FORMS)
+ * stands right before it, and the run does not begin with a mark that a line may end with, of any width. The `<wbr>` is for WebKit, which does not break between such a
+ * mark and a held run (the doc of NoBreakUnits). Measured on a line of 110 px under `keep-all` with 「中文中文」, a mark and a held run, 「24 小時」 or 「Mina 歌回」, and no
+ * `<wbr>`: Chromium 156, Chrome 159 and Firefox 153 break before the run after each of `，、。：；！？` and of the closing brackets and marks `）」』〉》】〕〗〙〛］｝｠｣`, and WebKit
+ * 27.2 after none of them, though it breaks after every one with a `<wbr>`. None of the three breaks after `)`, `]`, `’`, `»` or `›`; Firefox 153 alone breaks after
+ * `}`, and Chrome 159 alone after `”`. A `<wbr>` after an ASCII bracket or a curly quote would give the engines that do not break there a break that they do not make,
+ * so it goes after a full-width mark only; the closing brackets and marks of the blocks that were not measured go with their block. None stands after anything else:
+ * not at the start of the text, which has no line before it, not after white space, where a line breaks already, and not after an opening bracket or quote, which would
+ * be left at the end of a line. Nor after a letter or a digit: the highlight's crossed lines put the name right after a 「是」 or a 「讓」, where neither engine breaks
+ * between the two under `keep-all`, and a place to break there could leave the 「是」 alone on its line (the doc of NoBreakUnits). Nor before a run that begins with a
+ * closing bracket or a mark, of any width, which a line does not begin with: the run of the closing bracket 〉 begins two characters before it (HELD_BEFORE_BRACKET), so
+ * in `歌回，，」〉` it is `，」〉`, right after another 「，」, and a place to break between the two would begin a line with the second.
+ */
+function breaksBefore(text: string, start: number): boolean {
+  if (start === 0) return false;
+  const before = text[start - 1]!;
+  return LINE_ENDING_MARK.test(before) && FULL_WIDTH_FORMS.test(before) && !LINE_ENDING_MARK.test(text[start]!);
+}
+
+/**
  * The runs of `text` that a line must not break inside, as [start, end) in order: each number, or Chinese numeral, with its unit, each
  * closing bracket with the two characters before it, and each middle dot that stands between two phrases with the word before it
  * (SEPARATOR_DOT). The bracket closes the VTuber's own words, a show's name or a game's, and a name with no space in
@@ -236,6 +321,15 @@ function phrasesOf(text: string): Array<[number, number]> {
  * between 「YouTube」 and its date. The runs above that fall inside a phrase are one with it, and a dot is held by its phrase alone, and not by the run of the
  * word next to it. Without `phrases` the runs are exactly those above.
  *
+ * With `whole` every place where that text stands is held as well (wholeRuns), with the runs inside it: the VTuber's name in a lead (NameLead, and the
+ * leads of TotalsCard, StampsCard and HighlightCard), which a line broke at its separator dot on real data, one half of the name on each line. A name of
+ * two spellings is held a spelling at a time (spellingsOf), 「愛海ヒソラ /」 and 「Manaumi Hisora」, and still breaks after its slash: held as one, the
+ * longest name that is published would take a line of its own. A number's or a numeral's pair that crosses the edge of a spelling, one that overlaps it without lying
+ * inside it, is not held at all: its digit or numeral, or its unit, is the name's own, and makes no pair with the character on the other side of the edge. A name that
+ * ends with a digit would otherwise take the 「的」 after it as the pair 「2的」, and its span would be a character wider than heldName measured it. Nor is the pair cut
+ * to the part outside the name, which holds nothing alone. A pair that lies inside a spelling is one run with it, and one that only touches its edge is a run of its own.
+ * The run of a mark that crosses the edge, a middle dot, a closing bracket or a slash, is one run with the name, since a line does not start with the mark; so is a phrase.
+ *
  * A character is taken whole, an emoji of several code points with it. A space is not one of the two: it is held with them, so that
  * 「〈深夜雜談 〉」 holds 「雜談 〉」 and not a space and the bracket. A run that overlaps a number's run is one run with it: 「〈歌枠 3 週年〉」
  * holds 「3 週年〉」, and 「〈一場夢〉」 holds 「一場夢〉」.
@@ -243,11 +337,17 @@ function phrasesOf(text: string): Array<[number, number]> {
  * A paragraph that holds nothing but text (glueUnits) can hold no bracket so: no character keeps that break away. The series card counts the lines
  * of the VTuber's words with these runs whole, as they are drawn (SeriesCard).
  */
-export function heldRuns(text: string, { phrases = false }: { phrases?: boolean } = {}): Array<[number, number]> {
-  const runs: Array<[number, number]> = [...text.matchAll(NUMBER_AND_UNIT)].map((match) => [match.index, match.index + match[0].length]);
+export function heldRuns(text: string, { phrases = false, whole = "" }: { phrases?: boolean; whole?: string } = {}): Array<[number, number]> {
+  const names = wholeRuns(text, whole);
+  // A pair that overlaps a spelling of `whole` without lying inside it crosses its edge, and is not held: its digit or numeral, or its unit, is the name's own.
+  const crossesName = ([start, end]: [number, number]) => names.some(([from, to]) => start < to && from < end && (start < from || to < end));
+  const runs: Array<[number, number]> = [...text.matchAll(NUMBER_AND_UNIT)]
+    .map((match): [number, number] => [match.index, match.index + match[0].length])
+    .filter((pair) => !crossesName(pair));
   // With the phrases, the phrase that a dot is in holds it, and phrasesOf alone says which side of the line the dot is on.
   if (phrases) runs.push(...phrasesOf(text));
   else runs.push(...dotRunsOf(text));
+  runs.push(...names);
   if (text.includes(CLOSING_BRACKET) || SPACED_SLASH.test(text)) {
     const characters = charactersOf(text);
     characters.forEach(({ segment, index }, at) => {
