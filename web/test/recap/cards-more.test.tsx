@@ -6,7 +6,7 @@ import { BadgesCard } from "@/app/components/recap/cards/BadgesCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { MilestonesCard } from "@/app/components/recap/cards/MilestonesCard";
-import { advanceOf } from "@/app/components/recap/cards/nameWidth";
+import { advanceOf, widthEm } from "@/app/components/recap/cards/nameWidth";
 import { PANEL } from "@/app/components/recap/cards/panel";
 import { PlatformsCard } from "@/app/components/recap/cards/PlatformsCard";
 import { SeriesCard, spineAdvance } from "@/app/components/recap/cards/SeriesCard";
@@ -1645,216 +1645,421 @@ describe("the milestones card", () => {
   });
 });
 
+// The archetype (spec §8.7, §11, §13, §14) is the lead into it and the archetype by its two axes, and a member card: white, with the name and the year in a
+// title bar of the palette's base, the avatar, the band and the cadence each under its name, the four bands two by two with the archetype's own in the base,
+// and the cadence's track in three zones of one hue with a dot where the weekly average is. A karaoke channel's card has the 歌回系 sticker on its
+// top-right corner. Under the card the page says which stretch was looked at and links to how the archetype is told; an image carries facts and not that,
+// and a post has no bands either (§11). It lies on the light surface, in the roles of the VTuber's palette, which a test can only read as the
+// classes that name them: what the colours come to is shown in the task's screenshots, with the palettes of the trial deck.
 describe("the archetype card", () => {
-  it("shows the headline, the stretch it judged, and the two panels", () => {
+  /** The year (or `doc`) of a VTuber named `name`. */
+  function named(name: string, doc = yearDocument()) {
+    doc.channel.displayName = name;
+    return recapContext(doc);
+  }
+  const edge = () => recapContext(yearEdgeDocument());
+  const cells = () => screen.getAllByTestId("band-cell");
+  const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
+  /**
+   * Spec §13: the track's three zones are one hue in three steps from light to dark, the light, the line and the bar: each is darker than the
+   * one before on every route of the palette, where the base is as light as the soft on the pastel route and can be lighter on the bright one.
+   */
+  const ZONE_FILLS = ["bg-recap-light", "bg-recap-line", "bg-recap-bar"] as const;
+
+  // Spec §8.7, §12: the lead says when and who at 18 px and leads into the headline, the archetype at 34 px, balanced as every headline is. The deck
+  // names the card, so the card does not print its label. The member card is white with a line of the palette round it, its title bar the palette's
+  // base with the name and the year (the year a small number's label), and under the bar the avatar and two fields, each a name at 12 px in the strong
+  // colour over its value at 20 px. A post sets the lead at 15 px and the headline at 30, the least of §12's 30 to 40 px.
+  it("leads into the archetype and carries it on a member card dated 2026", () => {
     render(archetypeCard("page"));
-    expect(screen.getByText("型態")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "黃金時段 × 穩定" })).toBeInTheDocument();
-    expect(byWholeText("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。")).toBeInTheDocument();
-    expect(screen.getByTestId("time-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("cadence-panel")).toBeInTheDocument();
+    const lead = screen.getByTestId("archetype-lead");
+    expect(lead.textContent).toBe("2026 年，汐月ミナ的直播型態是");
+    expect(lead).toHaveClass("text-[18px]", ...HEADLINE.split(" "));
+    expect(gluedIn(lead)).toEqual(["2026 年"]);
+    const heading = screen.getByRole("heading", { level: 2, name: "黃金時段 × 穩定" });
+    expect(heading).toHaveClass("text-[34px]", "leading-[1.25]", ...HEADLINE.split(" "));
+    expect(heading.className).not.toMatch(HELD_OR_CUT);
+    expect(lead.compareDocumentPosition(heading) & FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("型態")).toBeNull();
+    const card = screen.getByTestId("member-card");
+    expect(heading.compareDocumentPosition(card) & FOLLOWING).toBeTruthy();
+    expect(card).toHaveClass("bg-white", "border-2", "border-recap-line", "rounded-[18px]", "overflow-hidden", "text-recap-ink");
+    const bar = screen.getByTestId("member-bar");
+    expect(card).toContainElement(bar);
+    expect(bar).toHaveClass("bg-recap-base", "text-recap-on-base", "min-h-[34px]");
+    expect(within(bar).getByText("汐月ミナ 型態卡")).toHaveClass("text-[14px]");
+    const year = within(bar).getByText("2026");
+    expect(year).toHaveClass("recap-num-label", "text-[12px]", "whitespace-nowrap", "flex-none");
+    expect(year).not.toHaveClass("recap-num");
+    // The avatar is a portrait of 78 by 92 px with corners of 10 px, a picture for the eye: the name is in the bar and the lead.
+    const avatar = within(card).getByTestId("palette-avatar");
+    expect(avatar).toHaveClass("h-[92px]", "w-[78px]", "rounded-[10px]", "flex-none");
+    expect(avatar).toHaveAttribute("aria-hidden", "true");
+    expect(avatar.querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+    const fields = screen.getByTestId("member-fields");
+    expect(fields.tagName).toBe("DL");
+    expect(card).toContainElement(fields);
+    const terms = within(fields).getAllByRole("term");
+    const values = within(fields).getAllByRole("definition");
+    expect(terms.map((term) => term.textContent)).toEqual(["時段", "頻率"]);
+    expect(values.map((value) => value.textContent)).toEqual(["黃金時段", "穩定 · 每週 4.1 場"]);
+    for (const term of terms) expect(term).toHaveClass("text-[12px]", "text-recap-strong", "whitespace-nowrap");
+    for (const value of values) expect(value).toHaveClass("text-[20px]", "text-balance", "break-keep");
+    expect(gluedIn(values[1]!)).toEqual(["4.1 場"]);
+    cleanup();
+    render(archetypeCard("post"));
+    expect(screen.getByTestId("archetype-lead")).toHaveClass("text-[15px]");
+    expect(screen.getByRole("heading", { level: 2, name: "黃金時段 × 穩定" })).toHaveClass("text-[30px]", "leading-[1.25]", ...HEADLINE.split(" "));
+    expect(within(screen.getByTestId("member-bar")).getByText("汐月ミナ 型態卡")).toHaveClass("text-[14px]");
   });
 
-  it("draws the band that decided the type as a bar of its share, a white tick at the threshold, and the share beside it", () => {
-    render(archetypeCard("page"));
-    const panel = screen.getByTestId("time-panel");
-    expect(within(panel).getByText("時段")).toBeInTheDocument();
-    expect(within(panel).getByText("黃金時段")).toBeInTheDocument();
-    expect(within(panel).getByText("57%")).toBeInTheDocument();
-    // Ruling R38: the share is a counter too, so tabular figures.
-    expect(within(panel).getByText("57%")).toHaveClass("tabular-nums");
-    expect(within(panel).getByText("50% 以上就算黃金時段")).toBeInTheDocument();
-    expect(within(panel).getByTestId("band-fill").style.width).toBe("57%");
-    expect(within(panel).getByTestId("band-fill")).toHaveClass("bg-[#F472B6]");
-    const tick = within(panel).getByTestId("threshold-tick");
-    expect(tick.style.left).toBe("50%");
-    expect(tick).toHaveClass("bg-[#F8FAFC]", "w-[2px]");
-  });
-
-  it("holds the note of the threshold to the nearer end of the bar when the tick is near it, so that it stays in the panel", () => {
-    const at = (threshold: number) =>
-      year((doc) => { doc.archetype!.rules.time.prime = threshold; });
-    const placements = [0.1, 0.5, 0.9].map((threshold) => {
-      const { unmount } = render(archetypeCard("page", at(threshold)));
-      const note = within(screen.getByTestId("time-panel")).getByTestId("threshold-note");
-      const classes = ["left-0", "right-0", "-translate-x-1/2"].filter((name) => note.classList.contains(name));
+  // A channel with no avatar has its initial in the palette's colours on the card, as on every redrawn card (PaletteAvatar); the share panel swaps in
+  // the picture it fetched where there is one. The page loads the picture late and an image at once, since a late one is never asked for there.
+  it("puts the avatar on the card, late on the page and at once in an image, and the initial where there is none", () => {
+    for (const mode of MODES) {
+      const { unmount } = render(archetypeCard(mode));
+      const picture = screen.getByTestId("member-card").querySelector("img")!;
+      expect(picture, mode).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
+      if (mode === "page") expect(picture).toHaveAttribute("loading", "lazy");
+      else expect(picture).not.toHaveAttribute("loading");
       unmount();
-      return classes;
-    });
-    expect(placements).toEqual([["left-0"], ["-translate-x-1/2"], ["right-0"]]);
+    }
+    const doc = yearDocument();
+    doc.channel.avatar = null;
+    render(archetypeCard("page", recapContext(doc)));
+    const avatar = within(screen.getByTestId("member-card")).getByTestId("palette-avatar");
+    expect(avatar.querySelector("img")).toBeNull();
+    expect(within(avatar).getByText("汐")).toHaveClass("text-recap-strong");
   });
 
-  it("draws the rhythm as a track from 0 to 7 sessions or more, in three zones, with a marker at the weekly average", () => {
-    render(archetypeCard("page"));
-    const panel = screen.getByTestId("cadence-panel");
-    expect(within(panel).getByText("節奏")).toBeInTheDocument();
-    expect(byWholeText("平均每週 4.1 場")).toBeInTheDocument();
-    const zones = within(panel).getAllByTestId("cadence-zone");
-    expect(zones.map((zone) => zone.textContent)).toEqual(["隨性", "穩定", "高頻"]);
-    // The zones are as long as the view says: 0 to 3, 3 to 5 and 5 to 7 sessions of the track's 7, as fractions of it.
-    expect(zones.map(growOf)).toEqual(closeToEach([3 / 7, 5 / 7 - 3 / 7, 1 - 5 / 7]));
-    const track = within(panel).getByTestId("cadence-track");
-    expect(track).toHaveClass("flex", "gap-0.5");
-    expect([...track.querySelectorAll("[data-testid='cadence-segment']")].map(growOf)).toEqual(closeToEach([3 / 7, 5 / 7 - 3 / 7, 1 - 5 / 7]));
-    const marker = within(panel).getByTestId("cadence-marker");
-    expect(parseFloat(marker.style.left)).toBeCloseTo((4.1 / 7) * 100, 1);
-    // The marker is a white dot in a ring of the panel's own color: the ring is the wrapper around the dot (Ruling R40).
-    expect(marker).toHaveClass("rounded-full", "bg-[#24223F]", "p-[3px]");
-    expect(marker.firstElementChild).toHaveClass("rounded-full", "bg-[#F8FAFC]", "h-4", "w-4");
-    const ticks = within(panel).getAllByTestId("cadence-tick");
-    expect(ticks.map((tick) => tick.textContent)).toEqual(["0", "3", "5", "7 場以上"]);
-    // The ticks of 3 and 5 stand where their zones start, to the hundredth of a percent.
-    expect(ticks.slice(1, 3).map((tick) => parseFloat(tick.style.left))).toEqual(closeToEach([(3 / 7) * 100, (5 / 7) * 100], 2));
-  });
-
-  // The review of Task 15, Ruling R40: WebKit draws a whole share image at low resolution when anything in it has a box-shadow, so the
-  // ring of the marker is a wrapper around the dot, in the color of the panel that the shadow was, and the dot is the size it was.
-  it.each([["page", "h-4 w-4"], ["story", "h-4 w-4"], ["post", "h-3.5 w-3.5"]] as const)(
-    "draws no shadow in the %s archetype card, and rings the marker with a wrapper around a dot of %s",
-    (mode, dot) => {
-      const { container } = render(archetypeCard(mode));
-      expect(container.innerHTML).not.toMatch(/shadow/i);
-      const marker = screen.getByTestId("cadence-marker");
-      expect(marker.children).toHaveLength(1);
-      expect(marker.firstElementChild).toHaveClass(...dot.split(" "), "block", "rounded-full", "bg-[#F8FAFC]");
-      expect(marker).toHaveClass("absolute", "top-1/2", "-translate-x-1/2", "-translate-y-1/2", "rounded-full", "bg-[#24223F]", "p-[3px]");
-    },
-  );
-
-  // The review of Task 14 (I-2): the card used to find the zone she is in by dividing the weekly average itself, and a document whose
-  // label was forced could light one zone under a headline that named another. The view gives every place on the track, so the card
-  // divides nothing and lights nothing; the marker says where she is.
-  it("lights no zone, and draws the three alike, whatever the weekly average", () => {
-    for (const perWeek of [0, 1.5, 3, 4.1, 5, 12]) {
-      const { container, unmount } = render(archetypeCard("page", year((doc) => { doc.archetype!.evidence.sessionsPerWeek = perWeek; })));
-      expect(container.querySelector("[data-current]")).toBeNull();
-      for (const segment of container.querySelectorAll("[data-testid='cadence-segment']")) {
-        expect(segment).toHaveClass("bg-[rgba(255,255,255,0.10)]");
-        expect(segment.className).not.toContain("244,114,182");
-      }
-      for (const zone of container.querySelectorAll("[data-testid='cadence-zone']")) {
-        expect(zone).toHaveClass("text-[#CBD5E1]");
-        expect(zone).not.toHaveClass("font-bold");
+  // Spec §8.7, §13: the four bands two by two, each its name and its whole percent at 13 px, the percent a small number's label (Nunito 800, spec
+  // line 664). Only the archetype's own band is in the palette's base, with the colour on it, and the others are its light, with the ink.
+  it("fills all four bands with whole percents that add up to 100, the archetype's own in the base colour", () => {
+    for (const mode of ["page", "story"] as const) {
+      const { unmount } = render(archetypeCard(mode));
+      const grid = screen.getByTestId("band-grid");
+      expect(grid.tagName, mode).toBe("UL");
+      expect(grid, mode).toHaveClass("grid", "grid-cols-2");
+      expect(screen.getByTestId("member-card"), mode).toContainElement(grid);
+      expect(cells().map((cell) => [cell.textContent, cell.dataset.own]), mode).toEqual([
+        ["晨間3%", "false"], ["午後15%", "false"], ["黃金時段57%", "true"], ["深夜25%", "false"],
+      ]);
+      expect(cells().reduce((sum, cell) => sum + Number.parseInt(within(cell).getByText(/%$/).textContent!, 10), 0)).toBe(100);
+      for (const cell of cells()) {
+        const own = cell.dataset.own === "true";
+        expect(cell, mode).toHaveClass("text-[13px]", "rounded-[10px]", "whitespace-nowrap");
+        expect(cell, mode).toHaveClass(...(own ? ["bg-recap-base", "text-recap-on-base"] : ["bg-recap-light", "text-recap-ink"]));
+        expect(cell, mode).not.toHaveClass(...(own ? ["bg-recap-light", "text-recap-ink"] : ["bg-recap-base", "text-recap-on-base"]));
+        const percent = within(cell).getByText(/%$/);
+        expect(percent, mode).toHaveClass("recap-num-label");
+        expect(percent, mode).not.toHaveClass("recap-num");
       }
       unmount();
     }
   });
 
+  // Spec §8.7: a VTuber that no band decided has every band drawn and none in the base, and the site's sentence under them says why.
+  it("marks no band for an allday channel and says so", () => {
+    for (const mode of ["page", "story"] as const) {
+      const { unmount } = render(archetypeCard(mode, edge()));
+      expect(screen.getByRole("heading", { level: 2, name: "全天候 × 高頻" })).toBeInTheDocument();
+      expect(within(screen.getByTestId("member-fields")).getAllByRole("definition").map((value) => value.textContent)).toEqual(["全天候", "高頻 · 每週 6.3 場"]);
+      expect(cells().map((cell) => [cell.textContent, cell.dataset.own]), mode).toEqual([
+        ["晨間12%", "false"], ["午後30%", "false"], ["黃金時段33%", "false"], ["深夜25%", "false"],
+      ]);
+      for (const cell of cells()) expect(cell, mode).toHaveClass("bg-recap-light", "text-recap-ink");
+      const note = screen.getByTestId("allday-note");
+      expect(note.textContent).toBe("每個時段都有播，沒有特別集中在哪一段");
+      expect(note).toHaveClass("text-[13px]", "text-balance", "break-keep");
+      expect(screen.getByTestId("member-card")).toContainElement(note);
+      expect(screen.getByTestId("band-grid").compareDocumentPosition(note) & FOLLOWING).toBeTruthy();
+      expect(note.compareDocumentPosition(screen.getByTestId("cadence-track")) & FOLLOWING).toBeTruthy();
+      unmount();
+    }
+    render(archetypeCard("page"));
+    expect(screen.queryByTestId("allday-note")).toBeNull();
+    expect(screen.queryByText(/每個時段都有播/)).toBeNull();
+  });
+
+  /** The edge year, whose archetype is 全天候, with these shares of the day. */
+  const edgeWith = (morning: number, afternoon: number, prime: number, night: number) => {
+    const doc = yearEdgeDocument();
+    doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
+    return recapContext(doc);
+  };
+
+  // 全天候 says that no band reached its threshold, and not that each band has streams, so the note names the bands that have them, in the order of the day. The
+  // band with none stays on the card at 0%, drawn as the others are. One band that has all of the day is said alone, with nothing after it about none standing out.
+  it("names the bands that an allday channel has streams in, and says of one band alone that it streams only there", () => {
+    for (const mode of ["page", "story"] as const) {
+      const { unmount } = render(archetypeCard(mode, edgeWith(0, 0.3, 0.4, 0.3)));
+      expect(cells().map((cell) => [cell.textContent, cell.dataset.own]), mode).toEqual([
+        ["晨間0%", "false"], ["午後30%", "false"], ["黃金時段40%", "false"], ["深夜30%", "false"],
+      ]);
+      const note = screen.getByTestId("allday-note");
+      expect(note.textContent, mode).toBe("午後、黃金時段和深夜都有播，沒有特別集中在哪一段");
+      expect(note, mode).toHaveClass("text-[13px]", "text-balance", "break-keep");
+      expect(screen.getByTestId("member-card"), mode).toContainElement(note);
+      unmount();
+      render(archetypeCard(mode, edgeWith(0, 0, 0, 1)));
+      expect(cells().map((cell) => [cell.textContent, cell.dataset.own]), mode).toEqual([
+        ["晨間0%", "false"], ["午後0%", "false"], ["黃金時段0%", "false"], ["深夜100%", "false"],
+      ]);
+      expect(screen.getByTestId("allday-note").textContent, mode).toBe("只在深夜播");
+      cleanup();
+    }
+    // A post has no bands and no note, whatever it names.
+    render(archetypeCard("post", edgeWith(0, 0.3, 0.4, 0.3)));
+    expect(screen.queryByTestId("allday-note")).toBeNull();
+  });
+
+  // The note is plain text, and a line of it breaks only after a 「，」 or a 「、」 (`break-keep`), so a run between two such places that is wider than the line runs
+  // out of the card. jsdom lays out no lines, so each run is measured in Huninn's own advances (widthEm) against the line that the note is set on: the member
+  // card, less its 2 px border on each side and the note's 14 px of padding, which is 248 px on a page of 320 px (a card of 280) and 288 px on a page from 360 px
+  // and in a story (a card of 320). The note is 13 px. The note of three bands is 24 em, which is two lines, and the note of four, 18 em, is one. The widest run of
+  // a note is 「午後和黃金時段都有播，」 or 「黃金時段和深夜都有播，」, 11 em, with 105 px to spare at 320 px. The second line of a note of three bands is 19.5 px
+  // more in the member card, which a page grows by and a story's frame has the room for.
+  it.each<[shares: [number, number, number, number], runs: string[]]>([
+    [[0.2, 0.4, 0.4, 0], ["晨間、", "午後和黃金時段都有播，", "沒有特別集中在哪一段"]],
+    [[0, 0.4, 0.3, 0.3], ["午後、", "黃金時段和深夜都有播，", "沒有特別集中在哪一段"]],
+    [[0.3, 0, 0.4, 0.3], ["晨間、", "黃金時段和深夜都有播，", "沒有特別集中在哪一段"]],
+    [[0, 0.5, 0.5, 0], ["午後和黃金時段都有播，", "沒有特別集中在哪一段"]],
+    [[0, 0, 0.5, 0.5], ["黃金時段和深夜都有播，", "沒有特別集中在哪一段"]],
+  ])("keeps each run of the note of the shares %j inside its line, on a page of 320 px, from 360 px and in a story", (shares, runs) => {
+    for (const [where, mode, line] of [["a page of 320 px", "page", 248], ["a page from 360 px", "page", 288], ["a story", "story", 288]] as const) {
+      const { unmount } = render(archetypeCard(mode, edgeWith(...shares)));
+      const note = screen.getByTestId("allday-note");
+      expect(note, where).toHaveClass("text-[13px]");
+      // The runs that the measure reads are the ones that the card writes: the text, cut after each 「，」 and 「、」.
+      const parts = note.textContent!.split(/(?<=[，、])/);
+      expect(parts, where).toEqual(runs);
+      const widest = Math.max(...parts.map(widthEm));
+      expect(widest, where).toBeCloseTo(11, 3);
+      expect(widest * 13, where).toBeLessThan(line);
+      unmount();
+    }
+  });
+
+  // Spec §8.7, §13: the track runs in three zones of one hue, from light to dark (ZONE_FILLS), cut where the view says (0 to 3, 3 to 5 and 5 to 7 sessions
+  // of the track's 7), with a dot of the strong colour in a white ring of 3 px where the weekly average is (the fill stands out on the light and the line,
+  // and the ring on the bar, on every route), and each zone's name at 12 px in the strong colour under its start. No number is on it: the weekly average
+  // is in the field over it, and the thresholds are the about page's, which the card links to. The track says nothing to a screen reader, which has the
+  // field.
+  it("places the weekly average on a three-zone track cut at the rules' thresholds", () => {
+    render(archetypeCard("page"));
+    const track = screen.getByTestId("cadence-track");
+    expect(screen.getByTestId("member-card")).toContainElement(track);
+    const hidden = track.closest("[aria-hidden='true']")!;
+    expect(hidden).not.toBeNull();
+    const zones = within(track).getAllByTestId("cadence-zone");
+    expect(zones.map(growOf)).toEqual(closeToEach([3 / 7, 5 / 7 - 3 / 7, 1 - 5 / 7]));
+    expect(zones.map((zone) => ZONE_FILLS.filter((fill) => zone.classList.contains(fill)))).toEqual([["bg-recap-light"], ["bg-recap-line"], ["bg-recap-bar"]]);
+    expect(zones[0]!.parentElement).toHaveClass("flex", "overflow-hidden", "rounded-[5px]", "h-full");
+    const marker = within(track).getByTestId("cadence-marker");
+    expect(parseFloat(marker.style.left)).toBeCloseTo((4.1 / 7) * 100, 1);
+    expect(marker).toHaveClass("absolute", "h-5", "w-5", "rounded-full", "bg-recap-strong", "border-[3px]", "border-white");
+    expect(marker).not.toHaveClass("bg-recap-base");
+    const labels = within(hidden as HTMLElement).getAllByTestId("cadence-label");
+    expect(labels.map((label) => label.textContent)).toEqual(["隨性", "穩定", "高頻"]);
+    expect(labels.map(growOf)).toEqual(closeToEach([3 / 7, 5 / 7 - 3 / 7, 1 - 5 / 7]));
+    expect(labels[0]!.parentElement).toHaveClass("text-[12px]", "text-recap-strong");
+    for (const label of labels) expect(label).toHaveClass("whitespace-nowrap", "text-left");
+    expect(hidden.textContent).toBe("隨性穩定高頻");
+    expect(hidden.querySelectorAll(".recap-num, .recap-num-label")).toHaveLength(0);
+  });
+
+  // The review of Task 14 (I-2): every place on the track is the view's, so the card divides nothing; and the zones are the same three whatever the weekly
+  // average, which the dot alone shows.
   it("draws the track from what the view gives, and works out no place on it", () => {
     const view = archetypeView(recapContext());
-    // A track of another length and other thresholds than the rules of the document: nothing in the card may say 7, or 3 and 5.
     const given: ArchetypeView = {
       ...view,
-      cadence: {
-        label: "平均每週 6.0 場", position: 0.6, endLabel: "10 場以上",
-        zones: [{ name: "甲", from: 0, start: 0, end: 0.2 }, { name: "乙", from: 2, start: 0.2, end: 0.9 }, { name: "丙", from: 9, start: 0.9, end: 1 }],
+      track: {
+        ...view.track, position: 0.6,
+        zones: [{ name: "甲", start: 0, end: 0.2 }, { name: "乙", start: 0.2, end: 0.9 }, { name: "丙", start: 0.9, end: 1 }],
       },
     };
     render(<ArchetypeCard view={given} mode="page" />);
-    const panel = screen.getByTestId("cadence-panel");
-    expect(within(panel).getAllByTestId("cadence-zone").map((zone) => zone.textContent)).toEqual(["甲", "乙", "丙"]);
-    expect(within(panel).getAllByTestId("cadence-segment").map(growOf)).toEqual(closeToEach([0.2, 0.9 - 0.2, 1 - 0.9]));
-    expect(parseFloat(within(panel).getByTestId("cadence-marker").style.left)).toBe(60);
-    const ticks = within(panel).getAllByTestId("cadence-tick");
-    expect(ticks.map((tick) => tick.textContent)).toEqual(["0", "2", "9", "10 場以上"]);
-    expect(ticks.slice(1, 3).map((tick) => parseFloat(tick.style.left))).toEqual([20, 90]);
-    expect(byWholeText("平均每週 6.0 場")).toBeInTheDocument();
-  });
-
-  it("keeps the marker on the track at both of its ends", () => {
-    for (const [perWeek, left] of [[0, 0], [7, 100], [12, 100]] as const) {
-      const { unmount } = render(archetypeCard("page", year((doc) => { doc.archetype!.evidence.sessionsPerWeek = perWeek; })));
-      expect(parseFloat(screen.getByTestId("cadence-marker").style.left)).toBe(left);
+    expect(screen.getAllByTestId("cadence-zone").map(growOf)).toEqual(closeToEach([0.2, 0.9 - 0.2, 1 - 0.9]));
+    expect(screen.getAllByTestId("cadence-label").map((label) => [label.textContent, growOf(label)])).toEqual([
+      ["甲", expect.closeTo(0.2, 6)], ["乙", expect.closeTo(0.7, 6)], ["丙", expect.closeTo(0.1, 6)],
+    ]);
+    expect(parseFloat(screen.getByTestId("cadence-marker").style.left)).toBe(60);
+    cleanup();
+    for (const [perWeek, left] of [[0, 0], [1.5, 21.43], [4.1, 58.57], [5, 71.43], [7, 100], [12, 100]] as const) {
+      const { container, unmount } = render(archetypeCard("page", year((doc) => { doc.archetype!.evidence.sessionsPerWeek = perWeek; })));
+      expect(parseFloat(screen.getByTestId("cadence-marker").style.left), String(perWeek)).toBe(left);
+      expect(screen.getAllByTestId("cadence-zone").map((zone) => ZONE_FILLS.find((fill) => zone.classList.contains(fill)))).toEqual([...ZONE_FILLS]);
+      expect(container.querySelector("[data-current]")).toBeNull();
       unmount();
     }
   });
 
-  it("draws a VTuber who streams all day as a bar of the four parts of it, each named with its percent", () => {
-    render(archetypeCard("page", year((doc) => {
-      doc.archetype!.time = "allday";
-      doc.archetype!.evidence.shares = { morning: 0.24, afternoon: 0.26, prime: 0.27, night: 0.23 };
-    })));
-    expect(screen.getByRole("heading", { name: "全天候 × 穩定" })).toBeInTheDocument();
-    const panel = screen.getByTestId("time-panel");
-    const segments = within(panel).getAllByTestId("allday-segment");
-    expect(segments.map((segment) => segment.style.flexGrow)).toEqual(["24", "26", "27", "23"]);
-    expect(segments.map((segment) => segment.getAttribute("data-band"))).toEqual(["晨間", "午後", "黃金時段", "深夜"]);
-    expect(within(panel).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["晨間 24%", "午後 26%", "黃金時段 27%", "深夜 23%"]);
-    // Ruling R38: the shares are counters like the percent of the band, so they are set in tabular figures.
-    for (const item of within(panel).getAllByRole("listitem")) expect(item).toHaveClass("tabular-nums");
-    expect(within(panel).getByText("每個時段都有播，沒有特別集中在哪一段")).toBeInTheDocument();
-    expect(within(panel).queryByTestId("threshold-tick")).toBeNull();
+  // WebKit draws a whole share image at low resolution when anything in it has a box-shadow, so the dot's white ring is its border, inside its 20 px.
+  it.each(MODES)("rings the dot with a border and draws no shadow, in the %s", (mode) => {
+    const { container } = render(archetypeCard(mode, edge()));
+    expect(container.innerHTML).not.toMatch(/shadow/i);
+    const marker = screen.getByTestId("cadence-marker");
+    expect(marker.children).toHaveLength(0);
+    expect(marker).toHaveClass("h-5", "w-5", "border-[3px]", "border-white");
   });
 
-  it("adds the capsule 「歌回系」 under the headline for a VTuber who sings in most of her streams, and no other", () => {
-    const sings = render(archetypeCard("page", year((doc) => { doc.archetype!.flavor = "karaoke"; })));
-    expect(screen.getByText("歌回系")).toHaveClass("rounded-[28px]");
-    sings.unmount();
-    render(archetypeCard("page"));
-    expect(screen.queryByText("歌回系")).toBeNull();
-  });
-
-  it("links the footer's 統計方式 to the archetype's part of the page that says how it is told", () => {
-    render(archetypeCard("page"));
-    const link = screen.getByRole("link", { name: "統計方式" });
-    expect(link).toHaveAttribute("href", "/recap/about#archetype");
-    expect(link.parentElement?.textContent).toBe("怎麼分的，統計方式裡有寫。");
-    expect(link.parentElement).toHaveClass("text-balance");
-  });
-
-  it("draws the story image with the stretch and both panels, and no footer", () => {
-    const { container } = render(archetypeCard("story"));
-    expect(screen.getByRole("heading", { name: "黃金時段 × 穩定" })).toHaveClass("text-[40px]");
-    expect(byWholeText("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。")).toBeInTheDocument();
-    expect(screen.getByTestId("time-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("cadence-panel")).toBeInTheDocument();
-    expect(screen.queryByText(/怎麼分的/)).toBeNull();
-    expect(container.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
-  });
-
-  it("draws the post image with a headline of one line and the same two panels, smaller", () => {
-    render(archetypeCard("post"));
-    expect(screen.getByRole("heading", { name: "黃金時段 × 穩定" })).toHaveClass("whitespace-nowrap", "text-[28px]");
-    expect(byWholeText("看的是 10/1 到 12/31 的直播。")).toBeInTheDocument();
-    expect(screen.getByTestId("time-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("cadence-panel")).toBeInTheDocument();
-    expect(screen.queryByText(/怎麼分的/)).toBeNull();
-  });
-
-  // UI §7.3: a post leaves out the second part of the note under the headline. For the stretch that is what it adds after the comma,
-  // that both platforms had data in it, which is a line of the 20 px the post does not have to spare (the type is 316 px of 306).
-  it("leaves out what the sentence of the stretch says after its comma in the post, and keeps the whole sentence in the story", () => {
-    const post = render(archetypeCard("post"));
-    expect(screen.queryByText(/這段期間兩個平台都有資料/)).toBeNull();
-    post.unmount();
-    render(archetypeCard("story"));
-    expect(byWholeText("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。")).toBeInTheDocument();
-  });
-
-  it("keeps a sentence of the stretch that has no comma as it is in the post", () => {
-    const whole = render(archetypeCard("post", year((doc) => { doc.archetype!.window.from = doc.period.from; })));
-    expect(byWholeText("看的是這一年所有的直播。")).toBeInTheDocument();
-    whole.unmount();
-    render(archetypeCard("post", year((doc) => { doc.coverage.twitch = null; })));
-    expect(byWholeText("看的是 10/1 到 12/31 的直播。")).toBeInTheDocument();
-  });
-
-  it("puts the weekly average on the line of the name of its panel in the post, to save the line, and under the name in the others", () => {
-    const sits = (mode: "page" | "story" | "post") => {
-      const { unmount } = render(archetypeCard(mode));
-      const header = within(screen.getByTestId("cadence-panel")).getByText("節奏").parentElement!;
-      const beside = header.contains(byWholeText("平均每週 4.1 場"));
+  // Spec §8.7: a VTuber who sings in most of her streams has the 歌回系 sticker on the card's top-right corner, in the ink on the sticker yellow, tilted
+  // 6° as the 收藏卡's is. It is placed against the card's box and not inside the card, which clips what it holds to its round corners, and it is read
+  // right after the headline, as the 收藏卡's is after the title. It is a fact, so the images have it too.
+  it("sticks 歌回系 on a karaoke channel's card", () => {
+    for (const mode of MODES) {
+      const { unmount } = render(archetypeCard(mode, edge()));
+      const sticker = screen.getByTestId("archetype-sticker");
+      expect(sticker.textContent, mode).toBe("歌回系");
+      expect(sticker, mode).toHaveClass("absolute", "rotate-[6deg]", "rounded-full", "bg-[#FDE68A]", "text-recap-ink", "text-[13px]", "whitespace-nowrap");
+      const card = screen.getByTestId("member-card");
+      expect(card, mode).not.toContainElement(sticker);
+      expect(sticker.parentElement, mode).toContainElement(card);
+      expect(sticker.parentElement, mode).toHaveClass("relative");
+      expect(screen.getByRole("heading", { level: 2 }).compareDocumentPosition(sticker) & FOLLOWING, mode).toBeTruthy();
+      expect(sticker.compareDocumentPosition(card) & FOLLOWING, mode).toBeTruthy();
       unmount();
-      return beside;
-    };
-    expect([sits("page"), sits("story"), sits("post")]).toEqual([false, false, true]);
+    }
+    const singer = render(archetypeCard("page", year((doc) => { doc.archetype!.flavor = "karaoke"; })));
+    expect(screen.getByTestId("archetype-sticker").textContent).toBe("歌回系");
+    singer.unmount();
+    for (const mode of MODES) {
+      const { unmount } = render(archetypeCard(mode));
+      expect(screen.queryByTestId("archetype-sticker"), mode).toBeNull();
+      expect(screen.queryByText("歌回系"), mode).toBeNull();
+      unmount();
+    }
   });
 
-  it("draws each panel as a panel of the night, 22 px round, with its small words in #CBD5E1 and never in #A5B4CB", () => {
-    const { container } = render(archetypeCard("page"));
-    for (const id of ["time-panel", "cadence-panel"]) expect(screen.getByTestId(id)).toHaveClass("rounded-[22px]", ...PANEL.split(" "));
-    for (const id of ["time-panel", "cadence-panel"]) expect(screen.getByTestId(id).innerHTML).not.toContain("A5B4CB");
-    expect(container.innerHTML).toContain("A5B4CB");
+  // Spec §8.7, §11: the page says which stretch was looked at, at 13 px in the strong colour and broken after its comma, and under it the link to how
+  // the archetype is told, the whole sentence, underlined. An image carries facts and not what was counted, so a story has neither; a post, which drops the
+  // bands as well (§11), has the lead, the headline and the card with its two fields and its track.
+  it("says the window and links the rules on the page only; a post also drops the bands", () => {
+    render(archetypeCard("page"));
+    const stretch = screen.getByTestId("archetype-window");
+    expect(byWholeText("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。")).toBe(stretch);
+    expect(stretch).toHaveClass("text-balance", "break-keep");
+    expect(stretch.parentElement).toHaveClass("text-[13px]", "text-recap-strong");
+    expect(screen.getByTestId("member-card").compareDocumentPosition(stretch) & FOLLOWING).toBeTruthy();
+    // The break is right after the comma: the first clause is the first line, and both platforms' data the second.
+    const lines = stretch.innerHTML.split("<br>");
+    expect(lines).toHaveLength(2);
+    const before = document.createElement("p");
+    before.innerHTML = lines[0]!;
+    expect(before.textContent).toBe("看的是 10/1 到 12/31 的直播，");
+    const link = screen.getByRole("link", { name: "怎麼分的，統計方式裡有寫。" });
+    expect(link).toHaveAttribute("href", "/recap/about#archetype");
+    expect(link).toHaveClass("underline");
+    expect(stretch.compareDocumentPosition(link) & FOLLOWING).toBeTruthy();
+    expect(stretch).not.toContainElement(link);
+    cleanup();
+    // A stretch with no comma is one line: there is nothing to break after.
+    render(archetypeCard("page", edge()));
+    expect(byWholeText("看的是 3/15 到 12/31 的直播。")).toBe(screen.getByTestId("archetype-window"));
+    expect(screen.getByTestId("archetype-window").querySelector("br")).toBeNull();
+    cleanup();
+    for (const ctx of [recapContext(), edge()]) {
+      const story = render(archetypeCard("story", ctx));
+      expect(screen.queryByTestId("archetype-window")).toBeNull();
+      expect(story.container.textContent).not.toMatch(/看的是|怎麼分的/);
+      expect(screen.queryAllByRole("link")).toHaveLength(0);
+      expect(screen.getByTestId("band-grid")).toBeInTheDocument();
+      story.unmount();
+      const post = render(archetypeCard("post", ctx));
+      expect(screen.queryByTestId("archetype-window")).toBeNull();
+      expect(post.container.textContent).not.toMatch(/看的是|怎麼分的/);
+      expect(screen.queryAllByRole("link")).toHaveLength(0);
+      expect(screen.queryByTestId("band-grid")).toBeNull();
+      expect(screen.queryByTestId("allday-note")).toBeNull();
+      expect(post.container.textContent).not.toMatch(/%/);
+      expect(screen.getByTestId("member-fields")).toBeInTheDocument();
+      expect(screen.getByTestId("cadence-track")).toBeInTheDocument();
+      post.unmount();
+    }
+  });
+
+  // Review Focus 3, as the 集點冊's title bar sets a name: every name that is published is set whole, up to the longest (NAME_22), a step smaller
+  // when it is wider than 7 full-width characters, and takes a second line between its words where the first is not enough, which makes the bar taller.
+  // Only a name beyond the longest, NAME_BEYOND's 40 characters, is cut, to two lines, with the whole title in `title` and the cut text holding nothing but
+  // text. The lead is the other cards' (NameLead): whole for every published name, 14 px in a post for a wider one, and cut only beyond the longest.
+  it.each(MODES)("keeps the longest published name whole in the title bar, broken between words, and cuts one beyond it, in the %s", (mode) => {
+    const [full, long] = { page: ["text-[18px]", "text-[18px]"], story: ["text-[18px]", "text-[18px]"], post: ["text-[15px]", "text-[14px]"] }[mode];
+    for (const [name, size, titleSize] of [["汐月ミナ", full!, "text-[14px]"], [NAME_22, long!, "text-[12px]"]] as const) {
+      const { unmount } = render(archetypeCard(mode, named(name)));
+      const lead = screen.getByTestId("archetype-lead");
+      expect(lead.textContent, name).toBe(`2026 年，${name}的直播型態是`);
+      expect(lead.className.match(/text-\[\d+px\]/g), name).toEqual([size]);
+      expect(lead.className, name).not.toMatch(/line-clamp/);
+      expect(lead, name).not.toHaveAttribute("title");
+      const title = screen.getByTitle(`${name} 型態卡`);
+      expect(title.textContent, name).toBe(`${name.replace(" /", "\u00a0/")} 型態卡`);
+      expect(title.className.match(/text-\[\d+px\]/g), name).toEqual([titleSize]);
+      expect(title, name).toHaveClass("min-w-0", ...HEADLINE.split(" "));
+      expect(title.className, name).not.toMatch(/truncate|line-clamp|text-ellipsis|overflow-|whitespace-/);
+      const bar = screen.getByTestId("member-bar");
+      expect(bar.className, name).toMatch(/(?:^|\s)min-h-/);
+      expect(bar.className, name).not.toMatch(/(?:^|\s)h-\d/);
+      unmount();
+    }
+    render(archetypeCard(mode, named(NAME_BEYOND)));
+    const lead = screen.getByTestId("archetype-lead");
+    expect(lead).toHaveClass(long!, mode === "post" ? "line-clamp-1" : "line-clamp-2");
+    expect(lead).toHaveAttribute("title", `2026 年，${NAME_BEYOND}的直播型態是`);
+    expect(lead.childElementCount).toBe(0);
+    const title = screen.getByTitle(`${NAME_BEYOND} 型態卡`);
+    expect(title).toHaveClass("text-[12px]", "line-clamp-2", ...HEADLINE.split(" "));
+    expect(title.childElementCount).toBe(0);
+    expect(title.textContent).toBe(`${NAME_BEYOND.replace(" /", "\u00a0/")} 型態卡`);
+    // Nothing else of the card changes for the name.
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("黃金時段 × 穩定");
+  });
+
+  // Spec §6: the mockup's gold star stands on the card's top edge near its right end, for the eye alone. A karaoke channel's sticker has that corner,
+  // so the star stands to the left of it there.
+  it("stands the mockup's gold star on the card's top edge, left of the sticker where there is one", () => {
+    for (const mode of MODES) {
+      for (const [ctx, at] of [[recapContext(), "right-[14px]"], [edge(), "right-[78px]"]] as const) {
+        const { container, unmount } = render(archetypeCard(mode, ctx));
+        expectSparkles(container, 1, 1, mode);
+        const star = container.querySelector("[data-sparkle]")!;
+        expect(star, mode).toHaveAttribute("aria-hidden", "true");
+        expect(star.getAttribute("width"), mode).toBe("22");
+        expect(star.getAttribute("style"), mode).toMatch(/fill:\s*(?:#FBBF24|rgb\(251,\s*191,\s*36\))/i);
+        expect(star, mode).toHaveClass("absolute", "-top-[22px]", at);
+        expect(star.parentElement, mode).toContainElement(screen.getByTestId("member-card"));
+        unmount();
+      }
+    }
+  });
+
+  // Spec §12: no text under 11 px on the page, or under 10 px in an image, where a pixel is three of the picture.
+  it.each(MODES)("sets no text under the least size, in the %s", (mode) => {
+    for (const ctx of [recapContext(), edge(), named(NAME_BEYOND), named(NAME_22, yearEdgeDocument())]) {
+      const { container, unmount } = render(archetypeCard(mode, ctx));
+      expectNoTextUnder(container, mode === "page" ? 11 : 10, mode);
+      unmount();
+    }
+  });
+
+  // The colours of the card are the roles of the palette, whatever the palette; the only ones it writes itself are the sticker yellow of the sticker,
+  // the gold of the star, and white. Spec §12: no bold, and a share image has no shadow, no backdrop, no blend and no clipped gradient.
+  it.each(MODES)("is made of the palette's roles and the fixed colours alone, with nothing an image cannot draw, in the %s", (mode) => {
+    for (const ctx of [recapContext(), edge()]) {
+      const { container, unmount } = render(archetypeCard(mode, ctx));
+      expectOnlyRolesAndFixedColours(container);
+      expectImageSafe(container, mode);
+      unmount();
+    }
+  });
+
+  it("is the card the deck draws for the archetype, on the light surface", () => {
+    const ctx = recapContext();
+    const view = cardViews(ctx).find((candidate) => candidate.id === "archetype")!;
+    expect(surfaceOf(view)).toBe("light");
+    render(<CardBody view={view} mode="page" ctx={ctx} />);
+    expect(screen.getByTestId("archetype")).toHaveClass("text-surface-fg");
+    expect(screen.getByTestId("member-card")).toBeInTheDocument();
   });
 });
 
@@ -2026,7 +2231,10 @@ describe("the five cards together", () => {
         ...base, ["debut", year((doc) => { doc.milestones = [{ type: "debut", date: "2026-06-01", years: 0, stream: null }]; })],
         ["the edge year", recapContext(yearEdgeDocument())], ["the debut year", recapContext(yearDebutDocument())],
       ];
-      case "archetype": return [...base, ["allday", year((doc) => { doc.archetype!.time = "allday"; doc.archetype!.flavor = "karaoke"; })]];
+      case "archetype": return [
+        ...base, ["allday", year((doc) => { doc.archetype!.time = "allday"; doc.archetype!.flavor = "karaoke"; })],
+        ["the edge year", recapContext(yearEdgeDocument())], ["no avatar", year((doc) => { doc.channel.avatar = null; })],
+      ];
       default: return [...base, ["seven", year((doc) => { doc.badges!.push({ id: "marathon", tier: 1, value: 744, from: null, to: null }); })]];
     }
   };
@@ -2041,11 +2249,8 @@ describe("the five cards together", () => {
         return texts;
       });
       expect(story!.filter((text) => !page!.includes(text))).toEqual([]);
-      // A sentence that the post cuts short after its first clause (the stretch of the type, 「…的直播，這段期間…」 to 「…的直播。」) shows
-      // less than the story's whole sentence: its words are the story's, and its period closes the clause.
       // A spine that the post's shorter book cuts sooner (「Mine…」 to the story's 「Minecr…」) is the same name, with less of it.
       const lessThanStory = (text: string) => story!.includes(text)
-        || (text.endsWith("。") && story!.some((other) => other.startsWith(text.slice(0, -1))))
         || (text.endsWith("…") && story!.some((other) => other.endsWith("…") && other.startsWith(text.slice(0, -1))));
       expect(post!.filter((text) => !lessThanStory(text))).toEqual([]);
     }
@@ -2061,12 +2266,21 @@ describe("the five cards together", () => {
     }
   });
 
-  // An image of a card is captured from a stage off the screen, where a picture that waits to come near it is never asked for.
-  it.each(Object.keys(CARDS))("draws no picture in the %s card, which a share image would have to wait for", (id) => {
-    for (const [, ctx] of contexts(id)) {
+  // An image of a card is captured from a stage off the screen, where a picture that waits to come near it is never asked for: so the page loads its
+  // pictures late, and an image at once. The archetype's member card has the avatar (release 2's Task 9), and a channel with none has its initial
+  // there; the other cards draw no picture.
+  const PICTURES: Record<string, number> = { series: 0, platforms: 0, milestones: 0, archetype: 1, badges: 0 };
+  it.each(Object.keys(CARDS))("loads the pictures of the %s card late on the page, and at once in an image", (id) => {
+    for (const [name, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));
-        expect(container.querySelectorAll("img, picture, video, canvas, iframe")).toHaveLength(0);
+        expect(container.querySelectorAll("picture, video, canvas, iframe"), name).toHaveLength(0);
+        const pictures = [...container.querySelectorAll("img")];
+        expect(pictures, name).toHaveLength(ctx.doc.channel.avatar === null ? 0 : PICTURES[id]!);
+        for (const picture of pictures) {
+          if (mode === "page") expect(picture, name).toHaveAttribute("loading", "lazy");
+          else expect(picture, name).not.toHaveAttribute("loading", "lazy");
+        }
         unmount();
       }
     }
@@ -2104,9 +2318,9 @@ describe("the five cards together", () => {
     }
   });
 
-  // The series, the platforms and the milestones are redrawn (release 2's Tasks 6, 7 and 8), with no bold anywhere (spec §12), and their big words are
-  // tested with them.
-  it.each(Object.keys(CARDS).filter((id) => !["series", "platforms", "milestones"].includes(id)))("sets the headline of the %s card as every headline is set", (id) => {
+  // The series, the platforms, the milestones and the archetype are redrawn (release 2's Tasks 6 to 9), with no bold anywhere (spec §12), and their big
+  // words are tested with them.
+  it.each(Object.keys(CARDS).filter((id) => !["series", "platforms", "milestones", "archetype"].includes(id)))("sets the headline of the %s card as every headline is set", (id) => {
     for (const [, ctx] of contexts(id)) {
       for (const mode of MODES) {
         const { unmount } = render(CARDS[id]!(ctx, mode));
@@ -2156,18 +2370,20 @@ describe("the five cards together", () => {
     const { container } = render(CARDS[id]!(recapContext(), "page"));
     const links = [...container.querySelectorAll("a")];
     expect(links.length).toBeGreaterThan(0);
-    for (const link of links) expect(link.className).toMatch(/-my-3/);
-    for (const link of links) expect(link.className).toMatch(/py-3/);
+    for (const link of links) expect(link.className).toMatch(/(^|\s)-my-(3|3\.5|4)(\s|$)/);
+    for (const link of links) expect(link.className).toMatch(/(^|\s)py-(3|3\.5|4)(\s|$)/);
   });
 
   // A link of 12 px words is 16 px high (measured in Chromium), so 12 px of padding above and below makes a link of 40 px and 14 px makes
-  // 44. The padding above and below an inline link is no part of the line, so this moves nothing. A padding at its sides would: it is
-  // room inside the sentence, a gap on each side of 「統計方式」 (the review of Task 14, M-4), so the link has none.
-  it.each(["archetype", "badges"])("gives the footer link of the %s page 14 px of padding above and below, for 44 px, and none at its sides", (id) => {
+  // 44. The archetype's sentence is Huninn at 13 px, whose inline box is 14 px high (measured in Chromium, release 2's Task 9): 14 px of
+  // padding made it 42, so it has 16 px, for 46. The padding above and below an inline link is no part of the line, so this moves nothing.
+  // A padding at its sides would: it is room inside the sentence, a gap on each side of 「統計方式」 (the review of Task 14, M-4), so the
+  // link has none.
+  it.each([["archetype", "4"], ["badges", "3.5"]])("gives the footer link of the %s page enough padding above and below for 44 px, and none at its sides", (id, pad) => {
     const { container } = render(CARDS[id]!(recapContext(), "page"));
     const links = [...container.querySelectorAll("a")];
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveClass("py-3.5", "-my-3.5");
+    expect(links[0]).toHaveClass(`py-${pad}`, `-my-${pad}`);
     expect(links[0]!.className).not.toMatch(/(^|\s)(p|px|pl|pr|ps|pe)-/);
   });
 });
@@ -2691,7 +2907,7 @@ describe("the card body", () => {
     card.unmount();
     card = drawn("archetype");
     expect(screen.getByRole("heading", { name: "黃金時段 × 穩定" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about#archetype");
+    expect(screen.getByRole("link", { name: "怎麼分的，統計方式裡有寫。" })).toHaveAttribute("href", "/recap/about#archetype");
     card.unmount();
     drawn("badges");
     expect(screen.getByTestId("badge-grid")).toHaveAttribute("data-columns", "2");

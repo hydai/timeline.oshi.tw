@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Badge, BadgeId, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
-import { CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, titleOf } from "@/lib/recap/views/title";
+import { CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, bandPercents, titleOf } from "@/lib/recap/views/title";
 import * as labels from "@/lib/recap/views/labels";
 import {
   archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView, type CardView, type SummaryView,
 } from "@/lib/recap/views/labels";
-import { RULES, monthDocument, recapContext, recapIndex, twitch, yearDocument } from "../fixtures/recap";
+import { NAME_22, RULES, monthDocument, recapContext, recapIndex, twitch, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 import { untitledMonthDocument } from "./untitled-month";
 
@@ -51,31 +51,24 @@ const NAMED: [Partial<Badge>, string, string][] = [
 ];
 
 describe("the archetype card", () => {
-  it("names the archetype by its two axes, and marks the deciding time band against its threshold", () => {
-    const arch = archetypeView(recapContext());
-    expect(arch).toMatchObject({ label: "型態", headline: "黃金時段 × 穩定", flavor: null,
-      window: "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。",
-      time: { kind: "band", name: "黃金時段", percent: 57, threshold: 50, note: "50% 以上就算黃金時段" },
-      footer: "怎麼分的，統計方式裡有寫。", aboutHref: "/recap/about#archetype" });
-    expect(arch.cadence).toEqual({ label: "平均每週 4.1 場", position: 4.1 / 7, endLabel: "7 場以上",
-      zones: [
-        { name: "隨性", from: 0, start: 0, end: 3 / 7 },
-        { name: "穩定", from: 3, start: 3 / 7, end: 5 / 7 },
-        { name: "高頻", from: 5, start: 5 / 7, end: 1 },
-      ] });
-    const allday = yearDocument(); allday.archetype!.time = "allday";
-    expect(archetypeView(recapContext(allday)).time).toEqual({ kind: "allday", note: "每個時段都有播，沒有特別集中在哪一段",
-      shares: [{ name: "晨間", percent: 3 }, { name: "午後", percent: 15 }, { name: "黃金時段", percent: 57 }, { name: "深夜", percent: 25 }] });
-    const whole = yearDocument(); whole.archetype!.window.from = "2026-01-01";
-    expect(archetypeView(recapContext(whole)).window).toBe("看的是這一年所有的直播。");
-    const singer = yearDocument(); singer.archetype!.flavor = "karaoke";
-    expect(archetypeView(recapContext(singer)).flavor).toBe("歌回系");
-  });
-
-  it("is the view of the archetype card, and its headline is what the share text says", () => {
-    const arch = archetypeView(recapContext());
-    expect(arch.id).toBe("archetype");
-    expect(arch.shareLine).toBe("黃金時段 × 穩定");
+  // Spec §8.7: the lead says when and who and leads into the headline, the archetype by its two axes, which is what a share says. The member card
+  // has the name and the year in its title bar, the avatar, and two fields: the band of the day and the cadence with the weekly average.
+  it("leads into the archetype and carries it on a member card dated 2026", () => {
+    expect(archetypeView(recapContext())).toMatchObject({
+      id: "archetype", label: "型態", headline: "黃金時段 × 穩定", shareLine: "黃金時段 × 穩定",
+      lead: "2026 年，汐月ミナ的直播型態是",
+      title: "汐月ミナ 型態卡", stamp: "2026", name: "汐月ミナ", avatar: "https://yt3.ggpht.com/mina-fictional=s800",
+      time: "黃金時段", cadence: "穩定 · 每週 4.1 場",
+      footer: "怎麼分的，統計方式裡有寫。", aboutHref: "/recap/about#archetype",
+    });
+    expect(archetypeView(recapContext(yearEdgeDocument()))).toMatchObject({ headline: "全天候 × 高頻", time: "全天候", cadence: "高頻 · 每週 6.3 場" });
+    // The name is the VTuber's display name, whole, in the lead and the title bar alike; a channel with no avatar has none to give.
+    const other = yearDocument();
+    other.channel.displayName = NAME_22;
+    other.channel.avatar = null;
+    expect(archetypeView(recapContext(other))).toMatchObject({
+      lead: `2026 年，${NAME_22}的直播型態是`, title: `${NAME_22} 型態卡`, name: NAME_22, avatar: null,
+    });
   });
 
   it("names the axes the way the card says them", () => {
@@ -85,56 +78,243 @@ describe("the archetype card", () => {
     expect(archetypeName({ ...archetype, time: "allday", cadence: "high" })).toBe("全天候 × 高頻");
     expect(archetypeName({ ...archetype, time: "morning", cadence: "casual" })).toBe("晨間 × 隨性");
     const casual = yearDocument(); casual.archetype!.time = "night"; casual.archetype!.cadence = "casual";
-    expect(archetypeView(recapContext(casual)).headline).toBe("深夜 × 隨性");
+    expect(archetypeView(recapContext(casual))).toMatchObject({ headline: "深夜 × 隨性", time: "深夜", cadence: "隨性 · 每週 4.1 場" });
   });
 
-  it.each([
-    ["morning", "晨間", 3, 15, "15% 以上就算晨間"],
-    ["afternoon", "午後", 15, 35, "35% 以上就算午後"],
-    ["prime", "黃金時段", 57, 50, "50% 以上就算黃金時段"],
-    ["night", "深夜", 25, 35, "35% 以上就算深夜"],
-  ] as const)("marks the %s band with its own share and its own threshold", (axis, name, percent, threshold, note) => {
-    const doc = yearDocument(); doc.archetype!.time = axis;
-    expect(archetypeView(recapContext(doc)).time).toEqual({ kind: "band", name, percent, threshold, note });
-  });
-
-  it("rounds a share to the nearest whole percent, a half going up, and a threshold likewise", () => {
-    const percentOf = (share: number) => {
-      const doc = yearDocument(); doc.archetype!.evidence.shares.prime = share;
-      return archetypeView(recapContext(doc)).time;
-    };
-    // 0.575 is stored a hair under itself, so 0.575 * 100 comes out 57.49999999999999.
-    expect(percentOf(0.575)).toMatchObject({ percent: 58 });
-    expect(percentOf(0.574)).toMatchObject({ percent: 57 });
-    expect(percentOf(0.5)).toMatchObject({ percent: 50 });
-    expect(percentOf(0)).toMatchObject({ percent: 0 });
-    const odd = yearDocument(); odd.archetype!.rules.time.prime = 0.575;
-    expect(archetypeView(recapContext(odd)).time).toMatchObject({ threshold: 58 });
-  });
-
-  it("reads the thresholds from the document's own rules, not from numbers of its own", () => {
-    const strict = yearDocument();
-    strict.archetype!.rules = { time: { morning: 0.2, night: 0.4, afternoon: 0.4, prime: 0.6 }, cadence: { steady: 2, high: 4 } };
-    const view = archetypeView(recapContext(strict));
-    expect(view.time).toMatchObject({ threshold: 60, note: "60% 以上就算黃金時段" });
-    expect(view.cadence.zones).toEqual([
-      { name: "隨性", from: 0, start: 0, end: 2 / 7 },
-      { name: "穩定", from: 2, start: 2 / 7, end: 4 / 7 },
-      { name: "高頻", from: 4, start: 4 / 7, end: 1 },
-    ]);
-  });
-
-  // The review of Task 14 (I-2): where the zones, the marker and the end of the track lie is the view's, as fractions of the track from
-  // 0 at its left end to 1 at its right, so that the card draws what it is given and divides nothing of its own.
-  describe("the cadence track", () => {
+  // The review of Task 14 (I-2): the name of the cadence is the archetype's own, which the Worker decided; the weekly average says how often, and the
+  // view works out no name from it.
+  it("names the cadence by the archetype's own, and writes the weekly average with one decimal", () => {
     const cadenceOf = (change: (doc: ReturnType<typeof yearDocument>) => void) => {
       const doc = yearDocument();
       change(doc);
       return archetypeView(recapContext(doc)).cadence;
     };
+    expect(cadenceOf(() => {})).toBe("穩定 · 每週 4.1 場");
+    expect(cadenceOf((doc) => { doc.archetype!.cadence = "high"; })).toBe("高頻 · 每週 4.1 場");
+    expect(cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = 4; })).toBe("穩定 · 每週 4.0 場");
+    expect(cadenceOf((doc) => { doc.archetype!.cadence = "casual"; doc.archetype!.evidence.sessionsPerWeek = 2.04; })).toBe("隨性 · 每週 2.0 場");
+    // 4.05 is stored a hair under itself; a half still goes up.
+    expect(cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = 4.05; })).toBe("穩定 · 每週 4.1 場");
+    expect(cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = 4.04; })).toBe("穩定 · 每週 4.0 場");
+    expect(cadenceOf((doc) => { doc.archetype!.cadence = "high"; doc.archetype!.evidence.sessionsPerWeek = 6.25; })).toBe("高頻 · 每週 6.3 場");
+    expect(cadenceOf((doc) => { doc.archetype!.cadence = "high"; doc.archetype!.evidence.sessionsPerWeek = 9.2; })).toBe("高頻 · 每週 9.2 場");
+  });
+
+  // All four bands, in the order of the day, each a whole percent of the thousandths that the Worker wrote, which add up to 100 (largestRemainder,
+  // as the platform bar's do), and the band that decided the archetype is its own.
+  it("fills all four bands with whole percents that add up to 100, the archetype's own marked", () => {
+    expect(archetypeView(recapContext()).bands).toEqual([
+      { name: "晨間", percent: "3%", own: false }, { name: "午後", percent: "15%", own: false },
+      { name: "黃金時段", percent: "57%", own: true }, { name: "深夜", percent: "25%", own: false },
+    ]);
+    for (const [axis, name] of [["morning", "晨間"], ["afternoon", "午後"], ["prime", "黃金時段"], ["night", "深夜"]] as const) {
+      const doc = yearDocument(); doc.archetype!.time = axis;
+      expect(archetypeView(recapContext(doc)).bands.filter((band) => band.own).map((band) => band.name), axis).toEqual([name]);
+    }
+    const percentsOf = (morning: number, afternoon: number, prime: number, night: number) => {
+      const doc = yearDocument(); doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
+      return archetypeView(recapContext(doc)).bands.map((band) => band.percent);
+    };
+    expect(percentsOf(0.25, 0.25, 0.25, 0.25)).toEqual(["25%", "25%", "25%", "25%"]);
+    // Rounding each one alone would give 13, 13, 38 and 38, which is 102. The spare points go by the largest fractions, the earlier one first.
+    expect(percentsOf(0.125, 0.125, 0.375, 0.375)).toEqual(["13%", "13%", "37%", "37%"]);
+    // The shares the Worker writes are rounded to thousandths, so they can add up to a little under or over 1.
+    expect(percentsOf(0.1, 0.2, 0.3, 0.399)).toEqual(["10%", "20%", "30%", "40%"]);
+    expect(percentsOf(0.334, 0.334, 0.167, 0.167)).toEqual(["33%", "33%", "17%", "17%"]);
+    const tables: [number, number, number, number][] = [
+      [0.03, 0.15, 0.57, 0.25], [0.12, 0.3, 0.33, 0.25], [0.2, 0.3, 0.3, 0.2], [0.001, 0.499, 0.4, 0.1], [0.333, 0.333, 0.167, 0.166],
+    ];
+    for (const shares of tables) {
+      expect(percentsOf(...shares).reduce((sum, percent) => sum + Number.parseInt(percent, 10), 0), shares.join()).toBe(100);
+    }
+  });
+
+  // Spec §8.7: a channel that no band decided has every band drawn and none marked, and the site's sentence says why.
+  it("marks no band for an allday channel and says so", () => {
+    const edge = archetypeView(recapContext(yearEdgeDocument()));
+    expect(edge.bands).toEqual([
+      { name: "晨間", percent: "12%", own: false }, { name: "午後", percent: "30%", own: false },
+      { name: "黃金時段", percent: "33%", own: false }, { name: "深夜", percent: "25%", own: false },
+    ]);
+    expect(edge.alldayNote).toBe("每個時段都有播，沒有特別集中在哪一段");
+    for (const axis of ["morning", "afternoon", "prime", "night"] as const) {
+      const doc = yearDocument(); doc.archetype!.time = axis;
+      expect(archetypeView(recapContext(doc)).alldayNote, axis).toBeNull();
+    }
+  });
+
+  // 全天候 says that no band reached its threshold (morning 0.15, night 0.35, afternoon 0.35, prime 0.5), and not that each band has streams: a channel can have
+  // none in a band. The note under the bands names the bands that have streams, in the order of the day, with 「和」 before the last, and says 「沒有特別集中在哪一段」
+  // after them, as no band reached its threshold. A band that has streams is one that the card shows above 0%. An operator's override sets 全天候 whatever the
+  // shares are, so a band can be at its threshold or over it: the note then names the bands alone, and says that none stands out only where every band is under
+  // its threshold. A document that is not overridden is the rule's own, judged on the shares before they were rounded to thousandths, and keeps the clause whatever
+  // the written shares are. A row of the tables below that has a band over its threshold is a document that only an override makes, as the rule would have
+  // named that band, so it is overridden; a row with every band under its threshold is not.
+  describe("the note under the bands of a channel that no band decided", () => {
+    type Shares = [morning: number, afternoon: number, prime: number, night: number];
+
+    /** The edge year's document, whose archetype is 全天候, with these shares of the day, made by an operator's override of the labels or not. */
+    const docWith = ([morning, afternoon, prime, night]: Shares, overridden: boolean) => {
+      const doc = yearEdgeDocument();
+      doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
+      doc.archetype!.overridden = overridden;
+      return doc;
+    };
+    const viewWith = (shares: Shares, overridden: boolean) => archetypeView(recapContext(docWith(shares, overridden)));
+
+    it.each<[shares: Shares, overridden: boolean, note: string]>([
+      [[0.12, 0.3, 0.33, 0.25], false, "每個時段都有播，沒有特別集中在哪一段"],
+      [[0, 0.3, 0.4, 0.3], false, "午後、黃金時段和深夜都有播，沒有特別集中在哪一段"],
+      [[0.3, 0, 0.4, 0.3], true, "晨間、黃金時段和深夜都有播"],
+      [[0.3, 0.4, 0, 0.3], true, "晨間、午後和深夜都有播"],
+      [[0.2, 0.4, 0.4, 0], true, "晨間、午後和黃金時段都有播"],
+      [[0, 0.5, 0, 0.5], true, "午後和深夜都有播"],
+      [[0.5, 0, 0.5, 0], true, "晨間和黃金時段都有播"],
+    ])("says of the shares %j, overridden %s, that the channel streams in the bands that have them", (shares, overridden, note) => {
+      expect(viewWith(shares, overridden).alldayNote).toBe(note);
+    });
+
+    // One band that has all of the day has nothing to be spread over, so the note says where it streams and stops. The band is over its threshold, which only
+    // an override leaves unnamed.
+    it.each<[shares: Shares, note: string, percents: string[]]>([
+      [[1, 0, 0, 0], "只在晨間播", ["100%", "0%", "0%", "0%"]],
+      [[0, 1, 0, 0], "只在午後播", ["0%", "100%", "0%", "0%"]],
+      [[0, 0, 1, 0], "只在黃金時段播", ["0%", "0%", "100%", "0%"]],
+      [[0, 0, 0, 1], "只在深夜播", ["0%", "0%", "0%", "100%"]],
+    ])("says of the shares %j that it streams only there, without saying that none stands out", (shares, note, percents) => {
+      const view = viewWith(shares, true);
+      expect(view.alldayNote).toBe(note);
+      // The bands are all four, and none is marked, as for every channel that no band decided.
+      expect(view.bands.map((band) => band.percent)).toEqual(percents);
+      expect(view.bands.some((band) => band.own)).toBe(false);
+    });
+
+    // The note goes by the percents of the bands beside it, which are the platform bar's (largestRemainder) and not each share rounded on its own: a band
+    // that the card shows at 0% is not named, whatever share it has, and one that it shows at 1% is.
+    it.each<[shares: Shares, overridden: boolean, percents: string[], note: string]>([
+      [[0, 0.004, 0.333, 0.663], true, ["0%", "1%", "33%", "66%"], "午後、黃金時段和深夜都有播"],
+      [[0, 0.004, 0.498, 0.498], true, ["0%", "0%", "50%", "50%"], "黃金時段和深夜都有播"],
+      [[0, 0.005, 0.497, 0.498], true, ["0%", "0%", "50%", "50%"], "黃金時段和深夜都有播"],
+      [[0.001, 0.333, 0.333, 0.333], false, ["0%", "34%", "33%", "33%"], "午後、黃金時段和深夜都有播，沒有特別集中在哪一段"],
+      [[0.005, 0.5, 0.3, 0.195], true, ["1%", "50%", "30%", "19%"], "每個時段都有播"],
+    ])("names the bands that the card shows above 0%: the shares %j, overridden %s, come to %j", (shares, overridden, percents, note) => {
+      const view = viewWith(shares, overridden);
+      expect(view.bands.map((band) => band.percent)).toEqual(percents);
+      expect(view.alldayNote).toBe(note);
+    });
+
+    it("names exactly the bands that the card shows above 0%, from the percents that the card shows", () => {
+      const tables: [shares: Shares, overridden: boolean][] = [
+        [[0.12, 0.3, 0.33, 0.25], false], [[0, 0.3, 0.4, 0.3], false], [[0.3, 0, 0.4, 0.3], true], [[0.3, 0.4, 0, 0.3], true], [[0.2, 0.4, 0.4, 0], true],
+        [[0, 0.5, 0, 0.5], true], [[0, 0, 0.4, 0.6], true], [[0, 0, 0, 1], true], [[0, 0.004, 0.333, 0.663], true], [[0, 0.004, 0.498, 0.498], true],
+        [[0, 0.005, 0.497, 0.498], true], [[0.001, 0.333, 0.333, 0.333], false], [[0.005, 0.5, 0.3, 0.195], true], [[0.001, 0.001, 0.001, 0.997], true],
+      ];
+      for (const [shares, overridden] of tables) {
+        const doc = docWith(shares, overridden);
+        const view = archetypeView(recapContext(doc));
+        // The percents are one computation, which the card's bands and the note both read.
+        expect(bandPercents(doc.archetype!).map(({ percent }) => `${percent}%`), shares.join()).toEqual(view.bands.map((band) => band.percent));
+        // No band's name is part of another's, so a name in the note is that band's.
+        const above = view.bands.filter((band) => band.percent !== "0%").map((band) => band.name);
+        const named = view.bands.filter((band) => view.alldayNote!.includes(band.name)).map((band) => band.name);
+        expect(named, shares.join()).toEqual(above.length === view.bands.length ? [] : above);
+      }
+    });
+
+    // The clause says that no band reached its threshold, so the card does not say it beside a band that did, as an override can leave it: the edge year with 深夜 at
+    // 99% is an override's, since the rule would have named 深夜.
+    it("names the bands alone for an override with a band over its threshold", () => {
+      const view = viewWith([0, 0, 0.01, 0.99], true);
+      expect(view.bands.map((band) => band.percent)).toEqual(["0%", "0%", "1%", "99%"]);
+      expect(view.alldayNote).toBe("黃金時段和深夜都有播");
+    });
+
+    it("names the bands alone for an override with a band exactly at its threshold", () => {
+      expect(viewWith([0.1, 0.3, 0.25, 0.35], true).alldayNote).toBe("每個時段都有播");
+    });
+
+    it("keeps the clause for an override with every band under its threshold", () => {
+      expect(viewWith([0.12, 0.3, 0.33, 0.25], true).alldayNote).toBe("每個時段都有播，沒有特別集中在哪一段");
+    });
+
+    // The rule judged the shares before they were rounded to thousandths: a night share of 0.3496 was under its threshold, and is written as 0.35.
+    it("keeps the clause for a document that is not overridden, with a written share at its threshold", () => {
+      expect(viewWith([0.1, 0.3, 0.25, 0.35], false).alldayNote).toBe("每個時段都有播，沒有特別集中在哪一段");
+    });
+
+    // The note of one band has no clause to leave out, so the override changes nothing about it.
+    it("says only where it streams for one band that has all of the day, overridden or not", () => {
+      for (const overridden of [true, false]) {
+        expect(viewWith([0, 0, 0, 1], overridden).alldayNote, `overridden ${overridden}`).toBe("只在深夜播");
+      }
+    });
+
+    // Each band has a threshold of its own, which its written share reaches at the threshold itself (`>=`, as the rule has it) and not a thousandth under it.
+    it.each<[band: string, at: Shares, under: Shares]>([
+      ["morning", [0.15, 0.3, 0.3, 0.25], [0.149, 0.3, 0.3, 0.251]],
+      ["afternoon", [0.1, 0.35, 0.3, 0.25], [0.1, 0.349, 0.3, 0.251]],
+      ["prime", [0.1, 0.2, 0.5, 0.2], [0.1, 0.2, 0.499, 0.201]],
+      ["night", [0.1, 0.3, 0.25, 0.35], [0.1, 0.3, 0.251, 0.349]],
+    ])("tells an override with its %s share at its threshold from one a thousandth under it", (band, at, under) => {
+      expect(viewWith(at, true).alldayNote, `${band} at its threshold`).toBe("每個時段都有播");
+      expect(viewWith(under, true).alldayNote, `${band} under its threshold`).toBe("每個時段都有播，沒有特別集中在哪一段");
+    });
+
+    // The share that is compared is the one written, not the percent that the card shows: a night share of 0.349 is shown as 35%, by the largest remainder, and is
+    // under the night's 0.35.
+    it("goes by the written share and not by the percent that the card shows", () => {
+      const view = viewWith([0.1, 0.3, 0.251, 0.349], true);
+      expect(view.bands.map((band) => band.percent)).toEqual(["10%", "30%", "25%", "35%"]);
+      expect(view.alldayNote).toBe("每個時段都有播，沒有特別集中在哪一段");
+    });
+
+    // The thresholds are those of the rules that the document was judged under (`archetype.rules.time`), and not usual numbers of the page's own. Three of them are
+    // out of reach. The threshold of the band with the most of the day is first at that band's share, where the clause stops, and then a hundredth over it, where
+    // the clause stays. Some band is over its usual threshold in each of these shares, so a page that went by usual numbers would stop the clause both times.
+    it.each<[band: "morning" | "afternoon" | "prime" | "night", shares: Shares]>([
+      ["morning", [0.4, 0.2, 0.2, 0.2]],
+      ["afternoon", [0.2, 0.4, 0.2, 0.2]],
+      ["prime", [0.2, 0.2, 0.4, 0.2]],
+      ["night", [0.2, 0.2, 0.2, 0.4]],
+    ])("goes by the %s threshold of the document's own rules", (band, shares) => {
+      const doc = docWith(shares, true);
+      const { time } = doc.archetype!.rules;
+      time.morning = time.afternoon = time.prime = time.night = 0.99;
+      time[band] = 0.4;
+      expect(archetypeView(recapContext(doc)).alldayNote).toBe("每個時段都有播");
+      time[band] = 0.41;
+      expect(archetypeView(recapContext(doc)).alldayNote).toBe("每個時段都有播，沒有特別集中在哪一段");
+    });
+  });
+
+  // The review of Task 14 (I-2): where the zones and the marker lie is the view's, as fractions of the track from 0 at its left end to 1 at its right,
+  // so that the card draws what it is given and divides nothing of its own. The zones are cut at the document's own thresholds.
+  it("places the weekly average on a three-zone track cut at the rules' thresholds", () => {
+    expect(archetypeView(recapContext()).track).toEqual({ position: 4.1 / 7,
+      zones: [
+        { name: "隨性", start: 0, end: 3 / 7 },
+        { name: "穩定", start: 3 / 7, end: 5 / 7 },
+        { name: "高頻", start: 5 / 7, end: 1 },
+      ] });
+    expect(archetypeView(recapContext(yearEdgeDocument())).track).toMatchObject({ position: 6.3 / 7 });
+    const strict = yearDocument();
+    strict.archetype!.rules = { time: { morning: 0.2, night: 0.4, afternoon: 0.4, prime: 0.6 }, cadence: { steady: 2, high: 4 } };
+    expect(archetypeView(recapContext(strict)).track.zones).toEqual([
+      { name: "隨性", start: 0, end: 2 / 7 },
+      { name: "穩定", start: 2 / 7, end: 4 / 7 },
+      { name: "高頻", start: 4 / 7, end: 1 },
+    ]);
+  });
+
+  describe("the cadence track", () => {
+    const trackOf = (change: (doc: ReturnType<typeof yearDocument>) => void) => {
+      const doc = yearDocument();
+      change(doc);
+      return archetypeView(recapContext(doc)).track;
+    };
 
     it("lays the three zones end to end from the left end of the track to its right end, each from where the one before stops", () => {
-      const { zones } = archetypeView(recapContext()).cadence;
+      const { zones } = archetypeView(recapContext()).track;
       expect(zones.map((zone) => zone.name)).toEqual(["隨性", "穩定", "高頻"]);
       expect(zones[0]!.start).toBe(0);
       expect(zones[1]!.start).toBe(zones[0]!.end);
@@ -144,29 +324,26 @@ describe("the archetype card", () => {
       expect(zones.reduce((sum, zone) => sum + (zone.end - zone.start), 0)).toBeCloseTo(1, 12);
     });
 
-    it("prints at the start of each zone the threshold it begins at, which is the document's own", () => {
-      const { zones } = cadenceOf((doc) => { doc.archetype!.rules.cadence = { steady: 2.5, high: 6 }; });
-      expect(zones.map((zone) => zone.from)).toEqual([0, 2.5, 6]);
+    it("starts each zone at the threshold it begins at, which is the document's own", () => {
+      const { zones } = trackOf((doc) => { doc.archetype!.rules.cadence = { steady: 2.5, high: 6 }; });
       expect(zones.map((zone) => zone.start)).toEqual([0, 2.5 / 7, 6 / 7]);
     });
 
-    it("gives the label of the end of the track, which is the length of the track the zones and the marker are worked out on", () => {
-      expect(cadenceOf(() => {}).endLabel).toBe("7 場以上");
-      // The marker at the end of the track is the average that the label names.
-      expect(cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = 7; }).position).toBe(1);
-    });
-
-    it("holds a weekly average past either end of the track to that end", () => {
-      const at = (perWeek: number) => cadenceOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = perWeek; }).position;
-      expect(at(0)).toBe(0);
-      expect(at(3.5)).toBe(0.5);
-      expect(at(12)).toBe(1);
-      expect(at(-1)).toBe(0);
+    it("runs the track from 0 to 7 sessions a week, and holds a weekly average past either end to that end", () => {
+      const at = (perWeek: number) => trackOf((doc) => { doc.archetype!.evidence.sessionsPerWeek = perWeek; });
+      expect(at(4).position).toBe(4 / 7);
+      expect(at(0).position).toBe(0);
+      expect(at(3.5).position).toBe(0.5);
+      // The track ends at 7: more than that is the end of it.
+      expect(at(7).position).toBe(1);
+      expect(at(9.2).position).toBe(1);
+      expect(at(12).position).toBe(1);
+      expect(at(-1).position).toBe(0);
     });
 
     it("holds a threshold past the end of the track to it, and never gives a zone a negative length", () => {
       for (const cadence of [{ steady: 8, high: 9 }, { steady: 5, high: 3 }, { steady: 0, high: 0 }]) {
-        const { zones } = cadenceOf((doc) => { doc.archetype!.rules.cadence = cadence; });
+        const { zones } = trackOf((doc) => { doc.archetype!.rules.cadence = cadence; });
         for (const zone of zones) {
           expect(zone.start).toBeGreaterThanOrEqual(0);
           expect(zone.end).toBeLessThanOrEqual(1);
@@ -182,45 +359,13 @@ describe("the archetype card", () => {
     });
   });
 
-  it("draws the four time bands for a channel that streams around the clock, the percents adding up to 100", () => {
-    const sharesOf = (morning: number, afternoon: number, prime: number, night: number) => {
-      const doc = yearDocument(); doc.archetype!.time = "allday"; doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
-      const time = archetypeView(recapContext(doc)).time;
-      if (time.kind !== "allday") throw new Error("not the allday panel");
-      return time.shares.map((share) => share.percent);
-    };
-    expect(sharesOf(0.25, 0.25, 0.25, 0.25)).toEqual([25, 25, 25, 25]);
-    // Rounding each one alone would give 13, 13, 38 and 38, which is 102. The spare points go by the largest fractions, the earlier one first.
-    expect(sharesOf(0.125, 0.125, 0.375, 0.375)).toEqual([13, 13, 37, 37]);
-    // The shares the Worker writes are rounded to thousandths, so they can add up to a little under or over 1.
-    expect(sharesOf(0.1, 0.2, 0.3, 0.399)).toEqual([10, 20, 30, 40]);
-    expect(sharesOf(0.334, 0.334, 0.167, 0.167)).toEqual([33, 33, 17, 17]);
-    const tables: [number, number, number, number][] = [[0.03, 0.15, 0.57, 0.25], [0.2, 0.3, 0.3, 0.2], [0.001, 0.499, 0.4, 0.1], [0.333, 0.333, 0.167, 0.166]];
-    for (const shares of tables) expect(sharesOf(...shares).reduce((sum, percent) => sum + percent, 0)).toBe(100);
-  });
-
-  it("places the average sessions a week on a track that runs from 0 to 7, and writes it with one decimal", () => {
-    const cadenceOf = (sessionsPerWeek: number) => {
-      const doc = yearDocument(); doc.archetype!.evidence.sessionsPerWeek = sessionsPerWeek;
-      return archetypeView(recapContext(doc)).cadence;
-    };
-    expect(cadenceOf(4)).toMatchObject({ label: "平均每週 4.0 場", position: 4 / 7 });
-    expect(cadenceOf(2.04)).toMatchObject({ label: "平均每週 2.0 場", position: 2.04 / 7 });
-    // 4.05 is stored a hair under itself; a half still goes up.
-    expect(cadenceOf(4.05).label).toBe("平均每週 4.1 場");
-    expect(cadenceOf(4.04).label).toBe("平均每週 4.0 場");
-    expect(cadenceOf(6.25).label).toBe("平均每週 6.3 場");
-    expect(cadenceOf(0)).toMatchObject({ label: "平均每週 0.0 場", position: 0 });
-    // The track ends at 7: more than that is the end of it, and the label says the number.
-    expect(cadenceOf(7)).toMatchObject({ label: "平均每週 7.0 場", position: 1 });
-    expect(cadenceOf(9.2)).toMatchObject({ label: "平均每週 9.2 場", position: 1 });
-  });
-
   it("says which stretch it looked at: the whole period, the part where both platforms have data, or some other stretch", () => {
     const windowOf = (from: string, to = "2026-12-31", twitchFrom: string | null = "2026-10-01") => {
       const doc = yearDocument(); doc.archetype!.window = { from, to }; doc.coverage.twitch = twitchFrom === null ? null : { from: twitchFrom };
       return archetypeView(recapContext(doc)).window;
     };
+    expect(archetypeView(recapContext()).window).toBe("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。");
+    expect(archetypeView(recapContext(yearEdgeDocument())).window).toBe("看的是 3/15 到 12/31 的直播。");
     expect(windowOf("2026-01-01")).toBe("看的是這一年所有的直播。");
     expect(windowOf("2026-10-01")).toBe("看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。");
     expect(windowOf("2026-10-01", "2026-12-15")).toBe("看的是 10/1 到 12/15 的直播，這段期間兩個平台都有資料。");
@@ -232,13 +377,17 @@ describe("the archetype card", () => {
     expect(windowOf("2026-01-01", "2026-12-31", "2026-01-01")).toBe("看的是這一年所有的直播。");
   });
 
-  it("adds the 歌回系 capsule only for a channel that sings a lot", () => {
+  it("sticks 歌回系 on a karaoke channel's card, and on no other", () => {
+    expect(archetypeView(recapContext(yearEdgeDocument())).flavor).toBe("歌回系");
     const singer = yearDocument(); singer.archetype!.flavor = "karaoke";
     expect(archetypeView(recapContext(singer)).flavor).toBe("歌回系");
     expect(archetypeView(recapContext()).flavor).toBeNull();
   });
 
+  // Review Focus 1: a debut year has no archetype. The Worker lists no card for it, so the deck has none, and nothing throws; a document that lists
+  // the card with no block is not one the page can draw.
   it("has nothing to show without an archetype", () => {
+    expect(cardViews(recapContext(yearDebutDocument())).map((view) => view.id)).not.toContain("archetype");
     const none = yearDocument(); none.archetype = null;
     expect(() => archetypeView(recapContext(none))).toThrow("recap card archetype has no data");
     expect(() => archetypeView(recapContext(monthDocument()))).toThrow("recap card archetype has no data");
@@ -833,6 +982,9 @@ describe("the words on these cards", () => {
   function yearWords(): string[] {
     const singer = yearDocument(); singer.archetype!.flavor = "karaoke";
     const allday = yearDocument(); allday.archetype!.time = "allday"; allday.archetype!.cadence = "high";
+    // An all-day channel that names the bands it streams in, in the reason of its title and in the note under its bands: three of them, and one.
+    const threeBands = yearDocument(); threeBands.archetype!.time = "allday"; threeBands.archetype!.evidence.shares = { morning: 0, afternoon: 0.3, prime: 0.4, night: 0.3 };
+    const oneBand = yearDocument(); oneBand.archetype!.time = "allday"; oneBand.archetype!.evidence.shares = { morning: 0, afternoon: 0, prime: 0, night: 1 };
     const casual = yearDocument(); casual.archetype!.time = "night"; casual.archetype!.cadence = "casual"; casual.archetype!.window.from = "2026-10-15";
     const whole = yearDocument(); whole.archetype!.window.from = "2026-01-01";
     const full = yearDocument();
@@ -848,7 +1000,7 @@ describe("the words on these cards", () => {
     // A document that lists no archetype and no badges has no block for them either, as the Worker writes it.
     const bare = yearDocument(); bare.archetype = null; bare.badges = null; bare.summary.longest = null;
     bare.cards = bare.cards.filter((id) => id !== "archetype" && id !== "badges");
-    const contexts = [yearDocument(), singer, allday, casual, whole, full, bare].map((doc) => recapContext(doc));
+    const contexts = [yearDocument(), singer, allday, threeBands, oneBand, casual, whole, full, bare].map((doc) => recapContext(doc));
     return contexts.flatMap((ctx) => [
       ...(ctx.doc.archetype ? [archetypeView(ctx)] : []),
       ...(ctx.doc.badges ? [badgesView(ctx)] : []),

@@ -52,10 +52,12 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
 }
 
 /**
- * The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 to 8: they lie on their own surface (spec §7.1, §8.1) with nothing taken off the list
+ * The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 to 9: they lie on their own surface (spec §7.1, §8.1) with nothing taken off the list
  * of the ones that are not.
  */
-const REDRAWN = ["cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "summary"] as const;
+const REDRAWN = [
+  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "summary",
+] as const;
 
 /**
  * The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand, for the cards of a year: the highlight is a month's card, and has
@@ -71,7 +73,7 @@ const OWN_SURFACE: Record<string, string> = {
  * task redraws it, and the task that retires the night replaces the list with every card of every year.
  */
 const YEAR_GUARDED: readonly DeckCardId[] = [
-  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "summary",
+  "cover", "tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "summary",
 ];
 
 describe("the size of a frame", () => {
@@ -112,7 +114,7 @@ describe("the size of a frame", () => {
 describe("the surface of a frame", () => {
   it.each(["story", "post"] as const)("is the night for each card that is not redrawn yet, in a %s", (size) => {
     const notRedrawn = cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id));
-    expect(notRedrawn).toHaveLength(2);
+    expect(notRedrawn).toHaveLength(1);
     for (const view of notRedrawn) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
       expect(container.firstElementChild, view.id).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
@@ -120,10 +122,10 @@ describe("the surface of a frame", () => {
     }
   });
 
-  // Tasks 8, 10, 11 and 12, and release 2's Tasks 4 to 8: the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night, the
-  // first and last streams, the series, the platforms, the milestones and the collector's card are drawn the new way, so their frames are their own paper,
-  // with the list as it is.
-  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night, the first and last streams, the series, the platforms, the milestones and the collector's card, which are redrawn, in a %s", (size) => {
+  // Tasks 8, 10, 11 and 12, and release 2's Tasks 4 to 9: the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night, the
+  // first and last streams, the series, the platforms, the milestones, the archetype and the collector's card are drawn the new way, so their frames are their
+  // own paper, with the list as it is.
+  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the rhythm, the stamp book, the longest stream, the late night, the first and last streams, the series, the platforms, the milestones, the archetype and the collector's card, which are redrawn, in a %s", (size) => {
     for (const id of REDRAWN) {
       const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
       const root = container.firstElementChild!;

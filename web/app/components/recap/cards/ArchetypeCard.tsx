@@ -1,240 +1,219 @@
-import type { ReactNode } from "react";
-import type { ArchetypeView, CadencePanel, TimePanel } from "@/lib/recap/views/labels";
-import { NoBreakUnits } from "../NoBreakUnits";
-import { AboutLine } from "./AboutLine";
+import type { ArchetypeView, BandCell, CadencePanel } from "@/lib/recap/views/labels";
+import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
+import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
-import { PANEL, PANEL_PILL } from "./panel";
+import { NameLead, type NameLeadSizes } from "./NameLead";
+import { nameTier } from "./nameWidth";
+import { PaletteAvatar } from "./PaletteAvatar";
 
 interface Sizes {
-  gap: string;
+  /** The lead (NameLead): its size for a name of up to 7 full-width characters and for a wider one, and its lines for a name beyond the longest. */
+  lead: NameLeadSizes;
+  /** The headline, the archetype by its two axes. */
   headline: string;
-  window: string;
-  /** The padding and the gap of each of the two panels. */
-  panel: string;
-  /** The height of a bar, and the size of the marker on the cadence track. */
-  bar: string;
-  marker: string;
+  /** Whether the card has the four bands of the day, and the note under them of a channel that no band decided: a post has neither (spec §11). */
+  bands: boolean;
 }
 
 /**
- * The page is RecapArchetype of the design (the headline 40 px, which is 36 on the page here, so that the widest name,
- * 「黃金時段 × 高頻」, which is 256 px, has room in the narrowest page, 288 px). The story's headline is the 40 px of the design,
- * 284 px of 312. The post's is 28 px on one line, and its two panels are the smaller ones UI §7.4 asks for: a thinner bar and marker,
- * less room around and between them, and the weekly average on the line of its panel's name, which saves a line. At a body of 312 px
- * the typical post is 284 px high, as high as the posts of the rhythm and the records (283), and the story 376. The capsule 歌回系
- * adds 28 px to the post and 34 to the story.
+ * Spec §8.7 and §12 set the sizes, the mockup (year/12-archetype) the rest: a lead at 18 px, the headline at 34, and the member card, white, with a
+ * title bar of 34 px (the 集點冊's), the avatar of 78 by 92 px, two fields with their names at 12 px over their values at 20, the bands two by two at
+ * 13 px, and the track of 10 px with a dot of 20 px and the zones' names at 12. The story is the page's card without what is under it. A post sets
+ * the lead at 15 px, 14 for a name wider than 7 full-width characters, as every redrawn card's post does, and the headline at 30, the least of §12's
+ * 30 to 40 px, and drops the bands (§11): the card keeps its title bar, its two fields and its track.
  *
- * In the post frame, whose body is 320 px wide and 316 high (306 under a name of two lines in the identity row), a VTuber who streams
- * all day, with the note of both platforms under the headline, is 316 px, and one with the capsule 312. The post leaves out the
- * second part of that note (`firstClause`, UI §7.3), which takes them to 296 and 291, and the typical post, 284, to 263. (Measured
- * in Chromium 156 and WebKit 27.)
+ * The share frames have the room for all of it: their bodies are 536.2 px high in a story and 346.2 in a post, 17.5 px less each under a name beyond
+ * the longest, whose identity row takes two lines. The tallest story, a channel that no band decided under such a name, is 440.6 px with a note of one
+ * line, for 78.2 to spare, and the tallest post is 305.9 px under NAME_22, whose lead takes two lines, for 40.3; under a name beyond the longest, whose
+ * lead is cut to one line and whose title takes two, it is 294.3 px, for 34.4 (measured in Chromium). The note of a channel that has streams in three
+ * bands takes two lines, which is 19.5 px more (13 px at 1.5): 460.1 px in a story, for 58.7 to spare (worked out from the measurement, not measured).
+ * No mode needs room taken from it for such a name.
+ *
+ * On a page of 320 px the fields are 158 px wide, and the cadence, 158.1 px at 20 px, takes two lines, broken after its 「·」 (text-balance): 「穩定 ·」
+ * and 「每週 4.1 場」. From 321 px up it is one line.
  */
 const SIZES: Record<CardMode, Sizes> = {
-  page: { gap: "gap-3.5", headline: "text-[36px]", window: "text-[15px]", panel: "gap-1.5 px-4 py-3.5", bar: "h-[10px]", marker: "h-4 w-4" },
-  story: { gap: "gap-3", headline: "text-[40px]", window: "text-[14px]", panel: "gap-1 px-3.5 py-3", bar: "h-[10px]", marker: "h-4 w-4" },
-  post: { gap: "gap-1.5", headline: "text-[28px] whitespace-nowrap", window: "text-[13px]", panel: "gap-1 px-3 py-1.5", bar: "h-2", marker: "h-3.5 w-3.5" },
+  page: { lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" }, headline: "text-[34px]", bands: true },
+  story: { lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" }, headline: "text-[34px]", bands: true },
+  post: { lead: { full: "text-[15px]", long: "text-[14px]", clamp: "line-clamp-1" }, headline: "text-[30px]", bands: false },
 };
 
-/** The four parts of a day, one pink a part, from the lightest in the morning to the darkest at night. */
-const DAY_FILLS = ["bg-[#F9A8D4]", "bg-[#F472B6]", "bg-[#EC4899]", "bg-[#DB2777]"] as const;
+/**
+ * Spec §13: the zones of the cadence's track are one hue in three steps, from light to dark, 隨性 to 高頻: the light, the line and the bar. In every
+ * palette that `paletteOf` makes, each is darker than the one before, by 1.55:1 at the least from the light to the line and 1.69 from the line to the
+ * bar (measured over 233,280 palettes: every hue by 0.25°, every chroma from 0 to 0.2 by 0.0025, on the pastel route and off it). The base is not
+ * darker than the soft on every route: on the pastel route it is as light as the soft (1.00 to 1.02:1), and on the bright one it is the lighter of the
+ * two in 26,066 of its 68,769 palettes.
+ */
+const ZONE_FILLS = ["bg-recap-light", "bg-recap-line", "bg-recap-bar"] as const;
 
-/** A share of a track as a CSS percentage that is exact to the hundredth. */
+/** A share of the track as a CSS percentage that is exact to the hundredth. */
 const percent = (fraction: number): string => `${Math.round(fraction * 10000) / 100}%`;
 
 /**
- * The note under the headline, for a post (UI §7.3: a post leaves out the second part of the note). The sentence of the stretch says
- * which days were judged, and for a VTuber whose Twitch data starts in the year it goes on after a comma to say that both platforms
- * had data in it. A post keeps the first part, which is what was judged, and that is the line of 20 px the post does not have to spare.
+ * The stretch that was looked at, broken after its comma as the mockup breaks it (spec §8.7): which days, then why those, where the sentence says
+ * why. A sentence with no comma is one line. The break is the mockup's own, so it is a `<br>` and not a balance; each line is balanced on its own.
  */
-const firstClause = (sentence: string): string => {
+function WindowLines({ sentence }: { sentence: string }) {
   const comma = sentence.indexOf("，");
-  return comma < 0 ? sentence : `${sentence.slice(0, comma)}。`;
-};
-
-/** A panel of the night, which is what a time and a rhythm are each drawn on. */
-function Panel({ testid, label, aside, sizes, children }: { testid: string; label: string; aside?: string; sizes: Sizes; children: ReactNode }) {
-  return (
-    <div data-testid={testid} className={`flex flex-col rounded-[22px] ${PANEL} ${sizes.panel}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-[12.5px] font-bold text-balance text-[#CBD5E1]">{label}</p>
-        {aside && (
-          <p className="text-[13px] font-black text-balance text-[#F9A8D4]">
-            <NoBreakUnits text={aside} />
-          </p>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/**
- * Where the note of the threshold sits under the bar: centered under the tick, but about 130 px wide, so near either end of the bar
- * it is held to that end instead, or it would stick out of the panel.
- */
-function notePlacement(threshold: number): { className: string; left: string | undefined } {
-  if (threshold <= 28) return { className: "left-0", left: undefined };
-  if (threshold >= 72) return { className: "right-0", left: undefined };
-  return { className: "-translate-x-1/2", left: `${threshold}%` };
-}
-
-/** The band that decided the type: a bar of its share, a white tick where the share is enough, and the share beside the bar. */
-function BandPanel({ panel, sizes }: { panel: Extract<TimePanel, { kind: "band" }>; sizes: Sizes }) {
-  const placement = notePlacement(panel.threshold);
-  return (
-    <Panel testid="time-panel" label="時段" aside={panel.name} sizes={sizes}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
-        <div aria-hidden="true" className={`relative ${sizes.bar} rounded-[5px] bg-[rgba(255,255,255,0.08)]`}>
-          <span
-            data-testid="band-fill"
-            style={{ width: `${panel.percent}%` }}
-            className="absolute inset-y-0 left-0 rounded-[5px] bg-[#F472B6]"
-          />
-          <span
-            data-testid="threshold-tick"
-            style={{ left: `${panel.threshold}%` }}
-            className="absolute -top-1 -bottom-1 w-[2px] -translate-x-1/2 rounded-[1px] bg-[#F8FAFC]"
-          />
-        </div>
-        <p className="text-[18px] leading-none font-black whitespace-nowrap text-[#F8FAFC] tabular-nums">{panel.percent}%</p>
-        <div className="relative h-4">
-          <span
-            data-testid="threshold-note"
-            style={placement.left ? { left: placement.left } : undefined}
-            className={`absolute top-0 ${placement.className} text-[11.5px] leading-[1.4] whitespace-nowrap text-[#CBD5E1]`}
-          >
-            {panel.note}
-          </span>
-        </div>
-      </div>
-    </Panel>
-  );
-}
-
-/** A VTuber who streams around the clock has no band to point at: the four parts of the day are one bar, each named with its share. */
-function AlldayPanel({ panel, sizes }: { panel: Extract<TimePanel, { kind: "allday" }>; sizes: Sizes }) {
-  return (
-    <Panel testid="time-panel" label="時段" sizes={sizes}>
-      <div aria-hidden="true" className={`flex gap-0.5 ${sizes.bar}`}>
-        {panel.shares.map((share, index) =>
-          share.percent > 0 ? (
-            <span
-              key={share.name}
-              data-testid="allday-segment"
-              data-band={share.name}
-              style={{ flexGrow: share.percent }}
-              className={`min-w-0 basis-0 ${DAY_FILLS[index] ?? DAY_FILLS[0]} ${index === 0 ? "rounded-l-[5px]" : ""} ${index === panel.shares.length - 1 ? "rounded-r-[5px]" : ""}`}
-            />
-          ) : null,
-        )}
-      </div>
-      <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-        {panel.shares.map((share, index) => (
-          <li key={share.name} className="flex items-center gap-1.5 text-[12px] leading-[1.4] font-semibold text-[#E2E8F0] tabular-nums">
-            <span aria-hidden="true" className={`h-2 w-2 flex-none rounded-[2px] ${DAY_FILLS[index] ?? DAY_FILLS[0]}`} />
-            {share.name} {share.percent}%
-          </li>
-        ))}
-      </ul>
-      <p className="text-[11.5px] leading-[1.4] text-balance text-[#CBD5E1]">{panel.note}</p>
-    </Panel>
-  );
-}
-
-/**
- * The weekly average on a track, cut into the three zones, with a marker where she is (UI §6.12). Every place on the track is the
- * view's, from 0 at the left end to 1 at the right: the zones are drawn from their `start` to their `end`, the marker at its
- * `position`, and the thresholds are numbers on an axis under the start of each zone, ending with the label of the track's end,
- * which is how the page says that 3 is where 穩定 begins without a sentence for each. No zone is lit: the sentence of the view says
- * where she is, and the marker shows it.
- */
-function CadenceTrack({ panel, sizes }: { panel: CadencePanel; sizes: Sizes }) {
+  if (comma < 0) return <NoBreakUnits text={sentence} />;
   return (
     <>
-      <div data-testid="cadence-track" aria-hidden="true" className={`relative mt-1 flex gap-0.5 ${sizes.bar}`}>
-        {panel.zones.map((zone, index) => (
-          <span
-            key={zone.name}
-            data-testid="cadence-segment"
-            style={{ flexGrow: zone.end - zone.start }}
-            className={`min-w-0 basis-0 bg-[rgba(255,255,255,0.10)] ${
-              index === 0 ? "rounded-l-[5px] rounded-r-[2px]" : index === panel.zones.length - 1 ? "rounded-r-[5px] rounded-l-[2px]" : "rounded-[2px]"
-            }`}
-          />
-        ))}
-        {/* A white dot in a ring of the panel's own color. The ring is the wrapper around the dot and not a box-shadow, which makes WebKit draw the whole share image at low resolution (the review of Task 15, Ruling R40). */}
+      <NoBreakUnits text={sentence.slice(0, comma + 1)} />
+      <br />
+      <NoBreakUnits text={sentence.slice(comma + 1)} />
+    </>
+  );
+}
+
+/** One of the four bands: the archetype's own in the palette's base with the colour on it, the others on its light in the ink. */
+function Band({ band }: { band: BandCell }) {
+  const look = band.own ? "bg-recap-base text-recap-on-base" : "bg-recap-light text-recap-ink";
+  return (
+    <li
+      data-testid="band-cell"
+      data-own={band.own}
+      className={`flex items-baseline justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-[13px] leading-[1.5] whitespace-nowrap ${look}`}
+    >
+      <span>{band.name}</span>
+      <span className="recap-num-label">{band.percent}</span>
+    </li>
+  );
+}
+
+/**
+ * The cadence's track (spec §8.7, §13): its three zones in one hue, from light to dark (ZONE_FILLS), each as long as the view says, a dot of the strong
+ * colour in a white ring where the weekly average is, and each zone's name under its start. The dot stands out on every zone of every palette: its
+ * fill by 7:1 at the least on the light and 4.28 on the line (measured as ZONE_FILLS' steps are), and its ring by 3:1 on the bar, which the palette holds
+ * to 3:1 on white. The ring is the dot's border, inside its 20 px: a share image is drawn at low resolution in WebKit when anything in it has a shadow.
+ * The track says nothing to a screen reader, which has the field over it.
+ */
+function CadenceTrack({ track }: { track: CadencePanel }) {
+  return (
+    <div data-testid="cadence-track" aria-hidden="true" className="p-3.5">
+      <div className="relative h-[10px]">
+        <div className="flex h-full overflow-hidden rounded-[5px]">
+          {track.zones.map((zone, index) => (
+            <span
+              key={zone.name}
+              data-testid="cadence-zone"
+              className={`h-full ${ZONE_FILLS[index] ?? ZONE_FILLS[2]}`}
+              style={{ flexGrow: zone.end - zone.start, flexBasis: 0 }}
+            />
+          ))}
+        </div>
         <span
           data-testid="cadence-marker"
-          style={{ left: percent(panel.position) }}
-          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#24223F] p-[3px]"
-        >
-          <span className={`block ${sizes.marker} rounded-full bg-[#F8FAFC]`} />
-        </span>
+          className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white bg-recap-strong"
+          style={{ left: percent(track.position) }}
+        />
       </div>
-      <div aria-hidden="true" className="flex gap-0.5 text-[11.5px] leading-[1.4]">
-        {panel.zones.map((zone) => (
+      <div className="mt-1.5 flex text-[12px] leading-[1.5] text-recap-strong">
+        {track.zones.map((zone) => (
           <span
             key={zone.name}
-            data-testid="cadence-zone"
-            style={{ flexGrow: zone.end - zone.start }}
-            className="min-w-0 basis-0 text-center whitespace-nowrap text-[#CBD5E1]"
+            data-testid="cadence-label"
+            className="min-w-0 text-left whitespace-nowrap"
+            style={{ flexGrow: zone.end - zone.start, flexBasis: 0 }}
           >
             {zone.name}
           </span>
         ))}
       </div>
-      <div aria-hidden="true" className="relative h-[14px] text-[11px] leading-[14px] whitespace-nowrap text-[#CBD5E1]">
-        {panel.zones.map((zone, index) => (
-          <span
-            key={zone.name}
-            data-testid="cadence-tick"
-            style={index === 0 ? undefined : { left: percent(zone.start) }}
-            className={`absolute top-0 ${index === 0 ? "left-0" : "-translate-x-1/2"}`}
-          >
-            {zone.from}
-          </span>
-        ))}
-        <span data-testid="cadence-tick" className="absolute top-0 right-0">
-          <NoBreakUnits text={panel.endLabel} />
-        </span>
-      </div>
-    </>
+    </div>
   );
 }
 
 /**
- * The type (UI §6.12): the two axes by name as the headline, the 歌回系 capsule for a VTuber who sings in most of her streams, the
- * stretch of the year that was judged, and two panels, the part of the day with its share and the threshold, and the weekly rhythm.
- * The thresholds are the rules of the document's own period, which the view carries, and nothing here is a number of the front end's.
+ * The archetype (spec §8.7) as a member card on the light surface: the lead into it, the headline, and the card, which is white with a line of the
+ * palette round it and has the VTuber's name and the year in a title bar of the palette's base (the 集點冊's), the avatar, the band of the day and the
+ * cadence each under its name, the four bands two by two with the archetype's own in the base, and the cadence's track. A karaoke channel's card
+ * has the 歌回系 sticker on its top-right corner, in the ink on the sticker yellow and tilted as the 收藏卡's is; it is read right after the headline.
+ * The mockup's gold star stands on the card's top edge, near its right end, or left of the sticker where there is one.
  *
- * The page ends with the line that links 統計方式. The story (UI §7.4) is the headline, the stretch and the two panels, and the post
- * is the same with a headline of one line and the smaller panels: a thinner bar and marker, and less room around them.
+ * The name is the VTuber's, so the lead carries it (NameLead) and so does the title bar, which sets it as the 集點冊's does: a step smaller for a name
+ * wider than 7 full-width characters, whole up to the longest that is published and broken between its words (Review Focus 3), and cut to two
+ * lines only beyond that, with the whole title in `title` and the cut text holding nothing but text.
+ *
+ * The sticker stands inside the card's width, against the card's box and not in the card, which clips what it holds to its round corners: the page's
+ * card area clips what runs more than 4 px past it, and nothing of the card is cut at 320 px.
+ *
+ * Under the card the page says which stretch was looked at, broken after its comma, and links to how the archetype is told; an image carries facts and
+ * not what was counted, so a story has neither, and a post drops the bands as well (§11).
  */
 export function ArchetypeCard({ view, mode }: { view: ArchetypeView; mode: CardMode }) {
+  const page = mode === "page";
   const sizes = SIZES[mode];
+  const tier = nameTier(view.name);
   return (
-    <div className={`flex flex-col ${sizes.gap}`}>
-      <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <h2 className={`${sizes.headline} leading-[1.25] font-black ${HEADLINE} text-[#F8FAFC]`}>
+    <div data-testid="archetype" className="flex flex-col text-surface-fg">
+      <NameLead text={view.lead} name={view.name} sizes={sizes.lead} testid="archetype-lead" />
+      <h2 className={`${sizes.headline} leading-[1.25] ${HEADLINE}`}>
         <NoBreakUnits text={view.headline} />
       </h2>
-      {view.flavor !== null && (
-        <span className={`self-start px-3 py-1 text-[12.5px] leading-none font-bold text-[#F9A8D4] ${PANEL_PILL}`}>{view.flavor}</span>
-      )}
-      <p className={`${sizes.window} leading-[1.6] text-balance text-[#CBD5E1]`}>
-        <NoBreakUnits text={mode === "post" ? firstClause(view.window) : view.window} />
-      </p>
-      {view.time.kind === "band" ? <BandPanel panel={view.time} sizes={sizes} /> : <AlldayPanel panel={view.time} sizes={sizes} />}
-      <Panel testid="cadence-panel" label="節奏" aside={mode === "post" ? view.cadence.label : undefined} sizes={sizes}>
-        {mode !== "post" && (
-          <p className="text-[15px] leading-[1.4] font-bold text-balance text-[#F8FAFC]">
-            <NoBreakUnits text={view.cadence.label} />
+      <div className="relative mt-6">
+        {view.flavor !== null && (
+          <p
+            data-testid="archetype-sticker"
+            className="absolute -top-[18px] right-2 rotate-[6deg] rounded-full bg-[#FDE68A] px-2.5 py-1 text-[13px] leading-[1.3] whitespace-nowrap text-recap-ink"
+          >
+            {view.flavor}
           </p>
         )}
-        <CadenceTrack panel={view.cadence} sizes={sizes} />
-      </Panel>
-      {mode === "page" && <AboutLine footer={view.footer} href={view.aboutHref} />}
+        <Sparkle size={22} color="gold" className={`absolute -top-[22px] ${view.flavor === null ? "right-[14px]" : "right-[78px]"}`} />
+        <div data-testid="member-card" className="overflow-hidden rounded-[18px] border-2 border-recap-line bg-white text-recap-ink">
+          <div data-testid="member-bar" className="flex min-h-[34px] items-center justify-between gap-3 bg-recap-base px-3.5 py-1.5 text-recap-on-base">
+            <span
+              title={view.title}
+              className={`min-w-0 ${tier === "full" ? "text-[14px]" : "text-[12px]"} leading-[1.25] ${HEADLINE}${tier === "beyond" ? " line-clamp-2" : ""}`}
+            >
+              {glueUnits(view.title)}
+            </span>
+            <span className="recap-num-label flex-none text-[12px] leading-none tracking-[0.08em] whitespace-nowrap">{view.stamp}</span>
+          </div>
+          <div className="flex gap-3 px-3.5 pt-3">
+            <PaletteAvatar src={view.avatar} name={view.name} lazy={page} className="h-[92px] w-[78px] flex-none rounded-[10px]" initialSize="text-[36px]" />
+            <dl data-testid="member-fields" className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <dt className="text-[12px] leading-[1.3] whitespace-nowrap text-recap-strong">時段</dt>
+              <dd className="-mt-1 text-[20px] leading-[1.3] text-balance break-keep">
+                <NoBreakUnits text={view.time} />
+              </dd>
+              <dt className="text-[12px] leading-[1.3] whitespace-nowrap text-recap-strong">頻率</dt>
+              <dd className="-mt-1 text-[20px] leading-[1.3] text-balance break-keep">
+                <NoBreakUnits text={view.cadence} />
+              </dd>
+            </dl>
+          </div>
+          {sizes.bands && (
+            <>
+              <ul data-testid="band-grid" className="grid grid-cols-2 gap-1.5 px-3.5 pt-3">
+                {view.bands.map((band) => (
+                  <Band key={band.name} band={band} />
+                ))}
+              </ul>
+              {view.alldayNote !== null && (
+                <p data-testid="allday-note" className="mt-2 px-3.5 text-[13px] leading-[1.5] text-balance break-keep text-recap-strong">
+                  {view.alldayNote}
+                </p>
+              )}
+            </>
+          )}
+          <CadenceTrack track={view.track} />
+        </div>
+      </div>
+      {page && (
+        <div className="mt-8 text-[13px] leading-[1.55] text-recap-strong">
+          <p data-testid="archetype-window" className="text-balance break-keep">
+            <WindowLines sentence={view.window} />
+          </p>
+          <p className="text-balance break-keep">
+            <a href={view.aboutHref} className="-my-4 py-4 underline hover:text-recap-ink">
+              {view.footer}
+            </a>
+          </p>
+        </div>
+      )}
     </div>
   );
 }
