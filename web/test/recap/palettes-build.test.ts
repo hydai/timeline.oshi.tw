@@ -332,6 +332,24 @@ describe("buildPalettes", () => {
     expect(check.mock.calls.map(([palette]) => palette.base)).toEqual([SOLID_PALETTE.base, DEFAULT_PALETTE.base, OVERRIDE.base, DEFAULT_PALETTE.base]);
   });
 
+  // A failure that names only the channel leaves it to be found out whether to look at its avatar, its override, the palette of the last build or the default.
+  it("names where each palette that fails came from: its avatar, an override, the last build, or the default", async () => {
+    const host = avatarHost({ [at240(MINA)]: solid("#6A58E0") });
+    const failure = buildPalettes({
+      channels: [MINA, OTHER, THIRD, HELD], overrides: { [THIRD.id]: { main: "#3BA3F5" } },
+      previous: { [HELD.id]: avatarEntry(OVERRIDE, "#3BA3F5") }, ...host, check: () => ["ink/light 6.50 < 7"],
+    });
+    const error = await failure.then(() => null, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message.split("\n")).toEqual([
+      "recap palettes: 4 palettes fail the contrast checks, and the build stops instead of shipping text that cannot be read:",
+      `  ${MINA.id} (${MINA.name}), source avatar: ink/light 6.50 < 7`,
+      `  ${OTHER.id} (${OTHER.name}), source default: ink/light 6.50 < 7`,
+      `  ${THIRD.id} (${THIRD.name}), source override: ink/light 6.50 < 7`,
+      `  ${HELD.id} (${HELD.name}), source previous: ink/light 6.50 < 7`,
+    ]);
+  });
+
   it("passes the palettes of every source through the contrast checks of the palette module", async () => {
     const host = avatarHost({
       [at240(MINA)]: solid("#6A58E0"), [at240(OTHER)]: solid("#7E8FB4"), [at240(THIRD)]: solid("#808080"), [at240(HELD)]: 404,

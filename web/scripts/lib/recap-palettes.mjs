@@ -206,8 +206,9 @@ function totalsLine(count, entries) {
  *  3. Else the palette in `previous`, with its status and main colour.
  *  4. Else the default palette, and the log names the channel.
  *
- * Every palette is checked with `check` once all of them are made. One that fails stops the build, with the name of each channel that does
- * and the checks it fails: a colour that cannot be read does not ship. The log ends with the totals.
+ * Every palette is checked with `check` once all of them are made. One that fails stops the build, with the name of each channel that does,
+ * where its palette came from (its `source`) and the checks it fails: a colour that cannot be read does not ship, and the message says whether
+ * to look at an avatar, an override, the last build or the default. The log ends with the totals.
  *
  * @param {{
  *   channels: PaletteChannel[],
@@ -233,8 +234,9 @@ export async function buildPalettes({
 
   const failures = [];
   for (const channel of channels) {
-    const faults = check(entries[channel.id].palette);
-    if (faults.length > 0) failures.push(`${labelOf(channel)}: ${faults.join(", ")}`);
+    const { palette, source } = entries[channel.id];
+    const faults = check(palette);
+    if (faults.length > 0) failures.push(`${labelOf(channel)}, source ${source}: ${faults.join(", ")}`);
   }
   if (failures.length > 0) {
     throw new Error(`recap palettes: ${failures.length} palette${failures.length === 1 ? "" : "s"} fail${failures.length === 1 ? "s" : ""} the contrast checks, and the build stops instead of shipping text that cannot be read:\n  ${failures.join("\n  ")}`);
