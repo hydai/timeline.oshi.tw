@@ -13,7 +13,7 @@ import { longestView, nightView, rhythmView, stampBookView } from "@/lib/recap/v
 import { monthDocument, recapContext } from "../fixtures/recap";
 import { byWholeText } from "./text-queries";
 
-// The headline every card shares (Ruling R33). jsdom lays nothing out, so what the three classes do to the lines (no cut inside
+// The headline every card shares. jsdom lays nothing out, so what the three classes do to the lines (no cut inside
 // a word, no overflow of a long run) is shown by the measurements in the reports of the tasks that use them; what is checked
 // here is that every card's headline carries them, from the one definition. The redrawn cards of a month have a big number for their
 // headline and a lead in front of it, which is the line that carries the words (Task 8 on): theirs is the lead.

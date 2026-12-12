@@ -29,7 +29,7 @@ const BEYOND_ROOM = "pt-5";
  * The page is the card as it is, and the story is the same without the hint: the images that are shared carry no explanatory text (hydai,
  * 2026-12-11). A post is the question alone (spec §11), which is the part of it that a fan would post, with the card's two stars, the gold one
  * over the question's top right and the white one under its bottom left: the sticker and the hint are left out of it, and the decoration is
- * not (R21, spec §6: every card has one to three).
+ * not (spec §6: every card has one to three).
  *
  * The sticker is the PaletteAvatar that the cover's photo card is, in a circle: where the avatar is missing or does not load, its initial is
  * in the palette's colours, as on the cover, and not the site's brand gradient that ChannelAvatar draws.

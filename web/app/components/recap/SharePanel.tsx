@@ -25,7 +25,7 @@ const SUMMARY_SIZES: readonly ShareSize[] = ["story", "post", "landscape"];
 
 /**
  * How long the panel waits for the pictures of a card, the avatar and the thumbnails, before it draws what it has. A picture that
- * never comes would otherwise leave 「分享圖片」 disabled for good, the way a font request that stalls would (Ruling R6).
+ * never comes would otherwise leave 「分享圖片」 disabled for good, the way a font request that stalls would.
  */
 const PICTURE_WAIT_MS = 8000;
 

@@ -621,7 +621,7 @@ describe("the summary card, which is the collector's card", () => {
     expect(summaryView(recapContext(yearDocument())).period).toBe(periodWords(yearDocument().period).when);
   });
 
-  // Plan P6: the note at the foot of every share image, and of the collector's card, which has no foot of its own. The cutoff is the day
+  // The note at the foot of every share image, and of the collector's card, which has no foot of its own. The cutoff is the day
   // alone, since the title of the image already has the year, and the coverage is the one the cover shows (`coverageText`).
   it("notes the numbers' cutoff day and coverage in one line", () => {
     expect(summaryView(recapContext(monthDocument())).note).toBe("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
@@ -664,7 +664,7 @@ describe("the summary card, which is the collector's card", () => {
     expect(summaryView(recapContext(short)).stats.map((stat) => stat.value)).toEqual(["512", "182", "2.5"]);
   });
 
-  // R16: the longest stream is the summary's own block, which the Worker keeps for any month with a stream, with a records block or not. It is null
+  // The longest stream is the summary's own block, which the Worker keeps for any month with a stream, with a records block or not. It is null
   // only when the VTuber hid the records card.
   it("keeps the third number for a month with fewer than five sessions, which has no records block but keeps its longest stream", () => {
     const few = monthDocument(); few.records = null; few.cards = few.cards.filter((id) => id !== "records");
@@ -685,7 +685,7 @@ describe("the summary card, which is the collector's card", () => {
     expect(sum.shareLine).toBe("播了 2,000 小時、開了 1,234 場");
   });
 
-  // R34: the hours are the totals card's, one decimal where whole hours would be less than the longest stream printed beside them, or 0.
+  // The hours are the totals card's, one decimal where whole hours would be less than the longest stream printed beside them, or 0.
   it("writes the hours as the totals card does, so that they are never less than the longest stream beside them", () => {
     const oneStream = (minutes: number) => {
       const doc = monthDocument();
@@ -832,7 +832,7 @@ describe("the list of cards", () => {
     expect(views.at(-1)).toMatchObject({ id: "summary", label: "收藏卡" });
   });
 
-  // Review Focus 4 and R16: a month under five sessions has no records block and the Worker leaves the card out of the list, but it keeps the
+  // Review Focus 4: a month under five sessions has no records block and the Worker leaves the card out of the list, but it keeps the
   // summary's longest stream, so the collector's card has its three numbers. A VTuber who hid the records card has none of either.
   it("ends the deck of a month under five sessions with the collector's card, which keeps its three numbers", () => {
     const few = monthDocument(); few.records = null; few.cards = few.cards.filter((id) => id !== "records");

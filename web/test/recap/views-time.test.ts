@@ -258,7 +258,7 @@ describe("the stamp card of a month", () => {
     });
   });
 
-  // R23: the card sets its title bar by the width of the name, which is the name alone and not the title that it is part of.
+  // The card sets its title bar by the width of the name, which is the name alone and not the title that it is part of.
   it("holds the name of the VTuber that the title says, for the card to set the title by its width", () => {
     expect(stamps().name).toBe("汐月ミナ");
     const doc = monthDocument();
@@ -669,7 +669,7 @@ describe("the longest stream's card", () => {
 });
 
 describe("the late night's card", () => {
-  // Task 10 (spec §7.7, P2, P4): the latest sign-off, in the sky, when it was past midnight. The pill is the part of the day and the big
+  // Task 10 (spec §7.7): the latest sign-off, in the sky, when it was past midnight. The pill is the part of the day and the big
   // figures are the clock, which are the two halves of what the headline and the share line speak.
   it("names the sign-off by its part of the day and its clock, with the stream it was", () => {
     expect(nightView(recapContext(monthDocument()))).toEqual({

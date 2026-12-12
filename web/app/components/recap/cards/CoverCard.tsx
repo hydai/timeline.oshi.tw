@@ -15,12 +15,12 @@ import { PaletteAvatar } from "./PaletteAvatar";
  * under it has the name), and the rest of the card takes 452 px of the screen's height with the bars and the paddings of the deck. That
  * leaves 24 px over for a name that shares its line with the number, and 10 px for one that has the number under it, a line of 14 px
  * (measured in Chromium 151 at 360 x 640, 375 x 667 and 390 x 660: 24.5 and 10.2). A frame is a picture of fixed size, so its width is a
- * fixed one (Ruling R44: no viewport units in an image).
+ * fixed one (an image holds no unit of the viewport).
  *
  * A name that takes a second line (`long`, see NAME_SIZE) asks for 16 px more of the screen's height on the page: its second line, at the
  * smaller size, is 17.5 px, with the number under it, and that leaves 14 px over (measured with names of the longest published shape).
  * In a post it asks for a card of 160 px, which leaves 15 px over under two lines and the number; a card of 176 px is 19 px taller than
- * that, and the post would not hold it. A story has 100 px over under the longest name, and keeps its card for every one. (Ruling R19.)
+ * that, and the post would not hold it. A story has 100 px over under the longest name, and keeps its card for every one.
  */
 const PHOTO_WIDTH: Record<CardMode, Record<"full" | "long", string>> = {
   page: { full: "min-w-[150px] max-w-[232px]", long: "min-w-[150px] max-w-[232px]" },
@@ -51,8 +51,8 @@ const pageWidth = (fit: "full" | "long"): string => `calc((100dvh - ${RESERVED_H
  * The size of the VTuber's name, by its width (nameTier). The page sets it in the browser's own text size, like the rest of its type, at
  * 1.125 rem for a name of up to seven full-width characters, which is 126 px of the 153 that a line of the photo card has at 360 x 640. A
  * wider name, up to the longest that is published (22 characters of CJK and Latin, 14.4 wide), takes the card's whole width at 0.875 rem, in
- * two lines. A share image is a picture of fixed size, and must not grow with the reader's text size, so its sizes are fixed ones (Ruling
- * R44). A story has the room for a second line at the size of the mockup, and keeps it; a post's 16 px goes to 14 px.
+ * two lines. A share image is a picture of fixed size, and must not grow with the reader's text size, so its sizes are fixed ones.
+ * A story has the room for a second line at the size of the mockup, and keeps it; a post's 16 px goes to 14 px.
  */
 const NAME_SIZE: Record<CardMode, Record<"full" | "long", string>> = {
   page: { full: "text-lg", long: "text-sm" },
@@ -62,7 +62,7 @@ const NAME_SIZE: Record<CardMode, Record<"full" | "long", string>> = {
 
 /**
  * What the title says, 「直播回顧」, in each mode. It is the cover's headline, and a headline is 30 to 40 px (spec §12). The mockup draws it at
- * about 45 px, and where the spec's sizes and a mockup's differ the spec's win (P16). The page and the story take the top of the range; a post
+ * about 45 px, and where the spec's sizes and a mockup's differ the spec's win. The page and the story take the top of the range; a post
  * has less room, and keeps both of the title's lines at 34 px.
  */
 const TITLE_SIZE: Record<CardMode, string> = {
@@ -86,7 +86,7 @@ const PHOTO_GAP: Record<CardMode, string> = {
  * (hydai, 2026-12-11), so the coverage is not drawn in them: the frame's foot has it, in the note under the address.
  *
  * The two lines of the title are two blocks, so that a line is never broken in the middle of 「直播回顧」, and the numbers of the period
- * are held to their units (NoBreakUnits). The name is never cut up to the longest that is published (Ruling R19): it is set by its width
+ * are held to their units (NoBreakUnits). The name is never cut up to the longest that is published: it is set by its width
  * (nameTier) in the size and with the room that the tier gives it, and takes the whole width of the photo card when it is too wide to
  * share a line with the number, which then has a line of its own at the right. Only a name beyond that, which no channel has today, is
  * cut to two lines, with the whole of it in `title`. It breaks as a headline does (HEADLINE): only at its own spaces, balanced, so that no

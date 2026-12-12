@@ -74,7 +74,7 @@ export function expectSparkles(card: HTMLElement, min: number, max: number, wher
 }
 
 /**
- * R15: the colours of a redrawn card are the roles of the palette, whatever the palette. The only colours it writes itself are the four that
+ * The colours of a redrawn card are the roles of the palette, whatever the palette. The only colours it writes itself are the four that
  * every palette shares (the sticker yellow, the gold, the amber, white), and for shading only, black, white or a fixed colour at a reduced
  * opacity, which the card names in `shading`. Spec §12: no bold, and nothing that `NOT_IN_AN_IMAGE` names.
  *

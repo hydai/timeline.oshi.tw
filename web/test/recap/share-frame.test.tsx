@@ -78,7 +78,7 @@ describe("the size of a frame", () => {
     expect(height * 3).toBe(SHARE_SIZES[size].height);
   });
 
-  // R26: the sky's city stands on the bottom of the paper, so how high it is depends on what is under the late night's window, and that is not
+  // The sky's city stands on the bottom of the paper, so how high it is depends on what is under the late night's window, and that is not
   // the same in a story (the foot) and in a post (the foot and one row of windows). The frame says which it is in a class of its own, which the
   // stylesheet sizes the city by (surfaces.test.ts), and it says it on the root, which is the element that the surface paints.
   it.each(["story", "post", "landscape"] as const)("names its size in a class of its own, which no other size has, in a %s", (size) => {
@@ -205,7 +205,7 @@ describe("the surface of a frame", () => {
   });
 
   // Task 11 adds the highlight, a month's card, on the VTuber's own base. A frame is a picture of the card as it stands, so its medal is drawn whole
-  // and not waiting to pop (R12: the page's `[data-motion]` is never over a frame), and nothing in it can be pressed.
+  // and not waiting to pop (the page's `[data-motion]` is never over a frame), and nothing in it can be pressed.
   it.each(["story", "post"] as const)("draws the highlight whole on the base paper, its medal not waiting for the page's motion, in a %s", (size) => {
     const view = viewOf("highlight", monthCtx);
     expect(surfaceOf(view)).toBe("base");
@@ -243,7 +243,7 @@ describe("the type of a frame", () => {
     expect(frame("post").style.getPropertyValue("--spacing")).toBe("4px");
   });
 
-  // Ruling R5: Huninn has one face, 400, and the fonts rule is never bold, never synthesized. The frame says so itself, so that the image
+  // Huninn has one face, 400, and the fonts rule is never bold, never synthesized. The frame says so itself, so that the image
   // does not depend on the page that it is drawn in.
   it.each(["story", "post", "landscape"] as const)("lets the browser make no bold or italic of its own in a %s frame", (size) => {
     expect(frame(size, "summary").style.getPropertyValue("font-synthesis")).toBe("none");
@@ -262,7 +262,7 @@ describe("the type of a frame", () => {
     }
   });
 
-  // Ruling R5a. The stage that the frames are drawn on stands in `.recap-night-scope`, which the page's rule for the elements that default
+  // The stage that the frames are drawn on stands in `.recap-night-scope`, which the page's rule for the elements that default
   // to bold leaves alone (the share panel's own title asks for 900 with a utility). So the frame carries a rule of its own, for the same
   // elements and with the same exceptions but for the night and its scope: no card lies on the night any more, so no frame has `.recap-night`
   // for its root, and what a card's `<strong>` computes in an image is what it computes on the page, whatever snapdom carries over of
@@ -360,8 +360,8 @@ describe("who it is", () => {
     doc.channel.displayName = "汐月ミナ 2 號機 / Shiozuki Mina 2nd Season Official";
     const identity = within(frame("post", "rhythm", recapContext(doc))).getByTestId("share-identity");
     const name = identity.querySelector<HTMLElement>(".line-clamp-2")!;
-    // A clamp holds nothing but text (Ruling R39), so the number is held to its unit by a no-break space and not by a span, and so is the
-    // slash to the character before it (M6).
+    // A clamp holds nothing but text, so the number is held to its unit by a no-break space and not by a span, and so is the
+    // slash to the character before it.
     expect(name.childElementCount).toBe(0);
     expect(name.textContent).toBe("汐月ミナ 2\u00a0號機\u00a0/ Shiozuki Mina 2nd Season Official");
     expect(name).toHaveClass("text-balance", "break-keep");
@@ -376,7 +376,7 @@ describe("who it is", () => {
     expect(avatar).not.toHaveAttribute("loading");
   });
 
-  // M7: the initial is the palette's, `strong` on `soft`, as it is in the card under the row (PaletteAvatar), and not the site's brand gradient
+  // The initial is the palette's, `strong` on `soft`, as it is in the card under the row (PaletteAvatar), and not the site's brand gradient
   // with a white initial, which put two looks of the same avatar in one image when the share panel could not fetch the picture.
   it("is the channel's initial in the palette's colours when the avatar is not there", () => {
     const doc = yearDocument();
@@ -436,7 +436,7 @@ describe("the foot", () => {
   });
 });
 
-describe("what the card already says for itself (Ruling R30)", () => {
+describe("what the card already says for itself", () => {
   it("leaves out the identity row for the cover, whose body is the avatar, the name and the period", () => {
     const node = frame("story", "cover");
     expect(within(node).queryByTestId("share-identity")).toBeNull();
@@ -566,7 +566,7 @@ describe("the landscape image", () => {
     expect(within(node).getByTestId("landscape-more")).toHaveTextContent("18 場直播 · 最長 5.0 小時");
   });
 
-  // R16: the longest stream is a number of the card only where there is one.
+  // The longest stream is a number of the card only where there is one.
   it("leaves 「最長」 and the dot out where the month has no longest stream", () => {
     const doc = monthDocument();
     doc.summary.longest = null;
@@ -575,7 +575,7 @@ describe("the landscape image", () => {
     expect(more).not.toHaveTextContent(/最長|·/);
   });
 
-  // R34: the hours are the collector's card's, which are the totals card's: a month of one stream of 354 minutes is 5.9, beside its longest stream of
+  // The hours are the collector's card's, which are the totals card's: a month of one stream of 354 minutes is 5.9, beside its longest stream of
   // 5.9 on the line under it, where whole hours would print 5.
   it("writes the hours of a month of one stream with one decimal, not less than the longest stream on the line under them", () => {
     const doc = monthDocument();
@@ -588,7 +588,7 @@ describe("the landscape image", () => {
     expect(within(node).getByTestId("landscape-more").textContent).toBe("1 場直播 · 最長 5.9 小時");
   });
 
-  // hydai (2026-12-11, O13): the picture names its month. It is the cover's period line scaled down (13 px for the cover's 16): one line, with the
+  // hydai (2026-12-11): the picture names its month. It is the cover's period line scaled down (13 px for the cover's 16): one line, with the
   // numbers held to their units, at the top of the right column and over the hours, which it reads as a heading for.
   it("names the period at the top of the right column, over the hours, on one line, in the cover's period style scaled down", () => {
     const right = within(landscape()).getByTestId("landscape-numbers");
@@ -625,7 +625,7 @@ describe("the landscape image", () => {
     expect(more).toHaveClass("text-balance");
   });
 
-  // R17: the picture is drawn in the tokens of its surface and the roles of its palette, as the card is, and not in the night's fixed colours.
+  // The picture is drawn in the tokens of its surface and the roles of its palette, as the card is, and not in the night's fixed colours.
   it("is painted in the surface's tokens and the palette's roles, with none of the night's colours, no gradient text and no bold", () => {
     for (const context of [ctx, monthCtx, recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
       const node = landscape(context);
@@ -642,7 +642,7 @@ describe("the landscape image", () => {
     expect(title.childElementCount).toBe(0);
   });
 
-  // R22: a picture scales down but keeps to 10 px, which is 30 px of the image.
+  // A picture scales down but keeps to 10 px, which is 30 px of the image.
   it("sets nothing under 10 px", () => {
     for (const context of [ctx, monthCtx, recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_22)]) {
       const sizes = sizesIn(landscape(context));
@@ -666,13 +666,13 @@ describe("the landscape image", () => {
     expect(landscape()).toHaveClass("px-3.5", "py-3.5");
   });
 
-  // R19 and R25: the name of the longest that is published is whole, in two lines at most, and breaks as a headline does; a name beyond it is cut to
+  // The name of the longest that is published is whole, in two lines at most, and breaks as a headline does; a name beyond it is cut to
   // two lines, with the 「…」 on an element that holds nothing but text.
   it("sets a published name whole, and cuts only a name beyond the longest that is published, to two balanced lines", () => {
     const whole = within(landscape(named(NAME_22))).getByTestId("landscape-name");
     expect(whole).toHaveClass("text-balance", "break-keep", "wrap-anywhere");
     expect(whole).not.toHaveClass("line-clamp-2");
-    // M6: the space before the slash is a no-break space, so that no line starts with the slash.
+    // The space before the slash is a no-break space, so that no line starts with the slash.
     expect(whole.textContent).toBe(NAME_22.replace(" /", "\u00a0/"));
     cleanup();
     const beyond = within(landscape(named(NAME_BEYOND))).getByTestId("landscape-name");
@@ -749,7 +749,7 @@ function eachCard(
 }
 
 describe("every clamp", () => {
-  // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with no element inside it, and in Chromium
+  // The review of Task 15: snapdom draws the 「…」 of a clamp only on an element with no element inside it, and in Chromium
   // a title that is cut off with one (a span for a number and its unit, say) ends bare, with nothing to say so. So an element that a
   // card or the frame cuts off after some lines holds nothing but text, in every card, in every size, on the page as in an image.
   it("holds nothing but text, in every card, in every size and period", () => {
@@ -778,7 +778,7 @@ describe("every clamp", () => {
 });
 
 describe("no box-shadow", () => {
-  // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow: the text of
+  // The review of Task 15: WebKit draws a whole image at low resolution when anything in it has a box-shadow: the text of
   // every frame came out at about a third of Chromium's sharpness, and at nine tenths of it with the rings drawn another way. So
   // nothing a frame captures has one. A ring is a wrapper behind the picture, an outline, or nothing.
   it("is anywhere in no card of any frame, in a year or in a month", () => {
@@ -812,7 +812,7 @@ describe("no box-shadow", () => {
     expect(avatar.className).not.toMatch(/shadow|ring|outline/);
   });
 
-  // The landscape image draws its avatar as a circle of 96 px in the palette's colours, with no ring (Ruling R2, R14, R40).
+  // The landscape image draws its avatar as a circle of 96 px in the palette's colours, with no ring.
   it("draws the avatar of the landscape image, 96 px across, with no ring at all", () => {
     const node = within(frame("landscape", "summary")).getByTestId("share-landscape");
     const avatar = node.querySelector("img")!.parentElement!;
@@ -823,7 +823,7 @@ describe("no box-shadow", () => {
   });
 });
 
-// The review of the whole branch, Ruling R44: a frame is a picture of a fixed size, drawn at 3x. A class of Tailwind's own scales (the type,
+// The review of the whole branch: a frame is a picture of a fixed size, drawn at 3x. A class of Tailwind's own scales (the type,
 // the radius, the containers) is in rem, which is the browser's text size, so a reader whose browser sets the text larger would draw an
 // image whose type and corners had grown (the spacing is in pixels already: the frame sets `--spacing`). Every class in a frame is in
 // pixels or in a ratio, in the story, the post and the landscape. The page keeps the type and the corners it always had.

@@ -51,7 +51,7 @@ const growOf = (element: Element): number => parseFloat((element as HTMLElement)
 const closeToEach = (values: number[], digits = 6) => values.map((value) => expect.closeTo(value, digits));
 
 /**
- * What would hold a headline to one line, or cut it short, whatever it says. Ruling R37: a post headline is sized so that its common
+ * What would hold a headline to one line, or cut it short, whatever it says. A post headline is sized so that its common
  * copy is one line in the 312 px body, and the copy that cannot fit wraps, balanced and whole, under HEADLINE. It is never held to a
  * line with nowrap, which would run it out of the image, and never cut.
  */
@@ -2691,7 +2691,7 @@ describe("the collector's card", () => {
     render(collector("page"));
     expect(screen.getByTestId("summary-no")).toHaveTextContent("No.2026-11");
     expect(screen.getByTestId("summary-no").closest("[data-testid='summary-photo']")).not.toBeNull();
-    // M12: a small number label is Nunito 800 (spec §12), as the cover's number and the ticket's stub are, and not the big numbers' 900.
+    // A small number label is Nunito 800 (spec §12), as the cover's number and the ticket's stub are, and not the big numbers' 900.
     expect(screen.getByTestId("summary-no")).toHaveClass("recap-num-label");
     expect(screen.getByTestId("summary-no")).not.toHaveClass("recap-num");
     expect(screen.getByRole("heading", { name: "汐月ミナ的 2026 年 11 月" })).toHaveTextContent("汐月ミナ");
@@ -2707,7 +2707,7 @@ describe("the collector's card", () => {
     expect(screen.getByTestId("summary-note")).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
   });
 
-  // Plan P16: the title pill gets a sticker-yellow star for every title, not the mockup's moon, which only fits 夜行性.
+  // The title pill gets a sticker-yellow star for every title, not the mockup's moon, which only fits 夜行性.
   it("holds a sticker-yellow star and the title in an ink pill, with the reason outside it", () => {
     render(collector("page"));
     const pill = screen.getByTestId("summary-pill");
@@ -2845,7 +2845,7 @@ describe("the collector's card", () => {
     }
   });
 
-  // Review Focus 5 and R19: a long name is two lines at most, balanced. The longest that is published is never cut; a name beyond it is cut to two
+  // Review Focus 5: a long name is two lines at most, balanced. The longest that is published is never cut; a name beyond it is cut to two
   // lines with the whole of it in `title`, a plain string (an image shows the 「…」 of a clamp only on an element that holds nothing but text).
   it.each(MODES)("holds a long name to two balanced lines in the %s card, and cuts only a name beyond the longest that is published", (mode) => {
     const beyond = render(collector(mode, named(NAME_BEYOND)));
@@ -2853,7 +2853,7 @@ describe("the collector's card", () => {
     expect(clamped).toHaveClass("line-clamp-2", "text-balance");
     expect(clamped).toHaveAttribute("title", NAME_BEYOND);
     expect(clamped.childElementCount).toBe(0);
-    // M6: the space before the slash is a no-break space, so that no line starts with the slash.
+    // The space before the slash is a no-break space, so that no line starts with the slash.
     expect(clamped.textContent).toBe(NAME_BEYOND.replace(" /", "\u00a0/"));
     beyond.unmount();
     render(collector(mode, named(NAME_22)));
@@ -2865,7 +2865,7 @@ describe("the collector's card", () => {
     expect(screen.getByRole("heading")).toHaveAttribute("aria-label", `${NAME_22}的 2026 年 11 月`);
   });
 
-  // R25: the name breaks as a headline does: between words, balanced, and anywhere only for a run that cannot fit a line, with nothing around the name
+  // The name breaks as a headline does: between words, balanced, and anywhere only for a run that cannot fit a line, with nothing around the name
   // that lets a browser cut it between characters.
   it("sets the name as a headline is set, with nothing that cuts it between characters", () => {
     render(collector("page", named(NAME_22)));
@@ -2907,7 +2907,7 @@ describe("the collector's card", () => {
     expect(statsOf()).toEqual([["60", "小時"], ["18", "場直播"]]);
   });
 
-  // R34: the hours are the totals card's. A month of one stream of 354 minutes prints 5.9 beside its longest stream of 5.9, where whole hours would
+  // The hours are the totals card's. A month of one stream of 354 minutes prints 5.9 beside its longest stream of 5.9, where whole hours would
   // print 5, less than it, and a month under an hour prints 0.7, where they would print 0.
   it("writes the hours of a month of one stream with one decimal, as the totals card does, never less than the longest stream beside them", () => {
     const oneStream = (minutes: number) => {
@@ -3044,7 +3044,7 @@ describe("the collector's card", () => {
     expect(screen.getByTestId("summary-note")).toBeInTheDocument();
   });
 
-  // Spec §12 and R22: the page and the story keep to the sizes of the spec (nothing under 11 px), and the post, which is smaller, to the least that an
+  // Spec §12: the page and the story keep to the sizes of the spec (nothing under 11 px), and the post, which is smaller, to the least that an
   // image may have (10 px, 30 px in the picture). The title is the card's big word, in the range of the headline for a short one.
   it.each([["page", 11], ["story", 11], ["post", 10]] as const)("sets no word of the %s card under %d px", (mode, least) => {
     for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument())]) {
@@ -3122,7 +3122,7 @@ describe("the collector's card", () => {
     }
   });
 
-  // R15: every colour is a role of the palette, through its token, but the sticker yellow of the pill; the face is white. No bold, no shadow.
+  // Every colour is a role of the palette, through its token, but the sticker yellow of the pill; the face is white. No bold, no shadow.
   it.each(MODES)("is painted in the palette's roles and the fixed colours alone, in the %s card", (mode) => {
     for (const ctx of [recapContext(monthDocument()), recapContext(), recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
       const { container, unmount } = render(collector(mode, ctx));

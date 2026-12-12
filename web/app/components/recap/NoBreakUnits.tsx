@@ -25,7 +25,7 @@ export const CHINESE_UNITS = "場天次週個年月日號點位種段張首集�
  * its own is a defect), and a browser would break a line at it.
  *
  * A number is digits and the groups that follow them after a separator, a comma, a point or a slash: 「1,620」, 「4.1」, 「3/15」. The
- * whole of it is taken, and not only the last group (Ruling R35). A line breaks in the middle of a number where nothing else is
+ * whole of it is taken, and not only the last group. A line breaks in the middle of a number where nothing else is
  * left to break at: a headline sets `overflow-wrap: anywhere`, which breaks a run of characters that cannot fit its line, and it
  * split 「5,」 from 「000 小時」 in the name of a badge. A span that does not wrap is not broken that way.
  *
@@ -116,7 +116,7 @@ const CLOSING_BRACKET = "〉";
 
 /**
  * How many characters before a closing bracket stay on its line. The bracket is most often the last character of the text, so they
- * make the shortest last line a break can leave, and R26 allows no last line of one or two characters, punctuation included.
+ * make the shortest last line a break can leave, and no last line may be one or two characters, punctuation included.
  */
 const HELD_BEFORE_BRACKET = 2;
 
@@ -222,7 +222,7 @@ export const WORD_JOINER = "\u2060";
 /**
  * U+FEFF ZERO WIDTH NO-BREAK SPACE: to a line break it is the word joiner's twin (class WJ of the Unicode line breaking rules, which
  * satori follows), and a font draws it with no width. Satori draws U+2060 as a gap as wide as a space, so the link preview, which satori
- * draws, holds the two characters of a unit with this one instead (Ruling R43, check (d)).
+ * draws, holds the two characters of a unit with this one instead.
  */
 export const ZERO_WIDTH_NO_BREAK_SPACE = "\ufeff";
 
@@ -234,11 +234,11 @@ const SPACES_BEFORE_SLASH = /(?<=\S) +(?=\/)/gu;
  * The closing bracket that the component holds to the two characters before it is left as it is: no character in the text holds it (heldRuns).
  * For a paragraph that is cut off after some lines (`line-clamp`), which has to hold nothing but text. The share image is drawn by
  * snapdom, and in Chromium it puts the 「…」 of a clamp only on an element with no element inside it: a span for a pair would leave the
- * text cut off with nothing to say so (the review of Task 15, Ruling R39). The attribute that holds the whole text stays plain, and
+ * text cut off with nothing to say so (the review of Task 15). The attribute that holds the whole text stays plain, and
  * a test or a reader that looks for the view's own words finds them, since both take a no-break space for a space.
  *
  * A pair is held at its space: a line does not break between the number and the character after it. The two characters of 「小時」
- * and 「週年」 are held to each other as well, by a word joiner between them (Ruling R43), as the component's span holds them: a line
+ * and 「週年」 are held to each other as well, by a word joiner between them, as the component's span holds them: a line
  * that broke between them left a lone 「時」 or 「年」 at the start of the next. A unit of one character has no joiner, and neither does
  * the first character of another word that begins with it (「2 小朋友」). The joiner is invisible and a reader takes it for nothing,
  * but it is a character of the text, so the attributes that carry the words whole (`title`, `aria-label`) are written from the plain string.

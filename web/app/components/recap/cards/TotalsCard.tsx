@@ -26,8 +26,8 @@ interface Sizes {
 /**
  * Spec §12 sets the sizes: a lead at 18 px, the number at about 120 px (the mockup's 270 px could not hold a number of three digits). The
  * story is the page's card as it is, for 360 px of width and 640 of height hold it; a post has 450 px, so the same parts are smaller.
- * A frame is a picture of fixed size, and its sizes are pixels in the classes as well as on the page (Ruling R44 is about rem and viewport
- * units, which these are not).
+ * A frame is a picture of fixed size, and its sizes are pixels in the classes as well as on the page (what a frame may not hold is rem and
+ * viewport units, which these are not).
  *
  * A page under 360 px sets a number of four characters or more a step smaller: at 320 px, 「1,620」 (and 「120.3」, as wide) at 88 px left the
  * turned corner of its pill 1.35 px past the card's area, which cut it, and at 84 px the corner is 8.5 px inside. A frame is 360 px wide
@@ -57,7 +57,7 @@ const SIZES: Record<CardMode, Sizes> = {
  * writes every step in their form, 「0.0」 to 「5.9」, and a decimal has the size that its characters take, as a whole number has.
  *
  * The motion is the card's: its root holds the ref that watches it and the phase in `data-motion` (motion.ts), and a share frame draws its
- * own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12). CountUp's digits take their look from the
+ * own copy of the card, with its own `still` phase, outside this one's subtree. CountUp's digits take their look from the
  * element around them, since a still number is a bare text node (the ruling of Task 4), so the number's element is the one that is styled.
  * While the number counts, it is a grid of one cell that an invisible copy of the final number (the sizer) holds at the final width, with
  * the digits at its right: the pill under the number's corner follows its width, and would otherwise slide a digit's width each time the

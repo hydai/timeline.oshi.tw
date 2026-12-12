@@ -370,7 +370,7 @@ function raw(preview: Preview, path: string, method = "GET", headers: Record<str
   });
 }
 
-/** The origins of the pages of this machine, which the mirror lets read it: the dev server, by any of the names of this machine (Ruling R41). */
+/** The origins of the pages of this machine, which the mirror lets read it: the dev server, by any of the names of this machine. */
 const LOCAL_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000", "http://localhost:4321", "http://127.0.0.1:8080", "http://[::1]:65535"];
 
 /** What a page of another site, a page of a look-alike host and a page with no origin of its own send: none of them may read the mirror. */
@@ -467,7 +467,7 @@ describe("startPreview", () => {
     expect(preview.port).toBeGreaterThan(0);
   });
 
-  // The review of the whole branch, Ruling R41: the mirror answered `Access-Control-Allow-Origin: *`, so any page that the browser had open
+  // The review of the whole branch: the mirror answered `Access-Control-Allow-Origin: *`, so any page that the browser had open
   // (a tab on any site) could read the recaps that were not published. It lets the pages of this machine read it, which are the pages
   // of the dev server that the operator checks the recaps in, and nobody else; it says whose page it let in, and that it did, by origin.
   it.each(LOCAL_ORIGINS)("lets the page of %s read what it serves, a 404 and a refusal included, so that the page tells a missing recap from a blocked one", async (origin) => {
@@ -936,7 +936,7 @@ describe("scripts/recap-preview.mjs", { timeout: 30_000 }, () => {
 
     // What it serves: the index, which holds the rules of the Worker, in the order publish.ts writes it, without the held channel.
     const served = await fetch(`http://127.0.0.1:${port}/streams/v1/recap/index.json`);
-    // Only the pages of this machine may read it (Ruling R41): a request with no origin gets no leave, one from the dev server does.
+    // Only the pages of this machine may read it: a request with no origin gets no leave, one from the dev server does.
     expect(served.headers.get("access-control-allow-origin")).toBeNull();
     expect(served.headers.get("vary")).toBe("Origin");
     const mirror = { port: Number(port) } as Preview;

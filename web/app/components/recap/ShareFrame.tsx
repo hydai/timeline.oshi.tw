@@ -24,7 +24,7 @@ const FRAME_SIZE: Record<ShareSize, string> = {
  * The fonts, and the spacing in pixels, which the frame's root carries so that all it draws has them. The text is set in the Huninn
  * subset that the share image loads, and the frame hands the text font and the number font to what reads them (`.recap-num`), as the
  * page's `.recap-type` hands over the next/font families. Huninn has one face, 400, and the fonts rule is never bold (spec §12), so the
- * frame asks the browser to make no bold or italic of its own either (Ruling R5): the image does not depend on the page it is drawn in
+ * frame asks the browser to make no bold or italic of its own either: the image does not depend on the page it is drawn in
  * to say so, and the headings of the card in it are held to 400 by a rule of their own (`.recap-share-frame`, globals.css).
  * Tailwind's spacing is in rem, which is the browser's text size, and a frame is a picture of fixed size: a reader whose browser sets
  * the text larger would otherwise get an image whose gaps have grown and whose body no longer fits. 4px is what a spacing unit comes
@@ -39,7 +39,7 @@ const CONTENT_STYLE = {
 } as CSSProperties;
 
 /**
- * The cards that already are what the frame would add (Ruling R30). The cover's body is the big avatar, the name and the period, so the
+ * The cards that already are what the frame would add. The cover's body is the big avatar, the name and the period, so the
  * identity row would say it twice. The summary is the collector's card (spec §7.10), a share image of its own: who it is, the
  * address and the note on the numbers, so it takes neither the identity row nor the foot.
  */
@@ -53,7 +53,7 @@ const OWN_FOOT: ReadonlySet<DeckCardId> = new Set<DeckCardId>(["summary"]);
  * under it, and not the site's brand gradient.
  *
  * The name takes the line breaking of a headline (HEADLINE: between words, balanced, and anywhere only for a run that cannot fit a line),
- * and is cut off after two lines. A clamp holds nothing but text, so that snapdom draws its 「…」 (Ruling R39), and the numbers of the
+ * and is cut off after two lines. A clamp holds nothing but text, so that snapdom draws its 「…」, and the numbers of the
  * name are held to their units by no-break spaces in the text itself (glueUnits).
  */
 function Identity({ summary, title }: { summary: SummaryView; title: string }) {
@@ -96,13 +96,13 @@ function Foot({ summary }: { summary: SummaryView }) {
  * units, and heads the column: the picture names its month. It is drawn from the stats of the summary view, so it says what the card says; a year's
  * link preview (OgImages.tsx) draws the same picture again, in satori.
  *
- * It is drawn in the tokens of the surface it lies on (`text-surface-fg`) and the roles of the palette, as the card is (R17), and not in the
+ * It is drawn in the tokens of the surface it lies on (`text-surface-fg`) and the roles of the palette, as the card is, and not in the
  * night's colours that it had; the hours are the strong colour of the palette in the font of the numbers, and no longer a gradient clipped to
- * the text, which snapdom cannot draw. Nothing is bold and nothing has a shadow or a ring (R40). The type is the card's scaled down for a
- * picture of this size, nothing under 10 px (R22).
+ * the text, which snapdom cannot draw. Nothing is bold and nothing has a shadow or a ring. The type is the card's scaled down for a
+ * picture of this size, nothing under 10 px.
  *
- * The name is two lines at most and never cut up to the longest that is published (R19): it breaks as a headline does (HEADLINE, R25) in the 124 px
- * of the column, and only a name beyond that is cut to two lines, with the 「…」 of a clamp on an element that holds nothing but text (R39). The
+ * The name is two lines at most and never cut up to the longest that is published: it breaks as a headline does (HEADLINE) in the 124 px
+ * of the column, and only a name beyond that is cut to two lines, with the 「…」 of a clamp on an element that holds nothing but text. The
  * whole of it is in `title`. The title does not wrap: the longest of all, a year's 「黃金時段 × 穩定」, is 107 px at 12 px with its 20 px of padding,
  * and a month's longest, 「2,000 小時紀念」, 88 (measured in Chromium).
  */

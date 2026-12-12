@@ -61,7 +61,7 @@ function keyMove(event: KeyboardEvent, last: number): { to: (from: number) => nu
 
 /**
  * 「關閉回顧」: back to where the reader came from if that was this site and the tab has a page to go back to, else to the list of
- * recaps (UI §5.2, with the second condition added by ruling R12). A recap opened in a new tab, with a middle click on a link of
+ * recaps (UI §5.2 has the first condition alone). A recap opened in a new tab, with a middle click on a link of
  * this site, has this site as its referrer and a history of one page, where going back would do nothing.
  */
 function closeRecap() {

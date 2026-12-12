@@ -316,7 +316,7 @@ export interface SummaryView extends CardBase {
   /**
    * The numbers of the card, in the order it draws them: the hours, the streams, and the longest stream where there is one. The longest stream is
    * the summary's own block, which the Worker keeps for any month with a stream, with the records card shown or not: it is null only when the VTuber
-   * hid the records card (R16).
+   * hid the records card.
    */
   stats: Box[];
   /**
@@ -326,7 +326,7 @@ export interface SummaryView extends CardBase {
   more: string;
   url: string;
   /**
-   * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
+   * The note at the foot of a share image, in one line: the numbers are not the platforms' own, where they stop, and what they
    * cover, as the cover's pill says it: 「非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月」. The title of the image has the year, so the
    * day is the day alone.
    */

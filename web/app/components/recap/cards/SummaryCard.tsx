@@ -47,7 +47,7 @@ interface Look {
  * the mockup draws it at 26), the three numbers are headline numbers (30; the mockup's 28 is in none of the spec's ranges), the name the lead's 18
  * (the mockup's 22, with the label next to it, is not one of them either), the reason 14, the labels 12 and 13, and the foot the page's least, 11. A
  * post has 450 px and not 640, so its face is the same face smaller, and keeps to the least that an image may have, 10 px, which is 30 px of the
- * picture (R22). A frame is a picture of fixed size and holds no unit of the screen (R44).
+ * picture. A frame is a picture of fixed size and holds no unit of the screen.
  *
  * The photo is the part of the face that gives and takes. Its basis is its least height, and it grows into the room that the card is given. Nothing
  * around it shrinks (the card, the frame and the face are `shrink-0`, and none has a most height), so a card is as tall as its content, the photo
@@ -182,10 +182,10 @@ const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-recap-strong hover:text-rec
  * there is none. The page has the two links to how the numbers are counted under the card, not on it, as the card is an image and a link would
  * not be; the story and the post (UI §7.4) are the same face with nothing to press.
  *
- * The name is never cut up to the longest that is published (Ruling R19): it is two lines at most, between its words and balanced (HEADLINE,
- * R25), the whole of it in `title`. Only a name beyond that, which no channel has today, is cut to two lines, with the 「…」 that a clamp draws,
- * on an element that holds nothing but text (glueUnits: snapdom draws it on no other, R39). The star by the card and the one in the pill are
- * for the eye (R20: the pill's is the sticker yellow on its ink, the other the palette's accent), and let a click through. Nothing moves.
+ * The name is never cut up to the longest that is published: it is two lines at most, between its words and balanced (HEADLINE),
+ * the whole of it in `title`. Only a name beyond that, which no channel has today, is cut to two lines, with the 「…」 that a clamp draws,
+ * on an element that holds nothing but text (glueUnits: snapdom draws it on no other). The star by the card and the one in the pill are
+ * for the eye (the pill's is the sticker yellow on its ink, the other the palette's accent), and let a click through. Nothing moves.
  */
 export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode }) {
   const look = LOOK[mode];

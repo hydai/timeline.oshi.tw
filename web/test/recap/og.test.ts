@@ -255,7 +255,7 @@ describe("a recap whose summary cannot be built", () => {
   // The final review (S3): one document that cannot be drawn is no reason to keep the others from their previews, and the build only
   // warns. A regression in what draws the summary would be every document at once, and a green build would ship the generic image for
   // every channel of the year. So a year whose index lists two or more channels, and in which none of them gets an image of its own, stops
-  // the build. A year that lists a single channel only warns: one odd document is what the warning is for (Ruling R49).
+  // the build. A year that lists a single channel only warns: one odd document is what the warning is for.
   describe("in a year where none of the listed channels gets an image of its own", () => {
     const nowIn2026 = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T12:00:00+08:00") });
 

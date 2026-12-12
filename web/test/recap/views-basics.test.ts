@@ -392,7 +392,7 @@ describe("the total hours", () => {
     expect(totalsView(recapContext(busy)).boxes).toEqual([{ value: "1,234", label: "場直播" }, { value: "1,000", label: "天有開台" }]);
   });
 
-  // R34: a month of one stream of 354 minutes is 5 h 54 min. Whole hours would write 5, under the 5.9 that the collector's card prints for the
+  // A month of one stream of 354 minutes is 5 h 54 min. Whole hours would write 5, under the 5.9 that the collector's card prints for the
   // longest stream beside it, so the total has one decimal, here as on every card and image that prints it, and the count ends on it. So does
   // a month under an hour, which whole hours would answer the tease with 「0 小時」.
   it("writes one decimal where whole hours would be less than the longest stream, or 0, and whole hours otherwise", () => {

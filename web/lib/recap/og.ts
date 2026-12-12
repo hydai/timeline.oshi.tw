@@ -96,7 +96,7 @@ export function personalOgFiles(data: RecapBuildData, year: number): PersonalOgF
 
 /**
  * `personalOgFiles` for the build, which stops when a year's index lists two or more channels and none of them gets an image of its own
- * (the final review, Ruling R49). One recap that cannot be drawn is warned of, and the other channels keep their previews. All of them
+ * (the final review). One recap that cannot be drawn is warned of, and the other channels keep their previews. All of them
  * at once is no odd document but a regression in what draws the summary, and a green build would ship the generic image for every
  * channel of the year without anybody noticing. A year the index does not list, or lists with one channel or none, does not stop it:
  * one channel that cannot be drawn is the odd document the warning is for, and a year with no channel has nothing to draw.

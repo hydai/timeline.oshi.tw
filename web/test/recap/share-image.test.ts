@@ -209,7 +209,7 @@ describe("loadShareFonts", () => {
     await expect(loadShareFonts("直播")).resolves.toBe(false);
   });
 
-  // Ruling R6: the share panel waits for this before it draws, so it has to come back, and it has to be true only when the image
+  // The share panel waits for this before it draws, so it has to come back, and it has to be true only when the image
   // will really be set in the subsets: Huninn 400 for the text, and Nunito 800 and 900 for the numbers and their labels.
   it.each([
     ["Huninn 400", '400 16px "Recap Huninn"'],
@@ -240,7 +240,7 @@ describe("loadShareFonts", () => {
     expect(document.querySelector("style[data-recap-fonts]")).toBeNull();
   });
 
-  // Ruling R6 again: a font file that stalls keeps 「分享圖片」 disabled just as a stylesheet that stalls does, so the eight seconds
+  // A font file that stalls keeps 「分享圖片」 disabled just as a stylesheet that stalls does, so the eight seconds
   // are the whole load's, from its start, and a font request still pending then is let go of, not waited for.
   describe("when it takes longer than eight seconds in all", () => {
     /** What the load resolved to, once it has, and nothing before. */
@@ -454,7 +454,7 @@ describe("renderToPng", () => {
     expect(snapdom).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scale: 3 }));
   });
 
-  // The race fix (R1 of the final review): on WebKit snapdom answers with a PNG as soon as its picture has ink and holds still, and the
+  // The race that release 1's final review found: on WebKit snapdom answers with a PNG as soon as its picture has ink and holds still, and the
   // picture is a document of its own that loads its own copy of the fonts a little later. A drawing that is made before that has every
   // glyph of the CJK face missing (WebKit shows nothing for a face that is loading), and nothing in it tells. The fonts have come by the
   // time the drawing is over, so a drawing of the same capture that follows is complete: the capture is drawn again, until two drawings in
@@ -658,7 +658,7 @@ describe("renderToPng", () => {
     expect(snapdom).toHaveBeenCalledOnce();
   });
 
-  // Ruling R6 once more: loadShareFonts lets go of a font file that is still pending at its deadline, and the browser keeps that
+  // loadShareFonts lets go of a font file that is still pending at its deadline, and the browser keeps that
   // request, so `document.fonts.ready` stays pending with it. A draw that waited for it without a bound would never start, and
   // 「分享圖片」 would stay disabled; the eight seconds are spent by then, so the draw waits a second and a half at most.
   describe("when the page's fonts never settle", () => {

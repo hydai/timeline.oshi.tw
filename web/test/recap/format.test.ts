@@ -104,7 +104,7 @@ describe("numbers", () => {
   });
 });
 
-// R34: a total is written in whole hours (spec §7.4), unless they would print 0, or less than the longest stream printed beside it: then it has
+// A total is written in whole hours (spec §7.4), unless they would print 0, or less than the longest stream printed beside it: then it has
 // one decimal, as the longest has, so that no total reads smaller than one of its parts. One formatter decides for every place that prints it.
 describe("totalHours", () => {
   it("writes whole hours where they are not less than the longest stream", () => {
@@ -467,7 +467,7 @@ describe("spokenSignOff", () => {
 });
 
 describe("signOffParts", () => {
-  // Task 10 (P4): the night card sets the part of the day in a pill and the clock under it, in big figures. The part is what
+  // Task 10: the night card sets the part of the day in a pill and the clock under it, in big figures. The part is what
   // `spokenSignOff` opens with, 「隔天」 and the day part, and the clock is the 12-hour H:MM of the end, 「4:00」, with the minutes always.
   it("splits the clock of a sign-off from the part of the day it falls in", () => {
     expect(signOffParts(twitch("a", "x", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z"))).toEqual({ day: "隔天半夜", clock: "4:00" });
@@ -503,7 +503,7 @@ describe("signOffParts", () => {
 });
 
 describe("untilPhrase", () => {
-  // Task 10 (P5): where a ticket says when the stream stopped, by the Taipei date: the same day, the next, or a later one.
+  // Task 10: where a ticket says when the stream stopped, by the Taipei date: the same day, the next, or a later one.
   it("says until when a stream ran: the same day, the next, or a later date", () => {
     expect(untilPhrase(youtube("a", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:10:00Z"))).toBe("播到 23:10");
     expect(untilPhrase(youtube("b", "x", "2026-11-14T11:30:00Z", "2026-11-14T16:42:00Z"))).toBe("播到隔天 00:42");

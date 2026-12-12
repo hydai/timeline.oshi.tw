@@ -213,7 +213,7 @@ describe("useMotionPhase", () => {
     expect(observers).toHaveLength(1);
   });
 
-  // Ruling R10. A card whose body is taller than the area that clips it (CardContent's scroll area) shows less than 60% of itself even
+  // A card whose body is taller than the area that clips it (CardContent's scroll area) shows less than 60% of itself even
   // when the whole card is on the screen, and waiting for 60% of it would leave its stamps and its medal at opacity 0 for good.
   describe("with a card that is taller than the part of it that can show", () => {
     function watchedCard() {
@@ -539,7 +539,7 @@ describe("CountUp", () => {
     expect(digits(container)?.textContent).toBe("11.6");
   });
 
-  // Ledger L129, which R34 needs: a total can be a fraction now (「5.9」, 「0.7」), and the whole steps rounded past it near the end. 11.6 at 640
+  // A total can be a fraction now (「5.9」, 「0.7」), and the whole steps rounded past it near the end. 11.6 at 640
   // ms is 11.6 × (1 − 0.2³) = 11.51, which rounds to 12: the count read 「12.0」 and then fell back to 「11.6」. No step is more than the value.
   it("never counts past a fraction on its way to it", () => {
     const frames = stubFrames();

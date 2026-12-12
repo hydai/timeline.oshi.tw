@@ -68,19 +68,19 @@ const SIZES: Record<CardMode, Sizes> = {
  * no panel. On the page, and not in an image, there is the way to the stream under the panel.
  *
  * The medal pops once when the card comes into view (spec §10): the card's root holds the ref that watches it and the phase in `data-motion`, and
- * a share frame draws its own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12), since a pending card hides
+ * a share frame draws its own copy of the card, with its own `still` phase, outside this one's subtree, since a pending card hides
  * every `.recap-pop` below it. What is only for the eye and out of the flow (the stars, the medal's ribbons) lets a click through
  * (`pointer-events-none`): it is positioned, so it paints over what is not, and the link is one of those.
  *
  * The lead carries the VTuber's name, so it breaks by the headline's rule: at the spaces of the name and of the copy, and for a run that cannot
- * fit its line, where it cannot (R25), with nothing around the name that lets a browser cut it between characters. Each line of it is a line of its
+ * fit its line, where it cannot, with nothing around the name that lets a browser cut it between characters. Each line of it is a line of its
  * own. The stream's title is the VTuber's own words: it breaks between any two characters like any text, kept from a last line of a character or
  * two by `text-pretty` (as far as a browser manages), and a run that cannot fit its line breaks where it has to. It is clamped, so it holds nothing
- * but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits,
- * Ruling R39), and the whole title is in `title`.
+ * but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element
+ * (glueUnits), and the whole title is in `title`.
  *
  * The colours are the palette's roles, through the surface's own tokens, and the sticker yellow of the medal's ring: on a base that is yellow (a
- * bright palette's) the ring is a paler yellow than its ground, and the stars are the accent and white, which a base of any palette shows (R20).
+ * bright palette's) the ring is a paler yellow than its ground, and the stars are the accent and white, which a base of any palette shows.
  */
 export function HighlightCard({ view, mode }: { view: HighlightView; mode: CardMode }) {
   const [ref, phase] = useMotionPhase<HTMLDivElement>(mode === "page");

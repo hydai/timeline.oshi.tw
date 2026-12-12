@@ -162,7 +162,7 @@ export function spokenSignOff(ref: StreamRef): string {
 
 /**
  * The two halves of how a stream signed off, which the late-night card sets apart: the part of the day on a pill, and the clock in big
- * figures (P4). The part is what `spokenSignOff` opens with: 「隔天」 when the Taipei date of the end is the day after the start's, and the
+ * figures. The part is what `spokenSignOff` opens with: 「隔天」 when the Taipei date of the end is the day after the start's, and the
  * part of the day that the end falls in, 「隔天半夜」. The clock is the end on the 12-hour clock with its minutes always written, 「4:00」,
  * 「1:38」, and 「12:42」 for a quarter to one at night. Both are empty for a stream with no usable times.
  */
@@ -175,7 +175,7 @@ export function signOffParts(ref: StreamRef): { day: string; clock: string } {
 }
 
 /**
- * Until when a stream ran, as a ticket says it (P5): 「播到 23:10」 on the day it began, 「播到隔天 00:42」 on the next, and from the day
+ * Until when a stream ran, as a ticket says it: 「播到 23:10」 on the day it began, 「播到隔天 00:42」 on the next, and from the day
  * after that on the date as well, 「播到 11/24 03:00」. The days are Taipei's, and the clock is the end's on 24 hours. Empty for a stream
  * whose end is not a time.
  */

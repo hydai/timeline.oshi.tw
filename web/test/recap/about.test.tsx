@@ -90,7 +90,7 @@ const TITLES = [
   "週週見：每個完整的一週（週一到週日）都有開台",
   "隨性派：上面都不符合，而且整個月都有收錄",
 ];
-// R36: the titles of the sign-off need the records block, which a month of fewer than 5 sessions does not have (the Worker's
+// The titles of the sign-off need the records block, which a month of fewer than 5 sessions does not have (the Worker's
 // RECAP_RULES.cards.month.records), so the list says so right after it.
 const SIGN_OFF = "準時下班、播到天亮和夜行性要看收台時間，只有開台 5 場以上的月份才拿得到。";
 const YEAR_TITLE = "年回顧的稱號就是直播型態，例如「黃金時段 × 穩定」。沒有型態、但是當年出道的話，稱號是「初登場」。";
@@ -211,7 +211,7 @@ describe("the page", () => {
     expect(items("每個數字怎麼算")).toEqual(NUMBERS);
   });
 
-  // R39 (the release check, 2026-12-11): a total is written in whole hours, and in tenths where whole hours would print 0 or fewer than the
+  // A total is written in whole hours, and in tenths where whole hours would print 0 or fewer than the
   // longest stream beside them (totalHours), a month of one stream of 354 minutes being 「5.9」. The page says so in the numbers' own words, and
   // holds the 「1 小時」 of it to its unit.
   it("says when the hours are written with a decimal, and holds the 「1 小時」 of that to its unit", async () => {
@@ -245,7 +245,7 @@ describe("the page", () => {
     expect(paragraphs("稱號")).toEqual([TITLES_LEAD, SIGN_OFF, YEAR_TITLE, NO_TITLE]);
   });
 
-  // M11: a number of the list is held to its unit, as every number the redesign writes is: no line of a title's condition ends on 「12」 with
+  // A number of the list is held to its unit, as every number the redesign writes is: no line of a title's condition ends on 「12」 with
   // 「點」 at the start of the next. The words of the list are as they were. A Chinese numeral is held to its unit as well (hydai, 2026-12-11).
   it("holds every number of the titles' conditions to its unit", async () => {
     await openAbout();
@@ -283,7 +283,7 @@ describe("the page", () => {
     expect(colours!.querySelector("a")).toBeNull();
   });
 
-  // L340 (hydai, 2026-12-11): the text of the page that is older than the redesign breaks its lines as the redesign's does. Every paragraph
+  // The text of the page that is older than the redesign breaks its lines as the redesign's does. Every paragraph
   // and every list of the page is balanced, 型態 and 成就, which RecapRules draws, with the rest: a list hands `text-wrap` down to its items.
   // Chromium balances a block of six lines or fewer and leaves a longer one as it is. The first line of 型態 runs to 8 lines at 360 px (7 at
   // 390), the one block of the page that runs past six, and it is `text-pretty` instead: the item takes its own `text-wrap` over the list's.
@@ -310,7 +310,7 @@ describe("the page", () => {
     expect(main.querySelectorAll(".text-balance.text-pretty")).toHaveLength(0);
   });
 
-  // L340: a number of the older text is held to its unit, as every number the redesign writes is: no line ends on 「24」 with 「小時」 at the start
+  // A number of the older text is held to its unit, as every number the redesign writes is: no line ends on 「24」 with 「小時」 at the start
   // of the next. 「30 分鐘」 is held as 「30 分」, since a unit of one character is all that a pair has (NoBreakUnits).
   it("holds every number of the older text to its unit", async () => {
     await openAbout();
@@ -651,7 +651,7 @@ describe("while the thresholds load, and in the exported page", () => {
     // The thresholds are the one thing the page does not know until the index is read.
     expect(html).not.toContain("15%");
     expect(html).not.toContain("500 小時");
-    // L340: the older text is balanced and its numbers are held to their units in the HTML that is exported, as the redesign's are.
+    // The older text is balanced and its numbers are held to their units in the HTML that is exported, as the redesign's are.
     for (const held of ["1 小時", "24 小時", "12 點", "5 點", "30 分", "10 分", "10/1 起", "3/2 起"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);
     // And the Chinese numerals (hydai, 2026-12-11): in the texts that were plain text as well as in the ones that held numbers already.
     for (const held of ["一年", "一位", "一場", "兩場", "一天", "一張", "一個", "一週", "六成", "四成"]) expect(html).toContain(`<span class="whitespace-pre">${held}</span>`);

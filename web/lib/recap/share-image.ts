@@ -22,7 +22,7 @@ export function warmShareEngine(): Promise<void> {
 const SCALE = 3;
 
 /**
- * How long a draw waits for the page's fonts to settle. `loadShareFonts` has had its eight seconds by then (Ruling R6), and a font
+ * How long a draw waits for the page's fonts to settle. `loadShareFonts` has had its eight seconds by then, and a font
  * file that it let go of at its deadline is still being asked for, which keeps `document.fonts.ready` pending in Chromium for as long
  * as the browser waits for that file. The draw would never start, and the button of the panel would stay disabled. snapdom itself
  * does not wait for that file in Chromium (it came back in 30 ms with one stalled); in WebKit it waits for a face that is still
@@ -96,7 +96,7 @@ async function sameBytes(a: Blob, b: Blob): Promise<boolean> {
  * them), and that copy loads in turns of the main thread that snapdom's own drawing crowds out. The face of a card's CJK subset
  * can come some 100 ms after a drawing that was made without it, and until it does every glyph set in it is invisible: WebKit shows
  * nothing for a face that is still loading. snapdom cannot tell. It answers once its picture has ink and holds still, and the panels
- * and the Latin digits are ink (the race that the final review found, R1). The face is there for the drawing that follows, so a
+ * and the Latin digits are ink (the race that the final review found). The face is there for the drawing that follows, so a
  * second drawing that differs from the first says that a third is worth making, and two that agree say that nothing arrived between
  * them.
  */
@@ -244,7 +244,7 @@ export function fontSubsetCssUrl(family: string, weights: readonly number[], tex
 /**
  * How long the whole font load may take, the stylesheets and the font files together, counted from its start. The share panel waits
  * for `loadShareFonts` before it draws the image, so a request that stalls, a stylesheet or a font file, would leave its button
- * disabled for good (Ruling R6).
+ * disabled for good.
  */
 const FONT_TIMEOUT_MS = 8000;
 

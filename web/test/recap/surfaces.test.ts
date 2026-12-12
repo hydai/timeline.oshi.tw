@@ -213,7 +213,7 @@ describe.each(SURFACES)("the %s surface, in globals.css", (surface) => {
   });
 });
 
-// The city of the late night (spec §5.6, R26) is the sky's own paper: two blocks of black that stand on its bottom edge and run to its sides,
+// The city of the late night (spec §5.6) is the sky's own paper: two blocks of black that stand on its bottom edge and run to its sides,
 // under the lit window of the card and over the dots. A card's content is cut off at the edge of its area, so only the paper reaches the edge
 // of the page or of an image. How high each block is depends on what the card has under its window (NightCard stands it on the bottom of its
 // area), which is not the same on the page, in a story and in a post. jsdom lays nothing out, so the numbers are written here as the

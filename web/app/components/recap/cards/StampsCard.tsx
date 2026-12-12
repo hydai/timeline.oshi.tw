@@ -37,7 +37,7 @@ interface Sizes {
   gapY: string;
   /**
    * How far the band of the streak grows past its days: 4 px at the sides, which frames them, and so little above and below that the gap
-   * between two rows (`gapY`) leaves 2 px between the bands of two rows: a streak of several rows is a band to each, and not one block (R24).
+   * between two rows (`gapY`) leaves 2 px between the bands of two rows: a streak of several rows is a band to each, and not one block.
    */
   band: string;
   /** A stamped day's number, a plain day's number, and the ring round the busiest day. */
@@ -156,7 +156,7 @@ function Day({ day, sizes, tilt, delay }: { day: StampDay; sizes: Sizes; tilt: n
  * One row of seven: its days and its blanks, and under them the band of the streak where the streak runs through the row. The band is a
  * grid of its own over the same seven columns, so that it takes the columns of its days without a measure: it spans them, and grows past
  * them (`sizes.band`): 4 px at the sides, a pill round the stamps as the mockup draws it, and above and below so little that the band of the
- * next row is 2 px away (R24).
+ * next row is 2 px away.
  */
 function Week({ week, sizes, order, delays }: { week: (StampDay | null)[]; sizes: Sizes; order: Map<string, number>; delays: number[] }) {
   const runs = runsOf(week);
@@ -194,25 +194,25 @@ function Week({ week, sizes, order, delays }: { week: (StampDay | null)[]; sizes
  *
  * On the page the stamps land one by one when the card comes into view (spec §10, motion.ts): 30 ms apart in the order of the days, all done
  * within 900 ms. The motion is the card's: its root holds the ref that watches it and the phase in `data-motion`, and a share frame draws its
- * own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12), so every stamp is there in an image.
+ * own copy of the card, with its own `still` phase, outside this one's subtree, so every stamp is there in an image.
  *
  * The title bar says the name and 「集點卡」, and shows the whole name for every one that is published, the longest of which is 22 characters of
- * CJK and Latin (R23). The bar is set by the width of the name (nameTier, Task 8's, which the cover goes by): a name of up to 7 full-width
+ * CJK and Latin. The bar is set by the width of the name (nameTier, Task 8's, which the cover goes by): a name of up to 7 full-width
  * characters is set in the size of the mockup; a wider one is a step smaller (never under 11 px on the page or 10 px in an image), and the
  * title takes a second line, balanced, where the first is not enough, which makes the bar taller by the line and keeps the date at its right.
  * Nothing cuts the title up to the longest name that is published; only a name longer than any is cut, to two lines, with the whole of it in
  * `title`. It is nothing but text (an image shows the 「…」 of a clamp only on an element that holds nothing but text), with a number in the
  * name held to its unit by a no-break space (glueUnits), as everywhere the name is shown: 「2 號機」 is not cut after 「2」.
  *
- * The lead and the title carry the VTuber's name, and break as a headline does (HEADLINE, R25; spec §12: a line breaks only between words,
+ * The lead and the title carry the VTuber's name, and break as a headline does (HEADLINE; spec §12: a line breaks only between words,
  * `keep-all` for CJK): at the name's own spaces and the copy's, and after a 「，」, never inside a run of kana or Chinese characters. So the
  * 「有」 stays with the word before it and 「集點卡」 is kept whole, and no line is left with one of them alone. A run with no space in it
  * breaks only where it cannot fit its line, which none of the published names does here. (The `[word-break:normal]` that a headline sets on a
  * show or a stream title is for words that can be long with no space in them, and not for a name.)
  *
  * The card is one picture to a screen reader (`role="img"`, labelled with the headline), and its table sits beside it: the children of an image
- * are not read. The colours are the palette's roles, through the surface's own tokens, but the amber ring, which is the same in every palette
- * (R15); the star is the mockup's gold one, since this card lies on the light surface (R20).
+ * are not read. The colours are the palette's roles, through the surface's own tokens, but the amber ring, which is the same in every palette;
+ * the star is the mockup's gold one, since this card lies on the light surface.
  */
 export function StampsCard({ view, mode }: { view: StampsView; mode: CardMode }) {
   const page = mode === "page";

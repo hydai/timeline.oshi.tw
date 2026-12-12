@@ -160,7 +160,7 @@ describe("the cover card", () => {
     expect(name.childElementCount).toBe(0);
   });
 
-  // R19 (fix round 1). The published names run to 22 characters of CJK and Latin, 14.4 full-width characters wide (NAME_22 is of that shape),
+  // The published names run to 22 characters of CJK and Latin, 14.4 full-width characters wide (NAME_22 is of that shape),
   // the next to 8.6, and the cover must hold every one of them between the bars at 360 x 640, 375 x 667 and 390 x 660 with the whole name and no
   // ellipsis, in the images as well. jsdom lays nothing out, so these tests pin what it can see: how a name is measured, the tier that its width
   // picks, the size and the room that the tier gives the name, and where the clamp starts. The fit itself is measured in a browser, in the report.
@@ -308,7 +308,7 @@ describe("the cover card", () => {
     });
   });
 
-  // R25: a name breaks as a headline does (HEADLINE), only at its own spaces, so that no line splits one of its runs (spec §12: 只在詞和詞之間
+  // A name breaks as a headline does (HEADLINE), only at its own spaces, so that no line splits one of its runs (spec §12: 只在詞和詞之間
   // 換行). A run with no space that cannot fit its line is cut where the line ends (`wrap-anywhere`), which is the price: it can leave a
   // character or two alone on the last line.
   it("breaks a name only at its own spaces, balanced, and a run with no space only where it cannot fit a line", () => {
@@ -421,7 +421,7 @@ describe("the cover card", () => {
     expect(drawing("post").inline).toBe("");
   });
 
-  // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the frame of the
+  // The review of Task 15: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the frame of the
   // photo is a gradient of its own with a plate of the base colour behind it, which is solid, and the card has no shadow at all.
   it.each(MODES)("draws the %s photo card with a plate behind it and a gradient frame, and no shadow", (mode) => {
     const { container } = render(<CoverCard view={coverView(recapContext())} mode={mode} />);
@@ -436,7 +436,7 @@ describe("the cover card", () => {
   });
 
   // The review of Task 8, fix round 1: 「直播回顧」 is the cover's headline, and a headline is 30 to 40 px (spec §12, the global constraints' table).
-  // The mockup draws it at about 45 px, and P16 puts the spec's sizes over the mockups': the top of the range on the page and in a story, and a
+  // The mockup draws it at about 45 px, and the spec's sizes win over the mockups': the top of the range on the page and in a story, and a
   // post, which has less room and keeps both of the title's lines, smaller, and still in the range.
   it("draws the title as a headline of 30 to 40 px: 40 px on the page and in a story, and smaller in a post", () => {
     const title = (mode: CardMode) => {
@@ -545,7 +545,7 @@ describe("the tease card", () => {
     expect(title.children[1]!.textContent).toBe("一共播了多久？");
   });
 
-  // R25: the name breaks as the rest of its phrase does, as a headline (HEADLINE): only at its own spaces, so that no line splits one of its
+  // The name breaks as the rest of its phrase does, as a headline (HEADLINE): only at its own spaces, so that no line splits one of its
   // runs. A run with no space that cannot fit its line, as this name of thirty kana, is cut where the line ends, which is the price: it can
   // leave a character or two alone on the last line.
   it("breaks the name in the first phrase as a headline, only at its own spaces, and sets none of it apart", () => {
@@ -560,7 +560,7 @@ describe("the tease card", () => {
   });
 
   // 「每張卡都要能分享」, and this one posts as a teaser: the image is the question and nothing else, with no hint to guess at and nothing that
-  // gives the answer away. The stars are not the sticker or the hint: they are the card's decoration (R21), and spec §6 gives every card one to three.
+  // gives the answer away. The stars are not the sticker or the hint: they are the card's decoration, and spec §6 gives every card one to three.
   it("draws the post image with the question only, and one or two of the tease's stars", () => {
     const { container } = render(<TeaseCard view={teaseView(recapContext(monthDocument()))} mode="post" />);
     expect(screen.getByRole("heading", { name: "11 月，汐月ミナ 一共播了多久？" })).toBeInTheDocument();
@@ -581,7 +581,7 @@ describe("the tease card", () => {
     expect(container.querySelectorAll("a, button")).toHaveLength(0);
   });
 
-  // R21 (fix round 1): every mode draws one to three, a post fewer because it has less to put them round.
+  // Every mode draws one to three, a post fewer because it has less to put them round.
   it.each(MODES)("draws one to three sparkles in the %s", (mode) => {
     const { container } = render(<TeaseCard view={teaseView(recapContext(monthDocument()))} mode={mode} />);
     const sparkles = container.querySelectorAll("[data-sparkle]").length;
@@ -719,7 +719,7 @@ describe("the total hours card", () => {
     expect(screen.getByText("小時")).toHaveClass("whitespace-nowrap");
   });
 
-  // R20 (fix round 1): the card lies on the base surface, and the base of a bright palette is yellow (#EAC93E in the bright palette of Task 2),
+  // The card lies on the base surface, and the base of a bright palette is yellow (#EAC93E in the bright palette of Task 2),
   // where the sticker yellow and the gold of a star vanish. A star on the base is the VTuber's own accent (gold on the violet palette, so the
   // look of the mockup stays) or white, whatever the palette. The light and the soft cards keep the yellows their mockups draw.
   it.each(MODES)("draws its stars in the accent or in white, and not in a yellow that the base colour of a palette can swallow, in the %s", (mode) => {
@@ -805,7 +805,7 @@ describe("the total hours card", () => {
   it("balances the lead, and keeps every number with its unit", () => {
     render(<TotalsCard view={totalsView(recapContext(monthDocument()))} mode="page" />);
     const lead = screen.getByText("，汐月ミナ一共播了", { exact: false });
-    // R25: the lead carries the VTuber's name, so it breaks as a headline does (HEADLINE), only at its spaces and after its punctuation, never
+    // The lead carries the VTuber's name, so it breaks as a headline does (HEADLINE), only at its spaces and after its punctuation, never
     // inside one of the name's runs; a run with no space is cut only where it cannot fit its line, which can leave 「播了」 alone: the price.
     expect(lead).toHaveClass("text-balance", "break-keep", "wrap-anywhere");
     expect([...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11 月"]);
@@ -972,7 +972,7 @@ describe("the hours that count up", () => {
     expect(container.querySelector("h2 [aria-hidden='true']")!.textContent).toBe("0");
   });
 
-  // M1 (ledger L203): the pill 「小時」 is tucked under the number's corner and follows its width, which grows a digit at a time as it counts. An
+  // The pill 「小時」 is tucked under the number's corner and follows its width, which grows a digit at a time as it counts. An
   // invisible copy of the final number holds the number's cell at its final width from the first draw, the digits stand at its right, and the
   // pill does not move. A still number is its final text alone and needs none.
   it("holds the number at its final width while it counts, so that the pill stays where the count ends", () => {
@@ -1005,7 +1005,7 @@ describe("the hours that count up", () => {
     expect(container.querySelector(".recap-num")!.childNodes).toHaveLength(1);
   });
 
-  // R34: a month of one stream of 354 minutes is 5 h 54 min, and that stream is its longest, which the collector's card prints as 5.9 beside the
+  // A month of one stream of 354 minutes is 5 h 54 min, and that stream is its longest, which the collector's card prints as 5.9 beside the
   // total. Whole hours would print 5, less than it, so the total has one decimal: the count writes every step in that form, never past the total,
   // and ends on it, and a reader, a still card and a share image have the total from the first frame. A month under an hour has one decimal too,
   // where whole hours would print 0. A month with neither keeps whole hours, as the tests above count them.
@@ -1330,7 +1330,7 @@ describe("the first and last streams card", () => {
     expect(within(polaroids()[1]!).getByText("跨年倒數")).toBeInTheDocument();
   });
 
-  // A title is clamped, so it holds nothing but text (Ruling R39), each number held to the character after it by glueUnits; it is the VTuber's
+  // A title is clamped, so it holds nothing but text, each number held to the character after it by glueUnits; it is the VTuber's
   // own words, so it is not balanced but kept from a last line of a character or two, and a run that cannot fit its line breaks where it must.
   // It has one line, as the mockup's has, since two polaroids with the link to each stream and two lines of title would not fit the 488 px that the
   // narrowest screen leaves a card; a card of one stream has the room for two.
@@ -1591,7 +1591,7 @@ describe("the highlight card", () => {
     expect(root).toHaveAttribute("data-motion", "pending");
     expect(within(page.container).getByTestId("medal")).toHaveClass("recap-pop");
     // The image of the same view is its own card, with its own root and its own phase, and not inside the page's: a pending page card hides every
-    // `.recap-pop` below it, and the image's medal must not be one of them (Ruling R12).
+    // `.recap-pop` below it, and the image's medal must not be one of them.
     const frame = render(
       <ShareFrame ctx={ctx} size="story" view={view}>
         <CardBody view={view} mode="story" ctx={ctx} />
@@ -1653,7 +1653,7 @@ describe("the highlight card", () => {
     expect(lead().textContent).toBe("11/24 這場直播，是汐月ミナ在 timeline 上的");
   });
 
-  // R25: the lead carries the VTuber's name, so it breaks by the headline's rule, which breaks a name at its own spaces, with nothing around the
+  // The lead carries the VTuber's name, so it breaks by the headline's rule, which breaks a name at its own spaces, with nothing around the
   // name that lets a browser cut it between characters.
   it("keeps the name in the lead as plain text of the headline's rule, with no word-break of its own around it", () => {
     for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {

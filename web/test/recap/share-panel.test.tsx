@@ -125,7 +125,7 @@ describe("the dialog", () => {
     expect(byWholeText("作息 · 第 3 張，共 12 張")).toBeInTheDocument();
   });
 
-  // The review of Task 15 (M1): the site loads DM Sans in 400, 500, 600, 700 and 900, and the UI design says to use 900 where the
+  // The review of Task 15: the site loads DM Sans in 400, 500, 600, 700 and 900, and the UI design says to use 900 where the
   // canvas has 800 (§11.4). The title is a heading of the night look, as the headline of a card is: 900.
   it("never sets a weight of 800, and its title is as heavy as the headlines of the cards", async () => {
     await renderPanel();
@@ -227,7 +227,7 @@ describe("the sizes", () => {
     await user.click(screen.getByRole("radio", { name: "貼文" }));
     expect(screen.getByText("1080 × 1350 · IG、Threads、X 的貼文")).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "橫式" }));
-    // R35: the landscape image is the collector's card's own design, and not the link preview's, so it says what it is and nothing more.
+    // The landscape image is the collector's card's own design, and not the link preview's, so it says what it is and nothing more.
     expect(screen.getByText("1200 × 630 · 橫式")).toBeInTheDocument();
     expect(screen.queryByText(/連結預覽/)).toBeNull();
   });
@@ -741,7 +741,7 @@ describe("the other ways out", () => {
     expect(screen.getByRole("dialog")).toContainElement(input);
     expect(input).toHaveValue(`${window.location.origin}/recap/2026/mina#rhythm`);
     const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
-    // The review of Task 15, M3: the night's stylesheet finds this button by its attribute, to keep the one ring of the night on it.
+    // The review of Task 15: the night's stylesheet finds this button by its attribute, to keep the one ring of the night on it.
     expect(dismiss).toHaveAttribute("data-share-dismiss");
     expect(screen.getByRole("dialog")).toContainElement(dismiss);
     dismiss.focus();

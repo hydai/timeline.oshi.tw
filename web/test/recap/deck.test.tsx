@@ -174,7 +174,7 @@ describe("the deck's surfaces", () => {
     }
   });
 
-  // R26: the sky paints a city on the bottom of its paper, and the late night's card stands on it, so it is given the whole of its area (CardContent
+  // The sky paints a city on the bottom of its paper, and the late night's card stands on it, so it is given the whole of its area (CardContent
   // `fill`) and puts its window on the bottom itself. Every other card stays in the middle of its area.
   it("gives the card on the sky the whole of its area, and every other card the middle of it", () => {
     renderDeck();
@@ -698,7 +698,7 @@ describe("closing the recap", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  // R12: a recap opened in a new tab (a middle click on a link of this site) has this site as its referrer and a history of one
+  // A recap opened in a new tab (a middle click on a link of this site) has this site as its referrer and a history of one
   // page, where going back would do nothing.
   it("goes to the list of recaps when the reader came from this site but the tab has no page to go back to", async () => {
     vi.spyOn(window.history, "length", "get").mockReturnValue(1);
@@ -831,7 +831,7 @@ describe("a card's content area", () => {
     expect(within(area).getByText("內容")).toBeInTheDocument();
   });
 
-  // R26: a card that stands on something at the bottom of its paper has the whole of the area, and puts its parts at the top and the bottom of it
+  // A card that stands on something at the bottom of its paper has the whole of the area, and puts its parts at the top and the bottom of it
   // itself. The area scrolls for it as for any card when it is taller, and is flagged as running on in the same way.
   it("gives a card that asks for it the whole of the area, a column that stretches, with its parts at the top and the bottom", () => {
     const { container } = render(<CardContent fill><p>內容</p></CardContent>);

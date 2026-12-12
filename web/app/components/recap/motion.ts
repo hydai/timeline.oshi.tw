@@ -53,7 +53,7 @@ const REPORT_AT = Array.from({ length: 21 }, (_, step) => step / 20);
  * Whether enough of what is watched for a card (`watchedFor`) is in view: at least 60% of the element, or a part of it that is at least
  * 60% of the viewport's height. The second is for a card on no page whose body is taller than the area that clips it, which shows less
  * than 60% of itself with the whole card on the screen. Waiting for that share would leave its stamps and its medal at opacity 0 for
- * good, which hides what the card says and not only a motion (Ruling R10). The viewport is null where the browser cannot say how tall
+ * good, which hides what the card says and not only a motion. The viewport is null where the browser cannot say how tall
  * it is (a frame of another origin), and absent from a report that a stub made by hand: the ratio is all there is then.
  */
 function inView(entry: IntersectionObserverEntry): boolean {
@@ -100,7 +100,7 @@ export function useMotionPhase<T extends Element>(enabled: boolean): [ref: (node
   return [setNode, !active ? "still" : seen || !watching ? "play" : "pending"];
 }
 
-/** The last stamp of a card starts by this, so that it has landed within the 900 ms of spec §10: 900 less the 180 of a stamp (P13). */
+/** The last stamp of a card starts by this, so that it has landed within the 900 ms of spec §10: 900 less the 180 of a stamp. */
 const STAMPS_START_BY_MS = 900 - STAMP_MS;
 /** How far apart two stamps start, unless there are so many that the last would start after the time above. */
 const STAMP_GAP_MS = 30;

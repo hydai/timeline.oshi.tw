@@ -100,7 +100,7 @@ const SIZES: Record<CardMode, Sizes> = {
  *
  * The title is the VTuber's own words: it breaks between any two characters like any text, kept from a last line of a character or two by
  * `text-pretty`, and a run that cannot fit its line breaks where it has to (`wrap-anywhere`). It is clamped, so it holds nothing but text, its numbers
- * held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits, Ruling R39), and the whole
+ * held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits), and the whole
  * title is in `title`.
  */
 function Polaroid({ view, item, look, tilt, mode }: { view: BookendsView; item: BookendItem; look: Look; tilt: string; mode: CardMode }) {
@@ -172,7 +172,7 @@ function Line({ between, sizes }: { between: string; sizes: Sizes }) {
  *
  * The tilt of a polaroid takes its corner 7 to 9 px past where it stands, so each has 8 px of room (`ml-2`, `mr-2`) between it and the edge of the
  * card: the card is in a box that clips what is outside it. Two stars stand where the mockup's do: the accent one by the headline and a gold one by
- * the line, which the light paper shows (R20). They are only for the eye and let a click through (`pointer-events-none`), as the tape and the line do:
+ * the line, which the light paper shows. They are only for the eye and let a click through (`pointer-events-none`), as the tape and the line do:
  * they are positioned, so they paint over what is not, and the links are in the flow.
  */
 export function BookendsCard({ view, mode }: { view: BookendsView; mode: CardMode }) {

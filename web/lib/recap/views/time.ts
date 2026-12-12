@@ -368,8 +368,8 @@ export interface NightView extends CardBase {
 }
 
 /**
- * The latest sign-off of the period, when it was past midnight (spec §7.7, P2): the card is the sky, and says when the stream stopped, in a
- * pill for the part of the day and the big figures of the clock (P4), and which stream it was. A stream signed off past midnight when it
+ * The latest sign-off of the period, when it was past midnight (spec §7.7): the card is the sky, and says when the stream stopped, in a
+ * pill for the part of the day and the big figures of the clock, and which stream it was. A stream signed off past midnight when it
  * did so more than twelve hours after the noon that the Worker counts from (`signOffLateness`), which is none for a stream that has no
  * usable times. A period with no records block, or no latest sign-off, or one that was before midnight, has no card, and this is null.
  */

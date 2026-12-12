@@ -53,7 +53,7 @@ describe("NoBreakUnits", () => {
     expect(gluedParts(container)).toEqual(["182 場", "150 天"]);
   });
 
-  // Ruling R35: the whole number goes in the span, and not only its last group. A line breaks in the middle of a number where nothing
+  // The whole number goes in the span, and not only its last group. A line breaks in the middle of a number where nothing
   // else is left to break at (a headline sets `overflow-wrap: anywhere`), and it split 「5,」 from 「000 小時」 in the name of a badge.
   it("takes the whole of a date, a decimal and a thousands separator, with the unit that follows", () => {
     const date = render(<p><NoBreakUnits text="YouTube 全年 · Twitch 10/1 起" /></p>);
@@ -104,7 +104,7 @@ describe("NoBreakUnits", () => {
     expect(gluedParts(dotted.container)).toEqual(["hours ·", "on ·"]);
   });
 
-  // The unit of an hour has two characters, and a line that broke between them left a lone 「時」 (the review of Task 12, R28).
+  // The unit of an hour has two characters, and a line that broke between them left a lone 「時」 (the review of Task 12).
   it("glues the two characters of 「小時」 whole, so that a line cannot break between them", () => {
     const { container } = render(<p><NoBreakUnits text="連續播了 21 天又 8 小時，一共 512 小時" /></p>);
     expect(gluedParts(container)).toEqual(["21 天", "8 小時", "512 小時"]);
@@ -118,7 +118,7 @@ describe("NoBreakUnits", () => {
   });
 
   // The anniversary of a month's highlight ends in a unit of two characters as well, 「出道 3 週年」 (labels.ts), and a line that
-  // broke between them left a lone 「年」 (the review of Task 12, R28 as amended).
+  // broke between them left a lone 「年」 (the review of Task 12).
   it("glues the two characters of 「週年」 whole, so that a line cannot break between them", () => {
     const { container } = render(<p><NoBreakUnits text="出道 3 週年" /></p>);
     expect(gluedParts(container)).toEqual(["3 週年"]);
@@ -262,8 +262,8 @@ describe("NoBreakUnits", () => {
 
   // The release check (Task 20) found a show's name, 〈pokemonfirered〉, that `overflow-wrap: anywhere` (then the bar list's, now a headline's) broke right before
   // its closing bracket, which a 360 px screen left alone on the last line. That break takes no notice of a word joiner (Chromium 156,
-  // WebKit 27.2); a span that does not wrap is never broken by it. Held to one character, the bracket made a last line of 「d〉」, which R26
-  // forbids as well (a tail of one or two characters, punctuation included), so it is held to two.
+  // WebKit 27.2); a span that does not wrap is never broken by it. Held to one character, the bracket made a last line of 「d〉」, and no
+  // last line may be one or two characters, punctuation included, so it is held to two.
   it("holds a closing bracket to the two characters before it, in a span that does not wrap", () => {
     const { container } = render(<p><NoBreakUnits text="〈pokemonfirered〉" /></p>);
     expect([...container.firstElementChild!.childNodes].map((node) => node.textContent)).toEqual(["〈pokemonfirer", "ed〉"]);
@@ -296,7 +296,7 @@ describe("NoBreakUnits", () => {
 
   // Next.js builds for Firefox from 111, and Firefox has Intl.Segmenter only from 125. A page that needed it to load would not load
   // there. Copilot's review of the fix PR: cut into code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone, two characters to the eye,
-  // which R26 forbids. The cut of a browser without it keeps an emoji whole too.
+  // which no last line may be. The cut of a browser without it keeps an emoji whole too.
   it.each(BRACKETS)("loads and holds the closing bracket of 「%s」 the same where the browser has no Intl.Segmenter", async (text, glued) => {
     const segmenter = Object.getOwnPropertyDescriptor(Intl, "Segmenter")!;
     Object.defineProperty(Intl, "Segmenter", { ...segmenter, value: undefined });
@@ -311,7 +311,7 @@ describe("NoBreakUnits", () => {
     }
   });
 
-  // M6 (ledger L237): a name of two spellings has a slash between them, 「汐月ルナル / Shiotsu Runaru」, and a line broke at the space before
+  // A name of two spellings has a slash between them, 「汐月ルナル / Shiotsu Runaru」, and a line broke at the space before
   // the slash and started with it. The character before that space is held to the slash, as the two before a closing bracket are held to it,
   // so that a line breaks after the slash instead, and the slash ends the line of the spelling before it. A number keeps its unit.
   const SLASHES: Array<[string, string[]]> = [
@@ -423,11 +423,11 @@ describe("NoBreakUnits", () => {
 
 // A paragraph that is cut off after some lines (`line-clamp`) takes the glue in its text. The share image is drawn by snapdom, which
 // puts the 「…」 of a clamp only on an element with no element inside it, and a span for a pair is an element: in Chromium a title
-// that was cut would end bare, with nothing to say so (the review of Task 15, Ruling R39). The pairs are the component's, and the
+// that was cut would end bare, with nothing to say so (the review of Task 15). The pairs are the component's, and the
 // space of each is a no-break space, which a browser lays out as a space that a line does not break at.
 //
 // The two characters of a unit that has two, 「小時」 and 「週年」, are held to each other by a word joiner (U+2060) between them, which the
-// component's span holds by `nowrap`: without it a line may break between 「小」 and 「時」 and leave a lone 「時」 (Ruling R43, the review
+// component's span holds by `nowrap`: without it a line may break between 「小」 and 「時」 and leave a lone 「時」 (the review
 // of the whole branch). The attributes that hold the whole text stay plain.
 describe("glueUnits", () => {
   const NBSP = "\u00a0";
@@ -451,7 +451,7 @@ describe("glueUnits", () => {
     expect(glueUnits(text)).toBe(glued);
   });
 
-  // Ruling R43: a no-break space holds the number to its unit, and does nothing between the two characters of the unit.
+  // A no-break space holds the number to its unit, and does nothing between the two characters of the unit.
   it.each([
     ["8 小時", `8${NBSP}小${WJ}時`],
     ["3 週年", `3${NBSP}週${WJ}年`],
@@ -469,7 +469,7 @@ describe("glueUnits", () => {
   });
 
   // The link preview is drawn by satori, which breaks a line by the Unicode line breaking rules, as a browser does, and so keeps a unit
-  // whole when a word joiner is in it. But it draws that character as a gap as wide as a space (Ruling R43, check (d)). Its twin of the
+  // whole when a word joiner is in it. But it draws that character as a gap as wide as a space. Its twin of the
   // same line breaking class, U+FEFF ZERO WIDTH NO-BREAK SPACE, it draws as nothing, so the link preview takes that one.
   it("takes the joiner it is given: the zero width no-break space for the link preview, or none", () => {
     const text = "出道 3 週年，那天播了 8 小時，累計 1,620 小時";
@@ -563,7 +563,7 @@ describe("glueUnits", () => {
     }
   });
 
-  // M6: the space before a name's slash is a no-break space, where the component holds the character before it to the slash: a line breaks
+  // The space before a name's slash is a no-break space, where the component holds the character before it to the slash: a line breaks
   // after the slash, and never starts with it.
   it("writes a no-break space before a slash that has a space and a character before it, and leaves every other slash as it is", () => {
     expect(glueUnits("汐月ルナル / Shiotsu Runaru")).toBe(`汐月ルナル${NBSP}/ Shiotsu Runaru`);

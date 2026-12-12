@@ -82,7 +82,7 @@ const EDGES: Case[] = [
   ["a 13-day streak", (d) => { d.calendar.streak = { days: 13, from: "2026-11-03", to: "2026-11-15" }; }, "隨性派", "11 月開了 18 場"],
   ["60 minutes on both platforms at once", (d) => { d.totals.byPlatform.bothMinutes = 60; }, "同步雙開", "YouTube 和 Twitch 同時開了 1 小時"],
   ["59 minutes on both platforms at once", (d) => { d.totals.byPlatform.bothMinutes = 59; }, "隨性派", "11 月開了 18 場"],
-  // A title is judged on the hours the recap prints, to one decimal: 717 minutes are printed 12.0 hours, 716 are printed 11.9 (R18).
+  // A title is judged on the hours the recap prints, to one decimal: 717 minutes are printed 12.0 hours, 716 are printed 11.9.
   ["a 12-hour stream", (d) => { d.summary.longest = longestEnding("15:00"); }, "耐久鐵人", "最長一場播了 12.0 小時"],
   ["a stream of 717 minutes, printed as 12.0 hours", (d) => { d.summary.longest = longestEnding("14:57"); }, "耐久鐵人", "最長一場播了 12.0 小時"],
   ["a stream of 716 minutes, printed as 11.9 hours", (d) => { d.summary.longest = longestEnding("14:56"); }, "耐久選手", "最長一場播了 11.9 小時"],
