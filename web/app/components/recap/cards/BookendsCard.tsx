@@ -31,9 +31,13 @@ interface Sizes {
   /** The two stars: the accent one by the headline and the gold one by the line, with where each stands. */
   stars: readonly [number, number];
   starAt: readonly [string, string];
-  /** The line that joins the polaroids: its box, how far its right edge reaches into the last polaroid, and where the count stands in it. */
+  /**
+   * The line that joins the polaroids: its box, how far its right edge reaches into the last polaroid, how its drawing is narrowed (the page's,
+   * under 360 px), and where the count stands in it.
+   */
   line: string;
   lineEnd: string;
+  drawing: string;
   between: string;
   /** The room between the headline and the first polaroid, and between the two polaroids. */
   top: string;
@@ -62,11 +66,16 @@ const PAGE: Sizes = {
     initial: "text-[56px]", caption: "text-[16px] leading-[22px]", title: "mt-0.5 text-[13px] leading-[18px]", clamp: "line-clamp-2",
   },
   stars: [26, 16], starAt: ["top-[14px] right-[20px]", "top-[94px] left-5"],
-  line: "h-[130px] w-[120px]", lineEnd: "right-[calc(100%-8px)]", between: "top-[28px] left-[44px] w-[68px] text-[14px]", top: "mt-5", rows: "mt-1.5",
+  line: "h-[130px] w-[120px]", lineEnd: "right-[calc(100%-8px)]", drawing: "", between: "top-[28px] left-[44px] w-[68px] text-[14px]", top: "mt-5", rows: "mt-1.5",
 };
 
+/**
+ * A page under 360 px is 280 px across at 320, where the last polaroid stands 40 px further left than at 360 and the line from the first one
+ * reached 14 px past the card's left side. The page draws the line 80% as wide there, from its end at the polaroid (`scale-x-80` from the right),
+ * and moves the count 8 px right with its bend. A story is 360 px wide whatever the screen, and keeps the page's line at 360.
+ */
 const SIZES: Record<CardMode, Sizes> = {
-  page: PAGE,
+  page: { ...PAGE, drawing: "max-[359px]:origin-right max-[359px]:scale-x-80", between: "top-[28px] left-[44px] max-[359px]:left-[52px] w-[68px] text-[14px]" },
   story: PAGE,
   post: {
     headline: "text-[24px] whitespace-nowrap", single: "text-[20px] whitespace-nowrap",
@@ -79,7 +88,7 @@ const SIZES: Record<CardMode, Sizes> = {
       initial: "text-[36px]", caption: "text-[14px] leading-5", title: "mt-0.5 text-[12px] leading-4", clamp: "line-clamp-1",
     },
     stars: [20, 12], starAt: ["top-[8px] right-[12px]", "top-[66px] left-3"],
-    line: "h-[98px] w-[90px]", lineEnd: "right-[calc(100%-6px)]", between: "top-[21px] left-[33px] w-[52px] text-[12px]", top: "mt-4", rows: "mt-1.5",
+    line: "h-[98px] w-[90px]", lineEnd: "right-[calc(100%-6px)]", drawing: "", between: "top-[21px] left-[33px] w-[52px] text-[12px]", top: "mt-4", rows: "mt-1.5",
   },
 };
 
@@ -148,7 +157,7 @@ function Phrases({ phrases, block }: { phrases: readonly string[]; block: boolea
 function Line({ between, sizes }: { between: string; sizes: Sizes }) {
   return (
     <div data-testid="bookends-line" className={`pointer-events-none absolute -top-1 ${sizes.lineEnd} ${sizes.line}`}>
-      <svg aria-hidden="true" viewBox="0 0 120 130" className="absolute inset-0 h-full w-full">
+      <svg aria-hidden="true" viewBox="0 0 120 130" className={`absolute inset-0 h-full w-full ${sizes.drawing}`}>
         <path d="M 30 6 C 10 60, 30 110, 108 110" className="fill-none stroke-recap-strong" strokeWidth={2} strokeDasharray="5 6" strokeLinecap="round" />
       </svg>
       <p data-testid="bookends-between" className={`absolute leading-[1.4] ${HEADLINE} text-recap-strong ${sizes.between}`}><NoBreakUnits text={between} /></p>

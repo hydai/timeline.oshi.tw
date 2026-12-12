@@ -19,8 +19,8 @@ const FADE_STYLE: CSSProperties = { maskImage: FADE, WebkitMaskImage: FADE };
  * top) and the identity row (from 18 to 62 px), 76 px above the bottom bar and 20 px in from each side, centered. A card whose content
  * is taller than that, on an iPhone SE for one, scrolls inside the area, and `data-overflow`
  * says that there is more below until the area has been scrolled to its end. The deck leaves the keys to an area that can still
- * scroll that way, and a swipe at its end goes on to the next card. It never scrolls sideways (`overflow-x-hidden`): a card's decoration
- * that reaches past its side, a star or the plate of the collector's card at 320 px, is cut at its edge, as whatever reaches past it is.
+ * scroll that way, and a swipe at its end goes on to the next card. It never scrolls sideways (`overflow-x-hidden`): whatever reaches past
+ * its side is cut at its edge, so a card draws its decorations, a star or the plate of the collector's card, inside it under 360 px.
  *
  * The area is 4 px bigger than the content on every side, and the wrapper 4 px smaller to make up for it. A focus ring is 2 px
  * wide and 2 px off the link or button it is on, and `overflow` clips whatever goes past the area's padding box, so those 4 px are

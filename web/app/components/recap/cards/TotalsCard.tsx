@@ -28,10 +28,14 @@ interface Sizes {
  * story is the page's card as it is, for 360 px of width and 640 of height hold it; a post has 450 px, so the same parts are smaller.
  * A frame is a picture of fixed size, and its sizes are pixels in the classes as well as on the page (Ruling R44 is about rem and viewport
  * units, which these are not).
+ *
+ * A page under 360 px sets a number of four characters or more a step smaller: at 320 px, 「1,620」 (and 「120.3」, as wide) at 88 px left the
+ * turned corner of its pill 1.35 px past the card's area, which cut it, and at 84 px the corner is 8.5 px inside. A frame is 360 px wide
+ * whatever the screen and takes no step.
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: {
-    lead: "text-[18px]", hours: "text-[120px]", hoursLong: "text-[88px]", unit: "text-[26px]", conversion: "text-[18px]",
+    lead: "text-[18px]", hours: "text-[120px]", hoursLong: "text-[88px] max-[359px]:text-[84px]", unit: "text-[26px]", conversion: "text-[18px]",
     boxValue: "text-[34px]", boxLabel: "text-[15px]", box: "px-3 py-3", gap: "gap-4",
   },
   story: {

@@ -47,8 +47,13 @@ const PAGE: Sizes = {
   starAt: ["top-1 -left-[34px]", "top-[170px] left-[calc(100%+16px)]"],
 };
 
+/**
+ * A page under 360 px is 280 px across at 320, and the stars beside the medal, 34 px to its left and 16 px past its right, ran 5 and 3 px past the card's
+ * sides there, and 15 and 13 px by a medal of 250 px. The page draws them in its corners' room there, the medal being round: 14 px to its left, and 2 px
+ * inside its right. A story is 360 px wide whatever the screen, and keeps the places of the page at 360.
+ */
 const SIZES: Record<CardMode, Sizes> = {
-  page: PAGE,
+  page: { ...PAGE, starAt: ["top-1 -left-[34px] max-[359px]:-left-[14px]", "top-[170px] left-[calc(100%+16px)] max-[359px]:left-[calc(100%-2px)]"] },
   story: PAGE,
   post: {
     lead: "text-[15px]", gap: "gap-2", medal: [150, 164], panel: "gap-2.5 p-2", picture: "h-[35px] w-[64px]", avatar: "top-1 left-[18px] h-[27px] w-[27px]", initial: "text-[13px]",

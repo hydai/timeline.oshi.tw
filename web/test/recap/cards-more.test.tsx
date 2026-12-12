@@ -2232,15 +2232,13 @@ describe("the badges card", () => {
     }
   });
 
-  // R63, R8-1: a name or a sentence steps down only as far as its own column needs. A page under 359 px is 280 px across at 320, its columns 88 px three to
-  // a row, and 67 four to a row, 4 px apart; 「3 週年那天有開台」 has no place to break and is 94.9 px at 12 px, so it is 11 px there, as 「12 小時耐久」
-  // (71.8 px at 13) is 12 px in a column of 67. An image is 360 px wide whatever the screen, its columns 101.3 and 74 px, and keeps its sizes: no class of
-  // it asks how wide the screen is. A 10th anniversary's 「10 週年那天有開台」 (102.2 px at 12) is 11 px on any page and in an image.
+  // A name or a sentence steps down only as far as its own column needs. A page under 359 px is 280 px across at 320, its columns 88 px three to a row, and
+  // 67 four to a row, 4 px apart: 「12 小時耐久」 (71.8 px at 13) is 12 px in a column of 67. A sentence is as wide as its widest run, and the anniversary's
+  // breaks after its 「週年」 as well as at its spaces, so its widest run is 「那天有開台」, 60 px at 12, and it is 12 px as its neighbours are, a 10th
+  // anniversary's too. An image is 360 px wide whatever the screen, its columns 101.3 and 74 px, and keeps its sizes: no class of it asks how wide the screen is.
   it("steps a name or a sentence down only as far as its column needs, on a page under 359 px as well", () => {
     render(badgesCard("page"));
-    expect(descriptions().map(textSizes)).toEqual([
-      ["text-[12px]"], ["text-[12px]"], ["text-[12px]"], ["text-[12px]"], ["text-[12px]", "max-[359px]:text-[11px]"], ["text-[12px]"],
-    ]);
+    expect(descriptions().map(textSizes)).toEqual(Array(6).fill(["text-[12px]"]));
     expect(names().map(textSizes)).toEqual(Array(6).fill(["text-[15px]"]));
     cleanup();
     render(badgesCard("page", ten()));
@@ -2253,7 +2251,7 @@ describe("the badges card", () => {
     cleanup();
     const tenth = year((doc) => { doc.badges![4]!.value = 10; });
     render(badgesCard("page", tenth));
-    expect(textSizes(descriptions()[4]!)).toEqual(["text-[11px]"]);
+    expect(textSizes(descriptions()[4]!)).toEqual(["text-[12px]"]);
     cleanup();
     for (const ctx of [recapContext(), ten(), tenth]) {
       for (const mode of ["story", "post"] as const) {
@@ -2263,11 +2261,33 @@ describe("the badges card", () => {
       }
     }
     render(badgesCard("story", tenth));
-    expect(textSizes(descriptions()[4]!)).toEqual(["text-[11px]"]);
-    expect(descriptions().filter((_, index) => index !== 4).map(textSizes)).toEqual(Array(5).fill(["text-[12px]"]));
+    expect(descriptions().map(textSizes)).toEqual(Array(6).fill(["text-[12px]"]));
     cleanup();
     render(badgesCard("story", ten()));
     expect(names().map(textSizes)).toEqual(Array(10).fill(["text-[13px]"]));
+  });
+
+  // At 320 px a 10th anniversary's 「10 週年那天有開台」 is wider than its 88 px column even at the 11 px floor, and break-keep gave it nowhere to break, so it
+  // broke anywhere (`wrap-anywhere`): 「8/20 出道」, 「10 週年那天有開」 and 「台」 alone. A line may also break right after the anniversary's 「週年」, where the
+  // sentence's two phrases meet: at 320 it is 「8/20 出道」, 「10 週年」 and 「那天有開台」. The words of the sentence are the same.
+  it("lets the anniversary's sentence break after its 「週年」, so that no character of it is left alone", () => {
+    const tenth = year((doc) => { doc.badges![4]!.value = 10; });
+    for (const [ctx, sentence] of [[recapContext(), "8/20 出道 3 週年那天有開台"], [tenth, "8/20 出道 10 週年那天有開台"]] as const) {
+      for (const mode of ["page", "story"] as const) {
+        const { unmount } = render(badgesCard(mode, ctx));
+        const description = descriptions()[4]!;
+        expect(description.textContent).toBe(sentence);
+        const marks = [...description.querySelectorAll("wbr")];
+        expect(marks).toHaveLength(1);
+        expect(marks[0]!.previousSibling!.textContent).toMatch(/^\d+ 週年$/u);
+        expect(marks[0]!.nextSibling!.textContent).toBe("那天有開台");
+        expect(descriptions().filter((_, index) => index !== 4).flatMap((other) => [...other.querySelectorAll("wbr")])).toEqual([]);
+        unmount();
+      }
+    }
+    // The list under a grid of four to a row says the same sentence, and breaks it the same way.
+    render(badgesCard("page", ten()));
+    expect(byWholeText("8/20 出道 10 週年那天有開台", screen.getByTestId("badge-list")).querySelectorAll("wbr")).toHaveLength(1);
   });
 
   // Review Focus 2, spec §8.8, §17.8: from seven badges they are 56 px, four to a row, with their names alone at 13 px; the page lists each name and what
@@ -2938,6 +2958,12 @@ describe("the collector's card", () => {
     // One size for the row, so that its numbers stand level, and one smaller than the card's own (the next test): 26 px against 30 on the page and in the story, 20
     // against 24 in the post.
     expect(columns.map((column) => sizeOf(column.firstElementChild!))).toEqual(Array(3).fill(mode === "post" ? 20 : 26));
+    // At 320 px the row is 232 px wide, and two numbers of four digits at 26 px beside the longest stream's label came to 239: the columns shrank, and the
+    // label ran 2.6 px past the row's end. A page under 360 px sets them a step smaller, 24 px, which the row holds (228 px). An image keeps its size.
+    for (const column of columns) {
+      if (mode === "page") expect(column.firstElementChild).toHaveClass("text-[26px]", "max-[359px]:text-[24px]");
+      else expect(column.firstElementChild!.className, mode).not.toMatch(/max-\[/);
+    }
   });
 
   // One number of four digits is enough to set the row a size smaller: 1,620 hours beside 182 streams and a longest stream of 11.6 hours.
@@ -3075,6 +3101,24 @@ describe("the collector's card", () => {
     render(collector("page"));
     expect(screen.getByTestId("summary-pill")).toHaveTextContent("500 場紀念");
     expect(screen.getByTestId("summary-pill").className).not.toMatch(/max-\[/);
+  });
+
+  // At 320 px the same 172 px held a title at the headline's 30 px only up to 5.7 characters: 「1,000 場紀念」 (180 px) and 「100 小時紀念」 broke into two
+  // lines there, with 「紀念」 alone under them. The page sets such a title a step smaller under 360 px, 26 px (156 px for 「1,000 場紀念」), and keeps
+  // 「500 場紀念」 (154 px at 30) as it is. An image keeps its size.
+  it("sets a title that 172 px cannot hold at 30 px a step smaller on a page under 360 px, so that 「紀念」 is never left alone", () => {
+    for (const [kind, value, name] of [["sessions", 1000, "1,000 場紀念"], ["hours", 100, "100 小時紀念"]] as const) {
+      for (const mode of MODES) {
+        const doc = monthDocument();
+        doc.summary.highlight = { type: "crossed", kind, value, date: "2026-11-24", stream: doc.summary.longest! };
+        const { unmount } = render(collector(mode, recapContext(doc)));
+        const pill = screen.getByTestId("summary-pill");
+        expect(pill, mode).toHaveTextContent(name);
+        if (mode === "page") expect(pill).toHaveClass("text-[30px]", "max-[359px]:text-[26px]");
+        else expect(pill.className, mode).not.toMatch(/max-\[/);
+        unmount();
+      }
+    }
   });
 
   // R15: every colour is a role of the palette, through its token, but the sticker yellow of the pill; the face is white. No bold, no shadow.

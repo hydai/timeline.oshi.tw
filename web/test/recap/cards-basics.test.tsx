@@ -493,6 +493,22 @@ describe("the tease card", () => {
     expect(mark.closest("[data-testid='tease-bubble']")).toHaveClass("bg-recap-accent", "text-recap-ink");
   });
 
+  // A name beyond the longest that is published makes the question long enough for the card to be taller than its area at 360 x 640, and the area then
+  // scrolls from the card's top, which the 「?」 bubble and the gold star rise 16 and 20 px over. On the page the card keeps 20 px of room over the sticker
+  // for such a name at any width, as it does for any name under 360 px. A frame is a picture of a fixed size, and keeps none.
+  it("keeps room over the sticker on the page, at any width for a name beyond the longest that is published", () => {
+    for (const [name, room] of [["汐月ミナ", "max-[359px]:pt-5"], [NAME_22, "max-[359px]:pt-5"], [NAME_BEYOND, "pt-5"]] as const) {
+      const doc = monthDocument();
+      doc.channel.displayName = name;
+      for (const mode of MODES) {
+        const { unmount } = render(<TeaseCard view={teaseView(recapContext(doc))} mode={mode} />);
+        const padding = screen.getByTestId("tease").className.split(/\s+/).filter((token) => /(?:^|:)pt-/.test(token));
+        expect(padding, `${name}, ${mode}`).toEqual(mode === "page" ? [room] : []);
+        unmount();
+      }
+    }
+  });
+
   // hydai (2026-12-11, the release check): the images that are shared carry no explanatory text. The hint to guess is the page's, and is drawn in
   // neither the story nor the post.
   it("says the hint under the question on the page, and in neither the story nor the post", () => {
@@ -723,6 +739,24 @@ describe("the total hours card", () => {
     render(<TotalsCard view={totalsView(recapContext(doc))} mode="page" />);
     expect(screen.getByText("2,000")).toHaveClass("recap-num", "tabular-nums");
     expect(screen.getByText("2,000").className).toMatch(/text-\[(?:7\d|8\d|9\d)px\]/);
+  });
+
+  // At 320 px, 「1,620」 at 88 px left its pill's turned corner 1.35 px past the card's area, which cut it. A page under 360 px sets a number of
+  // four characters or more a step smaller, 84 px, which leaves that corner 8.5 px inside the area. A story and a post are pictures of a fixed
+  // size, whatever the screen, and keep their sizes.
+  it("steps a four-digit year total down below 360 px", () => {
+    const doc = yearDocument();
+    doc.totals.minutes = 1620 * 60;
+    for (const mode of MODES) {
+      const { unmount } = render(<TotalsCard view={totalsView(recapContext(doc))} mode={mode} />);
+      const number = screen.getByText("1,620");
+      if (mode === "page") expect(number).toHaveClass("text-[88px]", "max-[359px]:text-[84px]");
+      else expect(number.className, mode).not.toMatch(/max-\[/);
+      unmount();
+    }
+    // A number of three characters keeps its size: 「512」 at 120 px leaves its pill whole at 320.
+    render(<TotalsCard view={totalsView(recapContext())} mode="page" />);
+    expect(screen.getByText("512").className).not.toMatch(/max-\[/);
   });
 
   // The conversion is two lines, and the break is after the comma, always.
@@ -1040,12 +1074,13 @@ describe("the hours that count up", () => {
   });
 
   // A decimal is a character more, and the card's two sizes are for its characters: 「5.9」 keeps the big size, and 「23.9」, or the 「120.3」 of a
-  // marathon month, is set at the size of 「1,620」, which fits the narrowest screen with its pill.
+  // marathon month, is set at the size of 「1,620」, with its step on a page under 360 px, which keeps the pill whole at 320.
   it.each(MODES)("sets a total of one decimal at the size that its characters take, as a whole number is set, in the %s", (mode) => {
-    const [big, long] = mode === "post" ? ["text-[84px]", "text-[64px]"] : ["text-[120px]", "text-[88px]"];
+    const [big, long] = mode === "post" ? [["text-[84px]"], ["text-[64px]"]] : [["text-[120px]"], ["text-[88px]"]];
+    if (mode === "page") long.push("max-[359px]:text-[84px]");
     for (const [minutes, text, size] of [[354, "5.9", big], [1434, "23.9", long], [7218, "120.3", long]] as const) {
       const { unmount } = render(<TotalsCard view={totalsView(oneStream(minutes))} mode={mode} />);
-      expect(screen.getByText(text)).toHaveClass("recap-num", size);
+      expect(screen.getByText(text)).toHaveClass("recap-num", ...size);
       unmount();
     }
   });
@@ -2018,6 +2053,55 @@ describe("the cards together", () => {
       );
       expect(heavy).toEqual([]);
       unmount();
+    }
+  });
+
+  // A page under 360 px is 280 px across at 320, and the decorations that stand out past a card's parts reached past its sides there, where the card's
+  // area cut them: the tease's stars by 5 and 7 px (and, when a long name makes the card scroll, its 「?」 bubble and its gold star by 12 and 16 px past
+  // the top), the line between the first and the last stream by 14 px, the highlight's stars by up to 15 and 13 px (a medal of 250 px), and the
+  // collector's plate and star by 4 and 11 px. The page draws them inside there (`max-[359px]:`), and never moves them at 360 px and above. A story and a
+  // post are pictures of a fixed size whatever the screen, and hold no step of the screen's width.
+  it("insets the decorations below 360 px", () => {
+    const ctx = recapContext(monthDocument());
+    const starsIn = (container: HTMLElement) =>
+      [...container.querySelectorAll("[data-sparkle]")].filter((star) => !star.closest("[data-testid='summary-pill']"));
+
+    const tease = render(CARDS.tease!(ctx, "page"));
+    expect(screen.getByTestId("tease")).toHaveClass("max-[359px]:pt-5");
+    const [gold, white] = starsIn(tease.container);
+    expect(gold).toHaveClass("left-[-84px]", "max-[359px]:left-[-74px]");
+    expect(white).toHaveClass("left-[198px]", "max-[359px]:left-[186px]");
+    tease.unmount();
+
+    render(CARDS.bookends!(ctx, "page"));
+    expect(screen.getByTestId("bookends-line").querySelector("svg")).toHaveClass("max-[359px]:origin-right", "max-[359px]:scale-x-80");
+    expect(screen.getByTestId("bookends-between")).toHaveClass("left-[44px]", "max-[359px]:left-[52px]");
+    cleanup();
+
+    const highlight = render(CARDS.highlight!(ctx, "page"));
+    const [accent, light] = starsIn(highlight.container);
+    expect(accent).toHaveClass("-left-[34px]", "max-[359px]:-left-[14px]");
+    expect(light).toHaveClass("left-[calc(100%+16px)]", "max-[359px]:left-[calc(100%-2px)]");
+    highlight.unmount();
+
+    const summary = render(CARDS.summary!(ctx, "page"));
+    expect(screen.getByTestId("summary-plate")).toHaveClass("inset-[8px_-8px_-8px_8px]", "max-[359px]:inset-[8px_-3px_-8px_3px]");
+    expect(starsIn(summary.container)).toHaveLength(1);
+    expect(starsIn(summary.container)[0]).toHaveClass("-left-[14px]", "max-[359px]:-left-[3px]");
+    summary.unmount();
+    // From 360 px up the star stands 14 px left of the card, on the edge of the card's area at 360, and a frame, which is the page at 360, stands it there too.
+    for (const mode of ["story", "post"] as const) {
+      const { container, unmount } = render(CARDS.summary!(ctx, mode));
+      expect(starsIn(container)[0], mode).toHaveClass("-left-[14px]");
+      unmount();
+    }
+
+    for (const id of ["tease", "bookends", "highlight", "summary"]) {
+      for (const mode of ["story", "post"] as const) {
+        const { container, unmount } = render(CARDS[id]!(ctx, mode));
+        expect(container.innerHTML, `${id} ${mode}`).not.toMatch(/max-\[|min-\[|max-(?:sm|md|lg):|(?:^|[\s"])(?:sm|md|lg):/);
+        unmount();
+      }
     }
   });
 });

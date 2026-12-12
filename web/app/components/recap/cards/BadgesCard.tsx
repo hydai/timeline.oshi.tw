@@ -139,11 +139,30 @@ function fit(em: number, from: number, floor: number, room: number): number {
 }
 
 /**
- * The widest run of `text` that a line cannot break, in em of Huninn (widthEm): the text between its spaces, a number held to its unit at its space as
- * the card holds it (glueUnits), and the CJK between two spaces whole, as `break-keep` keeps it.
+ * Where a badge's sentence may break besides its spaces: right after the 「週年」 of an anniversary, 「8/20 出道 10 週年那天有開台」, where its two phrases
+ * meet and `break-keep` sees no break. At 320 px a 10th anniversary's 「10 週年那天有開台」 is wider than its 88 px column even at the 11 px floor, and
+ * `wrap-anywhere` broke it anywhere, which left 「台」 alone. The sentence is sized by the runs of its phrases (widestRun), so the widest of an
+ * anniversary's is 「那天有開台」, and it is the size of its neighbours.
+ */
+const AFTER_ANNIVERSARY = /(?<=\d 週年)(?=\p{Script=Han})/u;
+
+/**
+ * The widest run of `text` that a line cannot break, in em of Huninn (widthEm): the text between its spaces and its places to break (AFTER_ANNIVERSARY),
+ * a number held to its unit at its space as the card holds it (glueUnits), and the CJK between two of them whole, as `break-keep` keeps it.
  */
 function widestRun(text: string): number {
-  return Math.max(...glueUnits(text, { joiner: "" }).split(" ").map((run) => widthEm(run.replaceAll(NO_BREAK_SPACE, " "))));
+  const runs = text.split(AFTER_ANNIVERSARY).flatMap((phrase) => glueUnits(phrase, { joiner: "" }).split(" "));
+  return Math.max(...runs.map((run) => widthEm(run.replaceAll(NO_BREAK_SPACE, " "))));
+}
+
+/** A badge's sentence: its phrases (AFTER_ANNIVERSARY), with a place to break between them, and each phrase's numbers held to their units. */
+function Sentence({ text }: { text: string }) {
+  return text.split(AFTER_ANNIVERSARY).map((phrase, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      <NoBreakUnits text={phrase} />
+    </Fragment>
+  ));
 }
 
 /** The classes that size a name or a sentence of the grid: the size at which its widest run fits its column, and the page's step under 359 px. */
@@ -260,7 +279,7 @@ export function BadgesCard({ view, mode }: { view: BadgesView; mode: CardMode })
             <Name text={item.name} sizes={sizes} grid={grid} />
             {described && (
               <p data-testid="badge-description" className={`mt-0.5 ${sizeInColumn(item.description, grid.description, sizes, grid)} leading-[1.4] ${HEADLINE}`}>
-                <NoBreakUnits text={item.description} />
+                <Sentence text={item.description} />
               </p>
             )}
           </li>
@@ -271,7 +290,7 @@ export function BadgesCard({ view, mode }: { view: BadgesView; mode: CardMode })
           {view.items.map((item) => (
             <Fragment key={item.id}>
               <dt className="text-[13px] leading-[1.4] text-balance break-keep"><NoBreakUnits text={item.name} /></dt>
-              <dd className="text-[12px] leading-[1.4] text-balance break-keep"><NoBreakUnits text={item.description} /></dd>
+              <dd className="text-[12px] leading-[1.4] text-balance break-keep"><Sentence text={item.description} /></dd>
             </Fragment>
           ))}
         </dl>

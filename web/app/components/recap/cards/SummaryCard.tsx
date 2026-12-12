@@ -23,8 +23,11 @@ interface Look {
   no: string;
   name: string;
   label: string;
-  /** The title, and the title when its name is too wide for the card at that size (LONG_TITLE_UNITS). */
-  title: { normal: string; long: string };
+  /**
+   * The title; the title when its name is too wide for a page under 360 px at that size (NARROW_TITLE_UNITS); and the title when its name is too
+   * wide for the card at that size (LONG_TITLE_UNITS).
+   */
+  title: { normal: string; wide: string; long: string };
   /** The star in the pill of the title, in px. */
   star: number;
   /** The 歌回系 sticker on the photo. */
@@ -34,6 +37,9 @@ interface Look {
   number: { normal: string; long: string };
   stat: string;
   foot: string;
+  /** Where the plate behind the card stands, and the star by its top left: the page's draw them inside its sides under 360 px (LOOK). */
+  plate: string;
+  corner: string;
 }
 
 /**
@@ -64,7 +70,13 @@ interface Look {
  *
  * The three numbers are one row, and the longest stream's label, 「小時的最長一場」, does not wrap (84 px at 12). At 30 px a year of 「1,620」 hours and 「1,150」
  * streams is 8 px wider than the row's 252 at 390 px and 28 wider than its 232 at 320, where the face cut the last character of the label off. A value of
- * four digits or more, which only a year has, sets the row's numbers a size smaller: 26 px, 20 in a post.
+ * four digits or more, which only a year has, sets the row's numbers a size smaller: 26 px, 20 in a post. Two of four digits at 26 px with the label beside
+ * them still come to 239 px, and on a page under 360 px they are a step smaller again, 24 px (228 px in the 232 of 320).
+ *
+ * A page under 360 px is 280 px across at 320, and the card fills it: the plate, 8 px right of the card, and the star, 15 px left of it, ran 4 and 11 px
+ * past the card's area there. The page stands the plate 3 px right of the card there, and the star 3 px left of it. From 360 px up the star stands 14 px
+ * left of the card, which is the edge of the card's area at 360: 15 px left, it ran 1 px past it there (measured in Chromium and WebKit). A frame is the
+ * page at 360, and stands it there too.
  */
 const LOOK: Record<CardMode, Look> = {
   page: {
@@ -75,13 +87,15 @@ const LOOK: Record<CardMode, Look> = {
     no: "text-[11px]",
     name: "text-[18px]",
     label: "text-[13px]",
-    title: { normal: "text-[30px]", long: "text-[26px] max-[359px]:text-[22px]" },
+    title: { normal: "text-[30px]", wide: "text-[30px] max-[359px]:text-[26px]", long: "text-[26px] max-[359px]:text-[22px]" },
     star: 24,
     sticker: "text-[13px]",
     reason: "text-[14px]",
-    number: { normal: "text-[30px]", long: "text-[26px]" },
+    number: { normal: "text-[30px]", long: "text-[26px] max-[359px]:text-[24px]" },
     stat: "text-[12px]",
     foot: "text-[11px]",
+    plate: "inset-[8px_-8px_-8px_8px] max-[359px]:inset-[8px_-3px_-8px_3px]",
+    corner: "-left-[14px] max-[359px]:-left-[3px]",
   },
   story: {
     room: "min-h-[511px]",
@@ -91,13 +105,15 @@ const LOOK: Record<CardMode, Look> = {
     no: "text-[11px]",
     name: "text-[18px]",
     label: "text-[13px]",
-    title: { normal: "text-[30px]", long: "text-[26px]" },
+    title: { normal: "text-[30px]", wide: "text-[30px]", long: "text-[26px]" },
     star: 24,
     sticker: "text-[13px]",
     reason: "text-[14px]",
     number: { normal: "text-[30px]", long: "text-[26px]" },
     stat: "text-[12px]",
     foot: "text-[11px]",
+    plate: "inset-[8px_-8px_-8px_8px]",
+    corner: "-left-[14px]",
   },
   post: {
     room: "min-h-[384px]",
@@ -107,13 +123,15 @@ const LOOK: Record<CardMode, Look> = {
     no: "text-[10px]",
     name: "text-[15px]",
     label: "text-[11px]",
-    title: { normal: "text-[24px]", long: "text-[22px]" },
+    title: { normal: "text-[24px]", wide: "text-[24px]", long: "text-[22px]" },
     star: 20,
     sticker: "text-[11px]",
     reason: "text-[12px]",
     number: { normal: "text-[24px]", long: "text-[20px]" },
     stat: "text-[10px]",
     foot: "text-[10px]",
+    plate: "inset-[8px_-8px_-8px_8px]",
+    corner: "-left-[14px]",
   },
 };
 
@@ -129,6 +147,20 @@ const LOOK: Record<CardMode, Look> = {
  * (157 px). A story and a post are pictures of a fixed size, 300 px for the card, and keep theirs.
  */
 const LONG_TITLE_UNITS = 6.4;
+
+/**
+ * How wide a title's name may be at the size of a headline on a page under 360 px, which has 172 px for it at 320: 5.7 characters at 30 px. 「500 場紀念」
+ * (5.2, 154 px) fits, and 「1,000 場紀念」 (6.3, 180 px) and 「100 小時紀念」 (6.2) broke into two lines there, with 「紀念」 alone under them. A name
+ * wider than this and no wider than LONG_TITLE_UNITS is set a step smaller there, 26 px (156 px for 「1,000 場紀念」), and at 30 everywhere else.
+ */
+const NARROW_TITLE_UNITS = 5.7;
+
+/** The size of a title's name (LOOK): wider than LONG_TITLE_UNITS, wider than NARROW_TITLE_UNITS, or neither. */
+function titleSize(name: string): keyof Look["title"] {
+  const units = nameUnits(name);
+  if (units > LONG_TITLE_UNITS) return "long";
+  return units > NARROW_TITLE_UNITS ? "wide" : "normal";
+}
 
 /**
  * How many digits make a number long (LOOK): 「1,620」 has four and five characters, and 「11.6」, which is the longest stream's, has three and four, and sits
@@ -164,7 +196,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
     <div data-testid="summary" className={`relative mx-auto flex w-full max-w-[300px] flex-col ${look.room}`}>
       {/* The card, its frame and its face do not shrink and the photo grows into the room (LOOK): no box here is shorter than what is in it. */}
       <div data-testid="summary-card" className="relative flex shrink-0 grow flex-col">
-        <span data-testid="summary-plate" aria-hidden="true" className="pointer-events-none absolute inset-[8px_-8px_-8px_8px] rounded-[22px] bg-recap-base" />
+        <span data-testid="summary-plate" aria-hidden="true" className={`pointer-events-none absolute ${look.plate} rounded-[22px] bg-recap-base`} />
         <div data-testid="summary-frame" className={`relative flex shrink-0 grow flex-col rounded-[22px] p-2 ${HOLOGRAPHIC_FRAME}`}>
           <div data-testid="summary-face" className="flex shrink-0 grow flex-col overflow-hidden rounded-[15px] bg-white">
             <div data-testid="summary-photo" className={`relative shrink-0 grow ${look.photo[title === null ? "untitled" : "titled"]}`}>
@@ -203,7 +235,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                 <div data-testid="summary-title" className="flex flex-col gap-1.5">
                   <p
                     data-testid="summary-pill"
-                    className={`inline-flex w-fit max-w-full items-center gap-2 self-start rounded-full bg-recap-ink py-1.5 pr-4 pl-3 ${look.title[nameUnits(title.name) > LONG_TITLE_UNITS ? "long" : "normal"]} leading-[1.2] text-[#FDE68A]`}
+                    className={`inline-flex w-fit max-w-full items-center gap-2 self-start rounded-full bg-recap-ink py-1.5 pr-4 pl-3 ${look.title[titleSize(title.name)]} leading-[1.2] text-[#FDE68A]`}
                   >
                     <Sparkle size={look.star} color="yellow" className="pointer-events-none flex-none" />
                     <span className="min-w-0 text-balance">
@@ -249,7 +281,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
             </div>
           </div>
         </div>
-        <Sparkle size={26} color="accent" className="pointer-events-none absolute top-1 -left-[15px]" />
+        <Sparkle size={26} color="accent" className={`pointer-events-none absolute top-1 ${look.corner}`} />
       </div>
       {mode === "page" && (
         <p className="mt-4 flex flex-none items-center justify-center gap-3 text-[13px]">
