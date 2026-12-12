@@ -34,6 +34,14 @@ const FETCH_WIDTH = 240;
 const FETCH_TIMEOUT_MS = 10_000;
 /** The waits between the three tries: before the second one, and before the third. */
 const RETRY_WAITS_MS = [1000, 3000];
+/**
+ * How many channels in a row may fail because the avatar host does before it is not asked for the rest. A channel that fails costs three tries of up
+ * to 10 s and the waits between them, a channel after the next: a host that answers nothing would hold a build of 46 channels for about 26 minutes,
+ * and one that answers 429 for about 3.5. The host fails when a request gets no answer (it throws, or our own timeout cuts it off), when it answers
+ * 429 or a 5xx, and when a body breaks off as it is read. An avatar that is gone (a 403, a 404, a 410) and a body that is not a picture are the
+ * channel's own: the host answered, so the channel ends the run as one that reads does, and a build whose avatars are mostly gone asks for every one.
+ */
+const GIVE_UP_AFTER = 5;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -117,32 +125,73 @@ function reasonOf(error) {
   return typeof code === "string" ? `${error.message}, ${code}` : error.message;
 }
 
-/** One try: the avatar's pixels, or a throw for a request that fails or times out, an answer that is not OK, and a body that is not a picture. */
+/**
+ * One try: the avatar's pixels, or null with why there are none (`reason`, for the log) and whether the avatar host is to blame (`hostFailed`). The host
+ * is to blame when the request throws (no answer, a network error, our own timeout), when it answers 429 or a 5xx, and when the body breaks off as it is
+ * read. Any other answer that is not OK, such as a 403, a 404 or a 410, and a body that is not a picture are the avatar's own: the host answered.
+ * @returns {Promise<{ pixels: Uint8Array | null, reason: string, hostFailed: boolean }>}
+ */
 async function fetchPixels(url, { fetchImpl, decode }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error(`no answer in ${FETCH_TIMEOUT_MS / 1000} s`)), FETCH_TIMEOUT_MS);
+  // Whatever fails before the host has answered, or while its body is read, is the host's.
+  let hostFailed = true;
   try {
     const response = await fetchImpl(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`answered ${response.status}`);
-    return await decode(new Uint8Array(await response.arrayBuffer()));
+    if (!response.ok) {
+      hostFailed = response.status === 429 || response.status >= 500;
+      throw new Error(`answered ${response.status}`);
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // The host sent all of it, so a body that is not a picture is the avatar's.
+    hostFailed = false;
+    return { pixels: await decode(bytes), reason: "", hostFailed };
+  } catch (error) {
+    return { pixels: null, reason: reasonOf(error), hostFailed };
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** Up to three tries, a wait before the second and the third. The pixels, or null and the reason the last try failed. */
+/**
+ * Up to three tries, a wait before the second and the third. The pixels, or null with the reason the last try failed and whether the host failed on it:
+ * the last try is the one that says how the avatar host stands, and the one whose reason the log gives.
+ * @returns {Promise<{ pixels: Uint8Array | null, reason: string, hostFailed: boolean }>}
+ */
 async function pixelsOf(avatar, { fetchImpl, decode, wait }) {
   const url = avatarAt240(avatar);
-  let reason = "";
+  let read = { pixels: null, reason: "", hostFailed: false };
   for (let attempt = 0; attempt <= RETRY_WAITS_MS.length; attempt += 1) {
     if (attempt > 0) await wait(RETRY_WAITS_MS[attempt - 1]);
-    try {
-      return { pixels: await fetchPixels(url, { fetchImpl, decode }), reason: "" };
-    } catch (error) {
-      reason = reasonOf(error);
-    }
+    read = await fetchPixels(url, { fetchImpl, decode });
+    if (read.pixels !== null) break;
   }
-  return { pixels: null, reason };
+  return read;
+}
+
+/**
+ * How the run stands with the avatar host: `failedInARow` is the channels, one after the next, whose last try failed because the host did (see
+ * GIVE_UP_AFTER), and `notAsked` is how many were then left without a try. A channel that reads its avatar, or whose avatar the host answers for with
+ * a 404 or a body that is not a picture, ends the run. A channel with an override or with no avatar asks the host for nothing: it neither adds to the
+ * run nor ends it.
+ * @typedef {{ failedInARow: number, notAsked: number }} HostRun
+ */
+
+/**
+ * An avatar's pixels, or null and the reason (pixelsOf), as long as the host is worth asking. The last try of a channel says how the run goes on: if the
+ * host failed on it (`hostFailed`) the channel adds to the run, and if the host answered, with a picture or with a 404 or a body that is not one, it ends
+ * the run. After GIVE_UP_AFTER in a row the host is not asked again, whatever the avatar of the channel is.
+ * @param {string} avatar
+ * @param {HostRun} host
+ */
+async function readAvatar(avatar, { fetchImpl, decode, wait, host }) {
+  if (host.failedInARow >= GIVE_UP_AFTER) {
+    host.notAsked += 1;
+    return { pixels: null, reason: "the avatar host kept failing, so it was not asked" };
+  }
+  const read = await pixelsOf(avatar, { fetchImpl, decode, wait });
+  host.failedInARow = read.hostFailed ? host.failedInARow + 1 : 0;
+  return read;
 }
 
 /** The entry of an override. Whoever wrote the file by hand is told which channel, and what is wrong with its colour. */
@@ -165,12 +214,12 @@ function avatarEntry(pixels) {
  * One channel's entry, by the chain of §5.5: an override; else its avatar, tried three times; else what the last build had; else the default.
  * A channel that is not as it should be is logged, with the reason.
  */
-async function entryOf(channel, { overrides, previous, fetchImpl, decode, wait, log }) {
+async function entryOf(channel, { overrides, previous, fetchImpl, decode, wait, log, host }) {
   if (Object.hasOwn(overrides, channel.id)) return overrideEntry(channel, overrides[channel.id]);
 
   let why = "it has no avatar";
   if (typeof channel.avatar === "string" && channel.avatar !== "") {
-    const { pixels, reason } = await pixelsOf(channel.avatar, { fetchImpl, decode, wait });
+    const { pixels, reason } = await readAvatar(channel.avatar, { fetchImpl, decode, wait, host });
     if (pixels !== null) {
       const entry = avatarEntry(pixels);
       if (entry.status !== "auto") log(`recap palettes: ${entry.status} ${labelOf(channel)}: main ${entry.main ?? "none"}, look at its colours on the sheet`);
@@ -202,7 +251,10 @@ function totalsLine(count, entries) {
  *
  *  1. An override in `overrides` gives its main colour, and no fetch is made.
  *  2. Else its avatar, at 240 px, is fetched (10 s at most) and sampled. A request that fails, an answer that is not OK, a timeout or a body
- *     that is not a picture is tried again after 1 s, and once more after 3 s.
+ *     that is not a picture is tried again after 1 s, and once more after 3 s. After five channels in a row whose avatar could not be read because
+ *     the host failed (no answer or a timeout, a 429 or a 5xx, a body that broke off) the avatar host is not asked again: the channels left go on to
+ *     3 and 4, and one line of the log says how many were not asked. An avatar that is gone (a 403, a 404, a 410) or a body that is not a picture
+ *     does not count, since the host answered: the channel ends the run.
  *  3. Else the palette in `previous`, with its status and main colour.
  *  4. Else the default palette, and the log names the channel.
  *
@@ -227,10 +279,15 @@ export async function buildPalettes({
 }) {
   /** @type {[string, PaletteEntry][]} */
   const pairs = [];
+  /** @type {HostRun} */
+  const host = { failedInARow: 0, notAsked: 0 };
   for (const channel of channels) {
-    pairs.push([channel.id, await entryOf(channel, { overrides, previous, fetchImpl, decode, wait, log })]);
+    pairs.push([channel.id, await entryOf(channel, { overrides, previous, fetchImpl, decode, wait, log, host })]);
   }
   const entries = Object.fromEntries(pairs);
+  if (host.notAsked > 0) {
+    log(`recap palettes: ${GIVE_UP_AFTER} channels in a row could not read their avatar, so the avatar host was not asked for the ${host.notAsked} channel${host.notAsked === 1 ? "" : "s"} after them: each keeps the palette of the last build, or gets the default pink`);
+  }
 
   const failures = [];
   for (const channel of channels) {
