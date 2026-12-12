@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { coverageText } from "@/lib/recap/format";
 import type { Badge, BadgeId, CardId, Highlight, RecapDocument, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
 import { CADENCE_NAMES, TIME_AXIS_NAMES, archetypeName, bandPercents, titleOf } from "@/lib/recap/views/title";
@@ -600,10 +601,14 @@ describe("the summary card, which is the collector's card", () => {
   it("is the view of the summary card, and says who, how far the numbers reach and what they cover", () => {
     const sum = summaryView(recapContext());
     expect(sum.id).toBe("summary");
-    expect(sum).toMatchObject({ name: "汐月ミナ", avatar: "https://yt3.ggpht.com/mina-fictional=s800", coverage: "YouTube 全年 · Twitch 10/1 起" });
+    expect(sum).toMatchObject({
+      name: "汐月ミナ", avatar: "https://yt3.ggpht.com/mina-fictional=s800", note: "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
+    });
     const bare = yearDocument(); bare.channel.avatar = null;
     expect(summaryView(recapContext(bare)).avatar).toBeNull();
-    expect(summaryView(recapContext(monthDocument()))).toMatchObject({ coverage: "YouTube 和 Twitch 全月", hours: "60", name: "汐月ミナ" });
+    const month = summaryView(recapContext(monthDocument()));
+    expect(month).toMatchObject({ name: "汐月ミナ", note: "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月" });
+    expect(month.stats[0]).toEqual({ value: "60", label: "小時" });
   });
 
   // hydai (2026-12-11, O13): the landscape names its period, in the words that a card leads into its numbers with, and that the cover's period line
@@ -629,7 +634,7 @@ describe("the summary card, which is the collector's card", () => {
     const solo = monthDocument(); solo.coverage = { youtube: { from: "2026-11-01" }, twitch: null, twitchAccountNotCovered: true };
     expect(summaryView(recapContext(solo)).note).toBe("非官方統計 · 算到 11/30 · 僅 YouTube · Twitch 未收錄");
     for (const context of [recapContext(), recapContext(monthDocument()), recapContext(late), recapContext(solo)]) {
-      expect(summaryView(context).note).toContain(summaryView(context).coverage);
+      expect(summaryView(context).note).toContain(coverageText(context.doc.coverage, context.doc.period));
     }
   });
 
@@ -640,7 +645,7 @@ describe("the summary card, which is the collector's card", () => {
     const sum = summaryView(recapContext(doc));
     expect(sum.title).toBeNull();
     expect(sum.titleLabel).toBe("11 月的稱號");
-    expect(sum).toMatchObject({ no: "No.2026-11", hours: "60" });
+    expect(sum.no).toBe("No.2026-11");
     expect(sum.stats).toEqual([{ value: "60", label: "小時" }, { value: "18", label: "場直播" }, { value: "5.0", label: "小時的最長一場" }]);
   });
 
@@ -674,11 +679,9 @@ describe("the summary card, which is the collector's card", () => {
   });
 
   it("writes the counts with thousands separators and the hours whole", () => {
-    const busy = yearDocument(); busy.totals.sessions = 1234; busy.totals.activeDays = 1000; busy.totals.minutes = 2000 * 60 + 59;
+    const busy = yearDocument(); busy.totals.sessions = 1234; busy.totals.minutes = 2000 * 60 + 59;
     const sum = summaryView(recapContext(busy));
-    expect(sum.hours).toBe("2,000");
     expect(sum.stats.slice(0, 2)).toEqual([{ value: "2,000", label: "小時" }, { value: "1,234", label: "場直播" }]);
-    expect(sum.boxes.slice(0, 2)).toEqual([{ value: "1,234", label: "場直播" }, { value: "1,000", label: "天有開台" }]);
     expect(sum.shareLine).toBe("播了 2,000 小時、開了 1,234 場");
   });
 
@@ -693,8 +696,6 @@ describe("the summary card, which is the collector's card", () => {
     const one = summaryView(oneStream(354));
     expect(one.stats).toEqual([{ value: "5.9", label: "小時" }, { value: "1", label: "場直播" }, { value: "5.9", label: "小時的最長一場" }]);
     expect(one.shareLine).toBe("播了 5.9 小時、開了 1 場");
-    // The link preview's own field is as it was (P11) until release 2 draws that image again: R34 does not name it.
-    expect(one.hours).toBe("5");
     expect(summaryView(oneStream(40)).stats[0]).toEqual({ value: "0.7", label: "小時" });
     for (const ctx of [oneStream(354), oneStream(40), oneStream(359), recapContext(monthDocument()), recapContext()]) {
       const [hours, , longest] = summaryView(ctx).stats;
@@ -707,20 +708,6 @@ describe("the summary card, which is the collector's card", () => {
       const sum = summaryView(recapContext(doc));
       for (const gone of ["lead", "badges", "highlights"]) expect(sum, gone).not.toHaveProperty(gone);
     }
-  });
-
-  // P11: the year's link preview (OgImages.tsx, landscapePills) reads these until release 2 redraws it, so the collector's card keeps them as they were.
-  it("keeps the fields that the link preview reads, as they were", () => {
-    const sum = summaryView(recapContext());
-    expect(sum).toMatchObject({ hours: "512", archetype: "黃金時段 × 穩定", coverage: "YouTube 全年 · Twitch 10/1 起", footnote: "非官方統計 · 算到 2026/12/31" });
-    expect(sum.boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }, { value: "11.6", label: "小時的最長一場" }]);
-    const monthSum = summaryView(recapContext(monthDocument()));
-    expect(monthSum).toMatchObject({ hours: "60", archetype: null, footnote: "非官方統計 · 算到 2026/11/30" });
-    expect(monthSum.boxes).toEqual([{ value: "18", label: "場直播" }, { value: "17", label: "天有開台" }]);
-    const hidden = yearDocument(); hidden.summary.longest = null;
-    expect(summaryView(recapContext(hidden)).boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }]);
-    const bare = yearDocument(); bare.archetype = null;
-    expect(summaryView(recapContext(bare)).archetype).toBeNull();
   });
 
   it("points at the page by the slug the page was reached by", () => {
@@ -983,7 +970,7 @@ describe("the views as one union", () => {
       case "milestones": return view.medals.length;
       case "archetype": return view.window;
       case "badges": return view.columns;
-      case "summary": return view.hours;
+      case "summary": return view.titleLabel;
       default: {
         const unreachable: never = view;
         return unreachable;
@@ -994,7 +981,7 @@ describe("the views as one union", () => {
   it("is told apart by the id, so each case reads its own view's fields", () => {
     expect(cardViews(recapContext()).map(ownField)).toEqual([
       "https://yt3.ggpht.com/mina-fictional=s800", ["2026 年，汐月ミナ", "一共播了多久？"], 512, 22, 12, "No.2026-08-15", "6:20", "中間還有 180 場", 3, 2, 2,
-      "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 3, "512",
+      "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 3, "2026 年的稱號",
     ]);
   });
 

@@ -915,8 +915,8 @@ describe("the summary image", () => {
 
   // Satori throws on a <div> whose children are anything but one string, unless it says `display: flex`, `contents` or `none` (its source, in
   // next/dist/compiled/@vercel/og): so every box with more than one child is a flex box, and so is every box with one element in it. It cuts off
-  // only a block's lines, and a clamp that is balanced as well loses the end of a text that fits (landscapeHeadlineFits said why): a clamp is a
-  // block of nothing but text, and is not balanced.
+  // only a block's lines, and a clamp that is balanced as well loses the end of a text that fits (satori measures the text in the lines that the
+  // clamp has already cut, so it cannot tell two lines from more, and narrows them): a clamp is a block of nothing but text, and is not balanced.
   it("holds to what satori draws: every box with more than one child is a flex box", async () => {
     buildNetwork("picture");
     const fonts = ["Huninn", "Nunito", "Nunito", "Noto Sans TC", "Noto Sans JP"].map((name, index) => ({

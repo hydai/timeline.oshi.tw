@@ -3,7 +3,7 @@
 // the share images and the share text cannot disagree. Each view narrows `id` to its own card, so `CardView` is a union that
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
-import { coverageText, displayUrl, formatCount, formatHours1, monthDay, oneDecimal, totalHours, wholeHours } from "../format";
+import { coverageText, displayUrl, formatCount, formatHours1, monthDay, oneDecimal, totalHours } from "../format";
 import type { Archetype, Badge, BadgeId, CardId, RecapRulesSnapshot } from "../types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
@@ -294,11 +294,8 @@ export function badgesView(ctx: RecapContext): BadgesView {
 /**
  * The collector's card (spec §7.10), which closes the deck of a month and of a year, and is the share image of the period in three sizes (spec §11).
  * It has the number of the card and its period, the VTuber's name, the title of the period and what earned it, the three numbers, and the
- * address and the note on them. The photo is the avatar.
- *
- * `hours`, `boxes`, `archetype`, `coverage` and `footnote` are not the card's. They are what the link preview of the year reads (OgImages.tsx,
- * landscapePills, landscapeHeadline), and stay as they were until release 2 draws that image again (plan P11): og.test.ts holds the preview to
- * them, and the name of its file is a hash of this view.
+ * address and the note on them. The photo is the avatar. The link preview of the year draws it too (OgImages.tsx), and the name of its file is a
+ * hash of this view.
  */
 export interface SummaryView extends CardBase {
   id: "summary"; avatar: string | null; name: string;
@@ -331,33 +328,25 @@ export interface SummaryView extends CardBase {
   /**
    * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
    * cover, as the cover's pill says it: 「非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月」. The title of the image has the year, so the
-   * day is the day alone; `footnote` keeps the full date for the link preview.
+   * day is the day alone.
    */
   note: string;
-  hours: string; boxes: Box[]; archetype: string | null; coverage: string; footnote: string;
 }
 
 /**
  * The period in one card, which is also the share image (UI §6.14, spec §7.10). The hours come first, then the streams and the longest of them,
  * and the card gives the period its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
  * The hours of the card and of its share line are the totals card's (`totalHours`): whole, or with one decimal where whole hours would print 0 or
- * less than the longest stream beside them. The link preview's fields are written as they were: the whole hours, two boxes under them and a third
- * for a year's longest stream, and the archetype.
+ * less than the longest stream beside them.
  */
 export function summaryView(ctx: RecapContext): SummaryView {
   const { doc, slug } = ctx;
   const words = periodWords(doc.period);
   const { longest } = doc.summary;
-  const hours = formatCount(wholeHours(doc.totals.minutes));
   const total = totalHours(doc.totals.minutes, longest?.minutes ?? null).text;
   const sessions = formatCount(doc.totals.sessions);
   const stats: Box[] = [{ value: total, label: "小時" }, { value: sessions, label: "場直播" }];
   if (longest) stats.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
-  const boxes: Box[] = [
-    { value: sessions, label: "場直播" },
-    { value: formatCount(doc.totals.activeDays), label: "天有開台" },
-  ];
-  if (!words.isMonth && longest) boxes.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
   const coverage = coverageText(doc.coverage, doc.period);
   return {
     id: "summary", label: "收藏卡", headline: `${doc.channel.displayName}的 ${words.name}`,
@@ -372,10 +361,6 @@ export function summaryView(ctx: RecapContext): SummaryView {
     more: longest ? `${sessions} 場直播 · 最長 ${formatHours1(longest.minutes)} 小時` : `${sessions} 場直播`,
     url: displayUrl(recapPath(slug, doc.period.id)),
     note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
-    hours, boxes,
-    archetype: doc.archetype ? archetypeName(doc.archetype) : null,
-    coverage,
-    footnote: `非官方統計 · ${words.cutoff}`,
   };
 }
 

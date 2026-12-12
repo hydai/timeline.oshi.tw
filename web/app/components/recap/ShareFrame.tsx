@@ -93,8 +93,8 @@ function Foot({ summary }: { summary: SummaryView }) {
  * bottom-right: the column is its containing block, and the avatar is the column's first 96 px.
  * On the right, the period, 「2026 年 11 月」, the hours at 44 px with 「小時」, the other two numbers on one line, 「18 場直播 · 最長 8.0 小時」, and the
  * address and the note on the numbers. The period is the cover's period line scaled down, 13 px for 16, on one line and with its numbers held to their
- * units, and heads the column: the picture names its month. It is drawn from the stats of the summary view, so it says what the card says; the link
- * preview (OgImages.tsx) is another picture, and keeps landscapePills and landscapeHeadline for itself.
+ * units, and heads the column: the picture names its month. It is drawn from the stats of the summary view, so it says what the card says; a year's
+ * link preview (OgImages.tsx) draws the same picture again, in satori.
  *
  * It is drawn in the tokens of the surface it lies on (`text-surface-fg`) and the roles of the palette, as the card is (R17), and not in the
  * night's colours that it had; the hours are the strong colour of the palette in the font of the numbers, and no longer a gradient clipped to

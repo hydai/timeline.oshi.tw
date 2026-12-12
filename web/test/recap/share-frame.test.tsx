@@ -484,9 +484,8 @@ describe("the body", () => {
 
 describe("the landscape image", () => {
   // Spec §11: the collector's card as a picture of 400 x 210, on its light paper. On the left the avatar, the name and the title (a month with no title
-  // has no line for it); on the right the hours, the other two numbers on one line, the address and the note. It is the link preview's design no longer
-  // (OgImages.tsx keeps landscapePills and landscapeHeadline for itself): this one is drawn from the stats of the summary view, in the surface's colours
-  // and the palette's roles.
+  // has no line for it); on the right the hours, the other two numbers on one line, the address and the note. It is drawn from the stats of the summary
+  // view, in the surface's colours and the palette's roles, and a year's link preview (OgImages.tsx) draws it again.
   const landscape = (context: RecapContext = monthCtx) => within(frame("landscape", "summary", context)).getByTestId("share-landscape");
   const named = (name: string) => {
     const doc = monthDocument();

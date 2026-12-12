@@ -46,8 +46,8 @@ describe("the recap context fixture", () => {
 
 describe("period words", () => {
   it("names a year and a month", () => {
-    expect(periodWords(yearDocument().period)).toMatchObject({ span: "這一年", title: "2026 直播回顧", tag: "2026 回顧", name: "2026", cutoff: "算到 2026/12/31", monthWord: null });
-    expect(periodWords(monthDocument().period)).toMatchObject({ span: "這個月", title: "2026 年 11 月直播回顧", tag: "2026 年 11 月", name: "2026 年 11 月", cutoff: "算到 2026/11/30", monthWord: "11 月" });
+    expect(periodWords(yearDocument().period)).toMatchObject({ span: "這一年", title: "2026 直播回顧", tag: "2026 回顧", name: "2026", monthWord: null });
+    expect(periodWords(monthDocument().period)).toMatchObject({ span: "這個月", title: "2026 年 11 月直播回顧", tag: "2026 年 11 月", name: "2026 年 11 月", monthWord: "11 月" });
   });
 
   // The redrawn cards open a sentence with the period (「11 月，汐月ミナ一共播了」) and number the recap like a collectible (「No.2026-11」).
@@ -76,14 +76,14 @@ describe("period words", () => {
 
   it("writes the month and the cutoff date without leading zeros", () => {
     expect(periodWords({ id: "2026-03", kind: "month", from: "2026-03-01", to: "2026-03-31" })).toEqual({
-      isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoff: "算到 2026/3/31", cutoffDay: "算到 3/31", monthWord: "3 月",
+      isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoffDay: "算到 3/31", monthWord: "3 月",
       when: "3 月", no: "No.2026-03", dotted: "2026.03",
     });
   });
 
   it("names a later year by its own number", () => {
     expect(periodWords({ id: "2027", kind: "year", from: "2027-01-01", to: "2027-12-31" })).toEqual({
-      isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoff: "算到 2027/12/31", cutoffDay: "算到 12/31", monthWord: null,
+      isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoffDay: "算到 12/31", monthWord: null,
       when: "2027 年", no: "No.2027", dotted: "2027",
     });
   });
