@@ -62,9 +62,9 @@ const WHITE = "#FFFFFF";
  * dots are white, which lightens it under dark text. A vivid base's are its ink at 13%, which keeps white text at 4.5:1 or more on every
  * palette whose checks pass: a dot is no lighter than the lighter of the base and the ink (the blend of two colours is no lighter than
  * the lighter one), white is 4.5:1 on the base (onBase/base), and it is 7:1 on the ink (ink/light, and light is no lighter than white).
- * White dots at 13% took that text down to 3.65:1 (PR #8).
+ * White dots at 13% took that text down to 3.65:1 (PR #8). The object names each property, so a reader of one of them gets a string.
  */
-export function paletteVars(palette: Palette): Record<string, string> {
+export function paletteVars(palette: Palette) {
   const vivid = palette.route === "vivid";
   return {
     "--recap-base": palette.base,

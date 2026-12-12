@@ -583,6 +583,15 @@ describe("the summary card, which is the collector's card", () => {
     expect(sum.stats).toEqual([{ value: "512", label: "小時" }, { value: "182", label: "場直播" }, { value: "11.6", label: "小時的最長一場" }]);
   });
 
+  // The landscape share image and the year's link preview both write it under the hours, from this one field, so the two pictures cannot word it apart.
+  it("writes the streams and the longest stream on one line, and the streams alone where there is no longest stream", () => {
+    expect(summaryView(recapContext(monthDocument())).more).toBe("18 場直播 · 最長 8.0 小時");
+    expect(summaryView(recapContext()).more).toBe("182 場直播 · 最長 11.6 小時");
+    const hidden = monthDocument();
+    hidden.summary.longest = null;
+    expect(summaryView(recapContext(hidden)).more).toBe("18 場直播");
+  });
+
   it("names the title's period the way the cards lead into their numbers: 「11 月」 in a month, 「2026 年」 in a year", () => {
     expect(summaryView(recapContext(monthDocument())).titleLabel).toBe(`${periodWords(monthDocument().period).when}的稱號`);
     expect(summaryView(recapContext(yearDocument())).titleLabel).toBe(`${periodWords(yearDocument().period).when}的稱號`);

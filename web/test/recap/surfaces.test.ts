@@ -88,7 +88,7 @@ function overDot(under: string, dot: string): string {
 
 describe("paletteVars", () => {
   it("writes the palette's eleven roles as they are", () => {
-    const vars = paletteVars(BRIGHT);
+    const vars: Record<string, string> = paletteVars(BRIGHT);
     expect(PALETTE_ROLES).toHaveLength(11);
     for (const role of PALETTE_ROLES) expect(vars[roleVar(role)], role).toBe(BRIGHT[role]);
     expect(roleVar("onBase")).toBe("--recap-on-base");
@@ -135,7 +135,7 @@ describe("paletteVars", () => {
     expect(shipped.filter((palette) => palette.route === "vivid").length).toBeGreaterThan(50);
     expect(shipped.filter((palette) => palette.route !== "vivid").length).toBeGreaterThan(50);
     for (const palette of shipped) {
-      const dot = overDot(palette.base, paletteVars(palette)["--recap-base-dots"]!);
+      const dot = overDot(palette.base, paletteVars(palette)["--recap-base-dots"]);
       expect(contrastRatio(palette.onBase, dot), `${palette.route} ${palette.base}`).toBeGreaterThanOrEqual(4.5);
     }
   });

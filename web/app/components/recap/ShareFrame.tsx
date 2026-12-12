@@ -107,8 +107,7 @@ function Foot({ summary }: { summary: SummaryView }) {
  * and a month's longest, 「2,000 小時紀念」, 88 (measured in Chromium).
  */
 function Landscape({ summary }: { summary: SummaryView }) {
-  const [hours, sessions, longest] = summary.stats;
-  const more = [sessions && `${sessions.value} ${sessions.label}`, longest && `最長 ${longest.value} 小時`].filter(Boolean).join(" · ");
+  const [hours] = summary.stats;
   const tier = nameTier(summary.name);
   const sticker = summary.title?.sticker;
   return (
@@ -154,7 +153,7 @@ function Landscape({ summary }: { summary: SummaryView }) {
           <span className="text-[16px] leading-none whitespace-nowrap">{hours?.label}</span>
         </p>
         <p data-testid="landscape-more" className="text-[13px] leading-[1.4] text-balance">
-          <NoBreakUnits text={more} />
+          <NoBreakUnits text={summary.more} />
         </p>
         <p data-testid="landscape-url" className="mt-1 text-[10px] leading-[1.3] [overflow-wrap:anywhere]">{summary.url}</p>
         <p data-testid="landscape-note" className="text-[10px] leading-[1.3] text-balance break-keep">

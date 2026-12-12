@@ -322,6 +322,11 @@ export interface SummaryView extends CardBase {
    * hid the records card (R16).
    */
   stats: Box[];
+  /**
+   * The streams and the longest stream on one line, as the landscape share image and the year's link preview write them under the hours:
+   * 「182 場直播 · 最長 11.6 小時」, and 「18 場直播」 alone where there is no longest stream.
+   */
+  more: string;
   url: string;
   /**
    * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
@@ -364,6 +369,7 @@ export function summaryView(ctx: RecapContext): SummaryView {
     titleLabel: `${words.when}的稱號`,
     title: titleOf(ctx),
     stats,
+    more: longest ? `${sessions} 場直播 · 最長 ${formatHours1(longest.minutes)} 小時` : `${sessions} 場直播`,
     url: displayUrl(recapPath(slug, doc.period.id)),
     note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
     hours, boxes,

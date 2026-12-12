@@ -45,7 +45,7 @@ export function recapMetadata(channelId: string, year: number, data: RecapBuildD
   // The share text's sentence without its address and hashtag (UI §7.2): 「汐月ミナ的 2026 直播回顧：播了 512 小時、開了 182 場」.
   const view = summaryView(ctx);
   const description = `${view.name}的 ${periodWords(ctx.doc.period).title}${view.shareLine ? `：${view.shareLine}` : ""}`;
-  return pageMetadata({ title, description, url, image: ogImagePath(year, ogFileFor(ctx)), alt: description });
+  return pageMetadata({ title, description, url, image: ogImagePath(year, ogFileFor(ctx, data.palette(ctx.doc.channel.id))), alt: description });
 }
 
 /**
