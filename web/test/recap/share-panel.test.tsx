@@ -291,11 +291,11 @@ describe("the image", () => {
     expect(stage().querySelector<HTMLElement>("[data-share-size='post'] > *")).toHaveClass("h-[450px]", "w-[360px]");
   });
 
-  // Spec §11: a share image is the card itself, on the surface that the card lies on. The platforms card is one of the cards still on the night, and
+  // Spec §11: a share image is the card itself, on the surface that the card lies on. The badges card is one of the cards still on the night, and
   // the others are reached the way the deck's tests reach them: by taking the card off the list of the ones not redrawn.
   it("is drawn on the night while the card is not redrawn, in each size", async () => {
     const user = userEvent.setup();
-    await renderPanel({ card: "platforms" });
+    await renderPanel({ card: "badges" });
     await user.click(screen.getByRole("radio", { name: "貼文" }));
     await drawn(2);
     for (const frame of stage().querySelectorAll<HTMLElement>("[data-share-size] > *")) {

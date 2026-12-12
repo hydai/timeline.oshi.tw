@@ -30,6 +30,12 @@ export const STREAK_HEADLINE_MIN_DAYS = 3;
 /** The platform card (UI §6.9) adds a segment for time live on both platforms when it is at least this share of the minutes. */
 export const BOTH_SEGMENT_MIN_SHARE = 0.01;
 
+/**
+ * The platform card's bar (spec §8.5) prints a segment's percent inside it from this many percent on. A narrower segment prints nothing,
+ * and the bar's name and the table keep its number: 12% of the narrowest bar, a 320 px page's, is 28.8 px, which holds 「12%」 (28 px at 13 px).
+ */
+export const SEGMENT_LABEL_MIN_PERCENT = 12;
+
 /** The share image sizes in pixels (UI §7.1): a story, a feed post, and the 1200×630 landscape, which is the link preview's size as well. */
 export const SHARE_SIZES = {
   story: { width: 1080, height: 1920 },

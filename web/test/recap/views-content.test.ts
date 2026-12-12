@@ -4,7 +4,7 @@ import {
   milestonesView, platformsView, seriesView,
   type MilestonesView, type PlatformsView, type SeriesView,
 } from "@/lib/recap/views/content";
-import { BOOK_MIN_HEIGHT } from "@/lib/recap/config";
+import { BOOK_MIN_HEIGHT, SEGMENT_LABEL_MIN_PERCENT } from "@/lib/recap/config";
 import { monthDocument, recapContext, recapIndex, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
@@ -204,19 +204,26 @@ describe("the series card", () => {
   });
 });
 
+// The platforms card (spec §8.5, §13, §14): a lead that says when and who, Twitch's share of the time in tenths set large, and in a
+// white panel the time compared, one bar of whole percents, the 同時 key when there is time on both, and a legend of each platform's hours and
+// sessions. Under the panel, the notes on what was compared. The numbers are 汐月ミナ's year and her year at its edges, whose 600 minutes on both
+// platforms are 7% of the time.
 describe("the platforms card", () => {
-  it("compares the time on each platform inside the window, and the whole period in a note", () => {
-    const platforms = platformsView(recapContext());
-    expect(platforms).toMatchObject({ label: "YouTube 和 Twitch", headline: "10 月起，四成的時間在 Twitch",
-      sub: "10/1 到 12/31 一共播了 151 小時。Twitch 從 10/1 才開始收錄，所以只比這段。",
-      legend: ["YouTube · 36 場 · 88 小時", "Twitch · 18 場 · 63 小時"], bothNote: null,
-      yearNote: "整年算的話，YouTube 播了 164 場、449 小時。" });
-    expect(platforms.segments).toEqual([{ kind: "youtube", percent: 58 }, { kind: "twitch", percent: 42 }]);
-    const both = yearDocument(); both.platforms!.bothMinutes = 600;   // 600 of 8460 minutes is 7%
-    expect(platformsView(recapContext(both)).segments.map((s) => s.kind)).toEqual(["youtube", "both", "twitch"]);
-    expect(platformsView(recapContext(both)).bothNote).toBe("斜紋是兩邊同時開的時間");
+  // Spec §8.5: the lead says when the window starts and who, and the card sets the share large; the headline is the whole sentence, which
+  // a share says. The total, the notes and the legend are the panel's and the page's words.
+  it("leads with when and who, and says Twitch's share in tenths", () => {
+    expect(platformsView(recapContext())).toMatchObject({
+      id: "platforms", label: "YouTube 和 Twitch", name: "汐月ミナ", lead: "10 月起，汐月ミナ有", big: "四成的時間在 Twitch",
+      headline: "10 月起，四成的時間在 Twitch", shareLine: "10 月起，四成的時間在 Twitch",
+      total: "10/1 到 12/31 一共播了 151 小時", both: null, ariaLabel: "YouTube 58%，Twitch 42%",
+      notes: { coverage: "Twitch 從 10/1 才開始收錄，所以只比這段。", year: "整年算的話，YouTube 播了 164 場、449 小時。" },
+    });
+    // A window that is the whole year starts with the year, and has nothing to explain.
     const fullYear = yearDocument(); fullYear.platforms!.window.from = "2026-01-01";
-    expect(platformsView(recapContext(fullYear))).toMatchObject({ headline: "這一年，四成的時間在 Twitch", sub: "這一年一共播了 151 小時。", yearNote: null });
+    expect(platformsView(recapContext(fullYear))).toMatchObject({
+      lead: "2026 年，汐月ミナ有", big: "四成的時間在 Twitch", headline: "這一年，四成的時間在 Twitch", total: "這一年一共播了 151 小時",
+      notes: { coverage: null, year: null },
+    });
   });
 
   it("is the view of the platforms card, and its headline is what the share text says", () => {
@@ -225,20 +232,48 @@ describe("the platforms card", () => {
     expect(platforms.shareLine).toBe("10 月起，四成的時間在 Twitch");
   });
 
+  // Review Focus 2: a segment prints its percent inside from 12%, and a narrower one prints nothing, which the aria-label and the table keep.
+  it("splits the bar into whole percents, printed inside a segment from 12%", () => {
+    expect(SEGMENT_LABEL_MIN_PERCENT).toBe(12);
+    expect(platformsView(recapContext()).segments).toEqual([
+      { kind: "youtube", percent: 58, label: "58%" }, { kind: "twitch", percent: 42, label: "42%" },
+    ]);
+    const split = (youtube: number, twitch: number) => {
+      const doc = yearDocument(); doc.platforms!.youtube.minutes = youtube; doc.platforms!.twitch.minutes = twitch;
+      return platformsView(recapContext(doc));
+    };
+    expect(split(8800, 1200).segments).toEqual([{ kind: "youtube", percent: 88, label: "88%" }, { kind: "twitch", percent: 12, label: "12%" }]);
+    expect(split(8900, 1100).segments).toEqual([{ kind: "youtube", percent: 89, label: "89%" }, { kind: "twitch", percent: 11, label: null }]);
+    expect(split(8900, 1100).ariaLabel).toBe("YouTube 89%，Twitch 11%");
+  });
+
   it("counts the time on both platforms once, and gives it a segment of its own from 1% of the time", () => {
     const withBoth = (youtube: number, both: number) => {
       const doc = yearDocument(); doc.platforms!.youtube.minutes = youtube; doc.platforms!.bothMinutes = both;
       return platformsView(recapContext(doc));
     };
-    // Twitch stays at 3780 minutes. 90 of 9000 minutes is exactly 1%: the segment is there.
-    expect(withBoth(5310, 90).segments).toEqual([{ kind: "youtube", percent: 58 }, { kind: "both", percent: 1 }, { kind: "twitch", percent: 41 }]);
-    expect(withBoth(5310, 90).bothNote).toBe("斜紋是兩邊同時開的時間");
+    // Twitch stays at 3780 minutes. 90 of 9000 minutes is exactly 1%: the segment is there, too narrow for its percent.
+    expect(withBoth(5310, 90).segments).toEqual([
+      { kind: "youtube", percent: 58, label: "58%" }, { kind: "both", percent: 1, label: null }, { kind: "twitch", percent: 41, label: "41%" },
+    ]);
+    expect(withBoth(5310, 90)).toMatchObject({ both: "同時開 1%", ariaLabel: "YouTube 58%，同時 1%，Twitch 41%" });
     // 89 of 9001 minutes is just under 1%: no segment, and those few minutes stay with Twitch.
-    expect(withBoth(5310, 89).segments).toEqual([{ kind: "youtube", percent: 58 }, { kind: "twitch", percent: 42 }]);
-    expect(withBoth(5310, 89).bothNote).toBeNull();
-    // 600 of 8460 minutes: YouTube alone 55%, both 7%, Twitch alone 38%.
-    expect(withBoth(5280, 600).segments).toEqual([{ kind: "youtube", percent: 55 }, { kind: "both", percent: 7 }, { kind: "twitch", percent: 38 }]);
-    expect(withBoth(5280, 0).segments).toEqual([{ kind: "youtube", percent: 58 }, { kind: "twitch", percent: 42 }]);
+    expect(withBoth(5310, 89).segments).toEqual([{ kind: "youtube", percent: 58, label: "58%" }, { kind: "twitch", percent: 42, label: "42%" }]);
+    expect(withBoth(5310, 89)).toMatchObject({ both: null, ariaLabel: "YouTube 58%，Twitch 42%" });
+    expect(withBoth(5280, 0).segments.map((segment) => segment.kind)).toEqual(["youtube", "twitch"]);
+  });
+
+  // The edge year's 600 minutes on both are 7% of the 8460: YouTube alone 55%, both 7%, Twitch alone 38%.
+  it("adds the 同時 segment with its key, and names every segment in the bar's label", () => {
+    const edge = platformsView(recapContext(yearEdgeDocument()));
+    expect(edge.segments).toEqual([
+      { kind: "youtube", percent: 55, label: "55%" }, { kind: "both", percent: 7, label: null }, { kind: "twitch", percent: 38, label: "38%" },
+    ]);
+    expect(edge).toMatchObject({ both: "同時開 7%", ariaLabel: "YouTube 55%，同時 7%，Twitch 38%" });
+    expect(edge.legend).toEqual([
+      { kind: "youtube", name: "YouTube", hours: "88", sessions: "36 場" }, { kind: "twitch", name: "Twitch", hours: "63", sessions: "40 場" },
+    ]);
+    expect(edge.notes).toEqual({ coverage: "Twitch 從 10/1 才開始收錄，所以只比這段。", year: "整年算的話，YouTube 播了 360 場、1,567 小時。" });
   });
 
   it("makes the percents add up to 100, the extra point going to the earlier one when they tie", () => {
@@ -246,23 +281,25 @@ describe("the platforms card", () => {
       const doc = yearDocument(); doc.platforms!.youtube.minutes = youtube; doc.platforms!.twitch.minutes = twitch; doc.platforms!.bothMinutes = both;
       return platformsView(recapContext(doc)).segments;
     };
-    // 1000 minutes of each of the three segments: a third each, and the spare point goes to YouTube.
-    expect(segmentsOf(2000, 2000, 1000)).toEqual([{ kind: "youtube", percent: 34 }, { kind: "both", percent: 33 }, { kind: "twitch", percent: 33 }]);
+    // 1000 minutes of each of the three segments: a third each, and the spare point goes to YouTube. Each is wide enough for its percent.
+    expect(segmentsOf(2000, 2000, 1000)).toEqual([
+      { kind: "youtube", percent: 34, label: "34%" }, { kind: "both", percent: 33, label: "33%" }, { kind: "twitch", percent: 33, label: "33%" },
+    ]);
     for (const [youtube, twitch, both] of [[5280, 3780, 0], [5280, 3780, 600], [1, 2, 0], [7, 11, 3], [1000, 1, 0], [999, 999, 998], [3, 3, 0]] as const) {
       expect(segmentsOf(youtube, twitch, both).reduce((sum, segment) => sum + segment.percent, 0)).toBe(100);
     }
   });
 
   it("says Twitch's share of the time in the words of the platform card, the time on both counting for Twitch too", () => {
-    const headlineOf = (youtube: number, twitch: number, both = 0) => {
+    const viewOf = (youtube: number, twitch: number, both = 0) => {
       const doc = yearDocument(); doc.platforms!.youtube.minutes = youtube; doc.platforms!.twitch.minutes = twitch; doc.platforms!.bothMinutes = both;
-      return platformsView(recapContext(doc)).headline;
+      return platformsView(recapContext(doc));
     };
-    expect(headlineOf(4500, 4500)).toBe("10 月起，一半的時間在 Twitch");
-    expect(headlineOf(9000, 300)).toBe("10 月起，不到一成的時間在 Twitch");
-    expect(headlineOf(300, 9000)).toBe("10 月起，幾乎全部的時間在 Twitch");
+    expect(viewOf(4500, 4500)).toMatchObject({ big: "一半的時間在 Twitch", headline: "10 月起，一半的時間在 Twitch" });
+    expect(viewOf(9000, 300)).toMatchObject({ big: "不到一成的時間在 Twitch", headline: "10 月起，不到一成的時間在 Twitch" });
+    expect(viewOf(300, 9000)).toMatchObject({ big: "幾乎全部的時間在 Twitch", headline: "10 月起，幾乎全部的時間在 Twitch" });
     // Twitch is live in 2000 of the 3000 minutes, though its segment alone is a third of the bar.
-    expect(headlineOf(2000, 2000, 1000)).toBe("10 月起，七成的時間在 Twitch");
+    expect(viewOf(2000, 2000, 1000).headline).toBe("10 月起，七成的時間在 Twitch");
   });
 
   it("names where the window starts by the month when it starts on the 1st, and by the day otherwise", () => {
@@ -270,39 +307,52 @@ describe("the platforms card", () => {
       const doc = yearDocument(); doc.platforms!.window.from = from; doc.coverage.twitch = { from: twitchFrom };
       return platformsView(recapContext(doc));
     };
-    expect(startingAt("2026-07-01").headline).toBe("7 月起，四成的時間在 Twitch");
+    expect(startingAt("2026-07-01")).toMatchObject({ lead: "7 月起，汐月ミナ有", headline: "7 月起，四成的時間在 Twitch" });
     expect(startingAt("2026-02-01").headline).toBe("2 月起，四成的時間在 Twitch");
     expect(startingAt("2026-12-01").headline).toBe("12 月起，四成的時間在 Twitch");
-    expect(startingAt("2026-10-15").headline).toBe("10/15 起，四成的時間在 Twitch");
-    expect(startingAt("2026-10-15").sub).toBe("10/15 到 12/31 一共播了 151 小時。Twitch 從 10/15 才開始收錄，所以只比這段。");
+    expect(startingAt("2026-10-15")).toMatchObject({
+      lead: "10/15 起，汐月ミナ有", headline: "10/15 起，四成的時間在 Twitch", total: "10/15 到 12/31 一共播了 151 小時",
+      notes: { coverage: "Twitch 從 10/15 才開始收錄，所以只比這段。", year: "整年算的話，YouTube 播了 164 場、449 小時。" },
+    });
     expect(startingAt("2026-01-02").headline).toBe("1/2 起，四成的時間在 Twitch");
-    // The first day of the period is the whole period, whatever day that is.
-    expect(startingAt("2026-01-01").headline).toBe("這一年，四成的時間在 Twitch");
-    expect(startingAt("2026-01-01").sub).toBe("這一年一共播了 151 小時。");
+    // The first day of the period is the whole period, whatever day that is, and Twitch's data starting then explains nothing.
+    expect(startingAt("2026-01-01")).toMatchObject({
+      lead: "2026 年，汐月ミナ有", headline: "這一年，四成的時間在 Twitch", total: "這一年一共播了 151 小時", notes: { coverage: null, year: null },
+    });
   });
 
   it("does not blame Twitch for a window that starts later for another reason", () => {
     // Twitch is covered from 10/1, but the first stream on file is 11/5: Twitch's date is not why the window starts there.
     const lateStart = yearDocument(); lateStart.platforms!.window.from = "2026-11-05";
     expect(platformsView(recapContext(lateStart))).toMatchObject({
-      headline: "11/5 起，四成的時間在 Twitch", sub: "11/5 到 12/31 一共播了 151 小時。", yearNote: "整年算的話，YouTube 播了 164 場、449 小時。",
+      headline: "11/5 起，四成的時間在 Twitch", total: "11/5 到 12/31 一共播了 151 小時",
+      notes: { coverage: null, year: "整年算的話，YouTube 播了 164 場、449 小時。" },
     });
     const noTwitchDate = yearDocument(); noTwitchDate.coverage.twitch = null;
-    expect(platformsView(recapContext(noTwitchDate)).sub).toBe("10/1 到 12/31 一共播了 151 小時。");
+    expect(platformsView(recapContext(noTwitchDate))).toMatchObject({ total: "10/1 到 12/31 一共播了 151 小時", notes: { coverage: null } });
   });
 
   it("gives the whole period's YouTube numbers in a note only when the window is a part of it", () => {
     const big = yearDocument(); big.totals.byPlatform.youtube = { sessions: 1234, minutes: 66000 };
-    expect(platformsView(recapContext(big)).yearNote).toBe("整年算的話，YouTube 播了 1,234 場、1,100 小時。");
+    expect(platformsView(recapContext(big)).notes.year).toBe("整年算的話，YouTube 播了 1,234 場、1,100 小時。");
     const short = yearDocument(); short.totals.byPlatform.youtube = { sessions: 12, minutes: 119 };
-    expect(platformsView(recapContext(short)).yearNote).toBe("整年算的話，YouTube 播了 12 場、1 小時。");
+    expect(platformsView(recapContext(short)).notes.year).toBe("整年算的話，YouTube 播了 12 場、1 小時。");
     const whole = yearDocument(); whole.platforms!.window.from = "2026-01-01";
-    expect(platformsView(recapContext(whole)).yearNote).toBeNull();
+    expect(platformsView(recapContext(whole)).notes.year).toBeNull();
   });
 
-  it("writes the legend's counts with a comma and its hours whole", () => {
+  // Spec §8.5: the legend has each platform's hours, which the card sets large and writes 「小時」 after, and its sessions; the bar has the percents,
+  // so the legend has none. The hours are written as a total is (totalHours): whole, with a comma, and with a tenth under an hour.
+  it("puts each platform's hours and sessions in the legend, and no percent", () => {
+    const { legend } = platformsView(recapContext());
+    expect(legend).toEqual([
+      { kind: "youtube", name: "YouTube", hours: "88", sessions: "36 場" }, { kind: "twitch", name: "Twitch", hours: "63", sessions: "18 場" },
+    ]);
+    expect(wordsOf(legend).filter((text) => text.includes("%"))).toEqual([]);
     const doc = yearDocument(); doc.platforms!.youtube = { sessions: 1234, minutes: 66000 }; doc.platforms!.twitch = { sessions: 12, minutes: 45 };
-    expect(platformsView(recapContext(doc)).legend).toEqual(["YouTube · 1,234 場 · 1,100 小時", "Twitch · 12 場 · 不到 1 小時"]);
+    expect(platformsView(recapContext(doc)).legend).toEqual([
+      { kind: "youtube", name: "YouTube", hours: "1,100", sessions: "1,234 場" }, { kind: "twitch", name: "Twitch", hours: "0.8", sessions: "12 場" },
+    ]);
   });
 
   it("lists each platform in the table the screen reader gets", () => {
@@ -323,12 +373,13 @@ describe("the platforms card", () => {
   it("speaks of the month in a month", () => {
     const doc = monthWithBlocks();
     expect(platformsView(recapContext(doc))).toMatchObject({
-      headline: "11/15 起，四成的時間在 Twitch",
-      sub: "11/15 到 11/30 一共播了 151 小時。Twitch 從 11/15 才開始收錄，所以只比這段。",
-      yearNote: "整個月算的話，YouTube 播了 10 場、30 小時。",
+      lead: "11/15 起，汐月ミナ有", headline: "11/15 起，四成的時間在 Twitch", total: "11/15 到 11/30 一共播了 151 小時",
+      notes: { coverage: "Twitch 從 11/15 才開始收錄，所以只比這段。", year: "整個月算的話，YouTube 播了 10 場、30 小時。" },
     });
     doc.platforms!.window.from = "2026-11-01";
-    expect(platformsView(recapContext(doc))).toMatchObject({ headline: "這個月，四成的時間在 Twitch", sub: "這個月一共播了 151 小時。", yearNote: null });
+    expect(platformsView(recapContext(doc))).toMatchObject({
+      lead: "11 月，汐月ミナ有", headline: "這個月，四成的時間在 Twitch", total: "這個月一共播了 151 小時", notes: { coverage: null, year: null },
+    });
   });
 
   it("has nothing to show without a platforms block", () => {

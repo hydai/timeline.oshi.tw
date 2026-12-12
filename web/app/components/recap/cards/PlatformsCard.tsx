@@ -1,121 +1,169 @@
-import type { PlatformSegment, PlatformsView } from "@/lib/recap/views/content";
+import type { PlatformLegend, PlatformSegment, PlatformsView } from "@/lib/recap/views/content";
 import { NoBreakUnits } from "../NoBreakUnits";
+import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
-import { PANEL } from "./panel";
+import { NameLead, type NameLeadSizes } from "./NameLead";
 
 interface Sizes {
-  gap: string;
-  headline: string;
+  /** The lead (NameLead): its size for a name of up to 7 full-width characters and for a wider one, and its lines for a name beyond the longest. */
+  lead: NameLeadSizes;
+  /** The big words, Twitch's share in tenths. */
+  big: string;
+  /** The room over the panel, which the star stands in, and the star: its size, and its place over the panel's right end. */
+  panelAt: string;
+  star: { size: number; at: string };
+  /** The panel's padding, and the room over the bar, the key and the legend in it. */
   panel: string;
-  /** The bar, as a height class: the post's is shorter. */
-  bar: string;
+  barAt: string;
+  keyAt: string;
+  legendAt: string;
+  /** The legend's hours: a number of up to HOURS_SHORT characters, and a longer one, in both columns. */
+  hours: readonly [string, string];
+  /** The notes that go under the panel (spec §11). */
+  notes: { coverage: boolean; year: boolean };
 }
 
+/** The most characters an hours number of the legend has at the full size: 「999」 and 「0.8」 are 72 and 59 px at 40 px, and 「1,100」 is 107. */
+const HOURS_SHORT = 3;
+
 /**
- * The page is RecapPlatforms of the design (the headline 30 px, the bar 28 px). The story's headline is 32 px.
+ * The page is the mockup (year/10-platforms): a lead at 18 px, the share at 34 px, a white star of 22 px in the 48 px over the panel, 14 px in from its
+ * right end, and the panel: the time compared at 14 px, the bar 10 px under it, 28 px tall, and the legend 16 px under the bar, its names at 15 px, its
+ * hours at 40 px with 「小時」 at 15, and its sessions at 14. The notes are 32 px under the panel. The story is the page's card as it is, but for the
+ * note on what was counted and the page's step for a narrow screen (below). A post (spec §11) has the big words and the panel, and no notes: its
+ * share is 30 px, the least of §12's 30 to 40 px for big words, its star 16 px in 28 px over the panel, its panel padded 14 px at the sides and 12 at
+ * the top and bottom, and its hours 32 px.
  *
- * The post's is 21 px, sized (Ruling R37) so that its common wording is one line in the 312 px body of the image. A share of two
- * characters, 「一成」 to 「九成」, is one line at that size with any of the 368 starts the view can write: 「這一年，四成的時間在 Twitch」
- * is 285 px, 「10 月起，四成的時間在 Twitch」 292, and the widest, 「10/20 起，四成的時間在 Twitch」, 306. It is the largest whole size
- * that does it: at 22 px, 48 of the starts take two lines, and at 24 px, which the post had, every one does. A share of four
- * characters, 「不到一成」 or 「幾乎全部」, is 318 to 348 px at 21 px and cannot take a line: it wraps under HEADLINE, balanced, after
- * the comma, so that the start is a line of its own and no line is a character or two. It is never held to one line with nowrap,
- * which would run it out of the image, and never cut. (Measured in Chromium 151.)
+ * An hours number of more than three characters, 「1,100」 or any other of the thousands (Nunito's digits are all 0.6 em), is 107 px at 40 px, which
+ * with the gap and 「小時」 is 141, past the 136 px of a column of a story's legend: both columns set their hours at 32 px then, and at 30 px on a page
+ * under 360 px, whose columns are 116 px, where they leave 1.8 px. A segment's label holds at 320 px as well: a 12% segment of that page's bar of three
+ * segments is 28.8 px, which holds the 28 px of 「12%」, its padding coming to 0.4 px.
+ *
+ * The least room the card leaves is a post's for a name beyond the longest that is published, whose frame takes 17.5 px more for it, over a share of
+ * four characters on two lines, the key and hours of five characters: 11.6 px of the body's 328.7. A story leaves 71.0 px at the least, and the page at
+ * 390 px is 471.5 px tall at the most. (Measured in Chromium 151.)
  */
-const SIZES: Record<CardMode, Sizes> = {
-  page: { gap: "gap-3.5", headline: "text-[30px]", panel: "p-4", bar: "h-7" },
-  story: { gap: "gap-3", headline: "text-[32px]", panel: "p-4", bar: "h-7" },
-  post: { gap: "gap-2.5", headline: "text-[21px]", panel: "p-3.5", bar: "h-5" },
+const PAGE: Sizes = {
+  lead: { full: "text-[18px]", long: "text-[18px]", clamp: "line-clamp-2" },
+  big: "text-[34px]",
+  panelAt: "mt-12",
+  star: { size: 22, at: "-top-[36px] right-[14px]" },
+  panel: "px-4 pt-3.5 pb-4",
+  barAt: "mt-2.5",
+  keyAt: "mt-2",
+  legendAt: "mt-4",
+  hours: ["text-[40px]", "text-[32px] max-[359px]:text-[30px]"],
+  notes: { coverage: true, year: true },
 };
 
-/** The fill of a platform's segment (UI §11.2). The time on both is a stripe of the two, which has no class and is drawn as a style. */
-const FILL = { youtube: "bg-[#EC4899]", twitch: "bg-[#3B82F6]" } as const;
+const SIZES: Record<CardMode, Sizes> = {
+  page: PAGE,
+  story: { ...PAGE, hours: ["text-[40px]", "text-[32px]"], notes: { coverage: false, year: true } },
+  post: {
+    lead: { full: "text-[15px]", long: "text-[14px]", clamp: "line-clamp-1" },
+    big: "text-[30px]",
+    panelAt: "mt-7",
+    star: { size: 16, at: "-top-[24px] right-[14px]" },
+    panel: "px-3.5 pt-3 pb-3",
+    barAt: "mt-2",
+    keyAt: "mt-1.5",
+    legendAt: "mt-3",
+    hours: ["text-[32px]", "text-[32px]"],
+    notes: { coverage: false, year: false },
+  },
+};
 
-/** 45° stripes of YouTube's color and Twitch's, 6 px each (UI §6.9): the time that both were live. */
-const STRIPE = "repeating-linear-gradient(45deg, #EC4899 0 6px, #3B82F6 6px 12px)";
+/** A segment's fill and the colour of the percent in it: the base under onBase, and the line and the accent under the ink (palette.ts's checks). */
+const SEGMENT: Record<PlatformSegment["kind"], string> = {
+  youtube: "bg-recap-base text-recap-on-base",
+  both: "bg-recap-line text-recap-ink",
+  twitch: "bg-recap-accent text-recap-ink",
+};
 
-/** A segment is round at the ends of the bar, 8 px, and almost square where it meets the next one. */
-function corners(index: number, count: number): string {
-  if (count === 1) return "rounded-[8px]";
-  if (index === 0) return "rounded-l-[8px] rounded-r-[2px]";
-  if (index === count - 1) return "rounded-r-[8px] rounded-l-[2px]";
-  return "rounded-[2px]";
-}
-
-/** What a swatch is filled with: a platform's color, or the stripe. */
-function Swatch({ kind }: { kind: PlatformSegment["kind"] }) {
-  return (
-    <span
-      aria-hidden="true"
-      style={kind === "both" ? { background: STRIPE } : undefined}
-      className={`h-2.5 w-2.5 flex-none rounded-[3px] ${kind === "both" ? "" : FILL[kind]}`}
-    />
-  );
-}
+/** A platform's swatch in the legend: the fill of its segment. */
+const SWATCH: Record<PlatformLegend["kind"], string> = { youtube: "bg-recap-base", twitch: "bg-recap-accent" };
 
 /**
- * The two platforms side by side (UI §6.9): the headline says how much of the time was on Twitch, a bar splits that time between
- * YouTube, Twitch and, when it is 1% or more, the time on both, and a legend says in words what each part is, so that nothing is
- * told by its color alone. The percents over the bar are each platform's share of the time, the time on both counted for each, which
- * is what the headline counts for Twitch, so they can add up to more than 100.
+ * The two platforms side by side (spec §8.5): a lead that says where the window starts and who, Twitch's share in tenths set large, and a white panel
+ * with the time compared, one bar and a legend. The bar splits the time between YouTube alone, both at once and Twitch alone, each segment as long as
+ * its whole percent, a segment of 0% not drawn; a segment prints its percent inside it from 12% (the view's label), 8 px in from its start, or
+ * nearer its middle where it is too narrow for that: a 12% segment of a 320 px page is 28.8 px, for a label of 28. The bar is one image for a screen
+ * reader, whose name says every percent (§14). Under it, a key names the time on both when the bar has it, and the legend gives each platform's hours,
+ * set large, and its sessions, each told by its name as well as its swatch. Under the panel, the notes: what was compared, and YouTube's whole year,
+ * which a story keeps alone and a post drops (§11). The page has a table for a screen reader as well, in a block that `sr-only` holds to 1 px,
+ * which a table cannot be.
  *
- * On the page a table for a screen reader has the same numbers, and the line under the headline says the stretch that was compared.
- * The story (UI §7.4) is the headline, the bar, the legend and the note about the whole year, and the post is the headline, the bar and
- * the legend, with a shorter bar. The stripe's own line stays in the legend of both: an image has no other place to say what it is.
+ * The lead carries the VTuber's name (NameLead): it is whole for every name that is published, up to the longest, and a name beyond that cuts
+ * it. The lead and the big words break as a headline does (HEADLINE), and the heading is named by the headline, the sentence that a share says. The
+ * colours are the palette's roles, through the surface's own tokens, and the star's white. Nothing on the card moves.
  */
 export function PlatformsCard({ view, mode }: { view: PlatformsView; mode: CardMode }) {
-  const page = mode === "page";
   const sizes = SIZES[mode];
-  const segments = view.segments.filter((segment) => segment.percent > 0);
-  const [youtubeRow, twitchRow] = view.table;
+  const hours = sizes.hours[view.legend.some((platform) => platform.hours.length > HOURS_SHORT) ? 1 : 0];
+  const notes = [sizes.notes.coverage ? view.notes.coverage : null, sizes.notes.year ? view.notes.year : null].filter((note) => note !== null);
   return (
-    <div className={`flex flex-col ${sizes.gap}`}>
-      <p className="text-[13px] font-bold tracking-[0.06em] text-balance text-[#A5B4CB]">{view.label}</p>
-      <h2 className={`${sizes.headline} leading-[1.25] font-black ${HEADLINE} text-[#F8FAFC]`}>
-        <NoBreakUnits text={view.headline} />
-      </h2>
-      {page && (
-        <p className="text-[15px] leading-[1.6] text-balance text-[#CBD5E1]">
-          <NoBreakUnits text={view.sub} />
-        </p>
-      )}
-      <figure className={`m-0 flex flex-col gap-2 rounded-[24px] ${PANEL} ${sizes.panel}`}>
-        <div aria-hidden="true" className="flex flex-col gap-2">
-          <div className="flex justify-between gap-3 text-[13px] font-bold text-[#F8FAFC]">
-            <span>{youtubeRow?.platform} {youtubeRow?.share}</span>
-            <span>{twitchRow?.platform} {twitchRow?.share}</span>
-          </div>
-          <div data-testid="platform-bar" className={`flex gap-0.5 ${sizes.bar}`}>
-            {segments.map((segment, index) => (
-              <span
+    <div data-testid="platforms" className="relative flex flex-col text-surface-fg">
+      <NameLead text={view.lead} name={view.name} sizes={sizes.lead} testid="platforms-lead" />
+      <h2 aria-label={view.headline} className={`${sizes.big} leading-[1.25] ${HEADLINE}`}><NoBreakUnits text={view.big} /></h2>
+      <div className={`relative ${sizes.panelAt}`}>
+        <Sparkle size={sizes.star.size} color="white" className={`absolute ${sizes.star.at}`} />
+        <div data-testid="platforms-panel" className={`rounded-[18px] border-2 border-recap-line bg-white ${sizes.panel} text-recap-ink`}>
+          <p className="text-[14px] leading-[1.4] text-balance break-keep text-recap-strong">
+            <NoBreakUnits text={view.total} />
+          </p>
+          <div data-testid="platform-bar" role="img" aria-label={view.ariaLabel} className={`${sizes.barAt} flex h-7 gap-0.5`}>
+            {view.segments.filter((segment) => segment.percent > 0).map((segment) => (
+              <div
                 key={segment.kind}
                 data-testid="platform-segment"
                 data-kind={segment.kind}
-                style={{ flexGrow: segment.percent, ...(segment.kind === "both" ? { background: STRIPE } : undefined) }}
-                className={`min-w-0 basis-0 ${segment.kind === "both" ? "" : FILL[segment.kind]} ${corners(index, segments.length)}`}
-              />
+                style={{ flexGrow: segment.percent }}
+                className={`flex basis-0 items-center rounded-[4px] ${SEGMENT[segment.kind]}`}
+              >
+                {segment.label !== null && (
+                  <span className="recap-num-label pl-[clamp(0px,calc(50%_-_14px),8px)] text-[13px] leading-none whitespace-nowrap">{segment.label}</span>
+                )}
+              </div>
             ))}
           </div>
-        </div>
-        <ul data-testid="platform-legend" className="mt-1 flex flex-col gap-1.5">
-          {view.legend.map((row, index) => (
-            <li key={row} className="flex items-center gap-2 text-[13px] leading-[1.4] font-semibold text-[#E2E8F0]">
-              <Swatch kind={index === 0 ? "youtube" : "twitch"} />
-              <span className="min-w-0 text-balance">
-                <NoBreakUnits text={row} />
-              </span>
-            </li>
-          ))}
-          {view.bothNote !== null && (
-            <li className="flex items-center gap-2 text-[12px] leading-[1.4] text-[#CBD5E1]">
-              <Swatch kind="both" />
-              <span className="min-w-0 text-balance">{view.bothNote}</span>
-            </li>
+          {view.both !== null && (
+            <p data-testid="both-key" className={`${sizes.keyAt} flex items-center gap-1.5 text-[13px] leading-[1.4] text-balance break-keep`}>
+              <span aria-hidden="true" className="h-3 w-3 flex-none rounded-[3px] bg-recap-line" />
+              <NoBreakUnits text={view.both} />
+            </p>
           )}
-        </ul>
-        {page && (
-          <table className="sr-only">
+          <ul data-testid="platform-legend" className={`${sizes.legendAt} flex gap-3`}>
+            {view.legend.map((platform) => (
+              <li key={platform.kind} data-kind={platform.kind} className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5 text-[15px] leading-[1.2]">
+                  <span aria-hidden="true" className={`h-3 w-3 flex-none rounded-[3px] ${SWATCH[platform.kind]}`} />
+                  {platform.name}
+                </p>
+                <p className="mt-0.5 flex items-baseline gap-1 whitespace-nowrap">
+                  <span data-testid="legend-hours" className={`recap-num ${hours} leading-[1.1] text-recap-strong`}>{platform.hours}</span>
+                  <span className="text-[15px] leading-[1.2]">小時</span>
+                </p>
+                <p data-testid="legend-sessions" className="recap-num-label text-[14px] leading-[1.4] text-balance break-keep text-recap-strong">
+                  <NoBreakUnits text={platform.sessions} />
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      {notes.length > 0 && (
+        <div data-testid="platforms-notes" className="mt-8">
+          {notes.map((note) => (
+            <p key={note} className="text-[14px] leading-[1.7] text-balance break-keep text-recap-strong">
+              <NoBreakUnits text={note} />
+            </p>
+          ))}
+        </div>
+      )}
+      {mode === "page" && (
+        <div className="sr-only">
+          <table>
             <caption>兩個平台各播了多少</caption>
             <thead>
               <tr>
@@ -136,12 +184,7 @@ export function PlatformsCard({ view, mode }: { view: PlatformsView; mode: CardM
               ))}
             </tbody>
           </table>
-        )}
-      </figure>
-      {mode !== "post" && view.yearNote !== null && (
-        <p className="text-[12.5px] leading-[1.55] text-balance text-[#A5B4CB]">
-          <NoBreakUnits text={view.yearNote} />
-        </p>
+        </div>
       )}
     </div>
   );

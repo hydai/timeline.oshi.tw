@@ -1,8 +1,8 @@
 // The view models of the series, platforms and milestones cards (UI §6.7, §6.9 and §6.10). Each holds every string and chart
 // value its card shows, so the page, the share images and the share text cannot disagree. Each view narrows `id` to its own
 // card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
-import { BOOK_MIN_HEIGHT, BOTH_SEGMENT_MIN_SHARE } from "../config";
-import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, wholeHours } from "../format";
+import { BOOK_MIN_HEIGHT, BOTH_SEGMENT_MIN_SHARE, SEGMENT_LABEL_MIN_PERCENT } from "../config";
+import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, totalHours, wholeHours } from "../format";
 import type { Crossed, MilestoneEntry, Period, PlatformCount, StreamRef } from "../types";
 import { periodWords, streamLink, windowStart, type CardBase, type RecapContext, type StreamLink } from "./context";
 
@@ -108,29 +108,69 @@ export function seriesView(ctx: RecapContext): SeriesView {
   };
 }
 
-export interface PlatformSegment { kind: "youtube" | "both" | "twitch"; percent: number }
+/**
+ * A segment of the platform card's bar: YouTube alone, both at once, or Twitch alone, as a whole percent of the time on either. `label` is the percent
+ * that the segment prints inside it, from SEGMENT_LABEL_MIN_PERCENT on, and null in a narrower one.
+ */
+export interface PlatformSegment { kind: "youtube" | "both" | "twitch"; percent: number; label: string | null }
+
+/** A platform in the legend under the bar (spec §8.5): its name, its hours, which a card sets large and writes 「小時」 after, and its sessions. */
+export interface PlatformLegend { kind: "youtube" | "twitch"; name: string; hours: string; sessions: string }
+
 export interface PlatformsView extends CardBase {
-  id: "platforms"; sub: string; segments: PlatformSegment[]; legend: [string, string]; bothNote: string | null; yearNote: string | null;
+  id: "platforms";
+  /** Who the card is about, which the lead carries (NameLead). */
+  name: string;
+  /** Where the window starts and who: 「10 月起，汐月ミナ有」, or 「2026 年，汐月ミナ有」 for a window that is the whole year. */
+  lead: string;
+  /** What the card sets large, Twitch's share in tenths: 「四成的時間在 Twitch」. The headline is these words after where the window starts. */
+  big: string;
+  /** The time on either platform in the window: 「10/1 到 12/31 一共播了 151 小時」, or 「這一年一共播了 151 小時」. */
+  total: string;
+  segments: PlatformSegment[];
+  /** The key under the bar that names the time on both, 「同時開 7%」, when the bar has that segment. */
+  both: string | null;
+  legend: [PlatformLegend, PlatformLegend];
+  /** What the bar says to a screen reader, every segment with its percent: 「YouTube 58%，Twitch 42%」. */
+  ariaLabel: string;
+  /**
+   * The notes under the panel: why the window starts where Twitch's data does, and YouTube's whole period beside it. Each is there only when the window
+   * is a part of the period; a story keeps the second alone, and a post neither (spec §11).
+   */
+  notes: { coverage: string | null; year: string | null };
   table: { platform: string; sessions: string; hours: string; share: string }[];
 }
 
 type PlatformRow = PlatformsView["table"][number];
 
-/** A platform's line of the legend and its row of the hidden table, which say the same numbers in the same way. */
+/** A platform's row of the hidden table: its sessions, its hours and its share of the time, the time on both included. */
 function platformRow(platform: string, count: PlatformCount, share: number): PlatformRow {
   return { platform, sessions: `${formatCount(count.sessions)} 場`, hours: hoursPhrase(count.minutes), share: `${share}%` };
 }
 
+/** A platform in the legend: its hours as a total writes them (totalHours), whole and with a comma, and its sessions. */
+function platformLegend(kind: PlatformLegend["kind"], name: string, count: PlatformCount): PlatformLegend {
+  return { kind, name, hours: totalHours(count.minutes, null).text, sessions: `${formatCount(count.sessions)} 場` };
+}
+
+/** What the bar's name calls each segment. */
+const SEGMENT_NAMES: Record<PlatformSegment["kind"], string> = { youtube: "YouTube", both: "同時", twitch: "Twitch" };
+
 /**
- * The card compares the two platforms inside the window where both have data (UI §6.9). The time on either one is
- * `yt + tw − both`, and Twitch's share is `tw / union`, so the time live on both counts for Twitch as well as for YouTube.
- * The bar splits that time into whole percents that add up to 100: YouTube alone, Twitch alone, and, from
- * `BOTH_SEGMENT_MIN_SHARE` of the time on, a segment for both. Below that the few minutes on both stay with Twitch's segment.
+ * The card compares the two platforms inside the window where both have data (spec §8.5). The time on either one is `yt + tw − both`, and Twitch's
+ * share is `tw / union`, so the time live on both counts for Twitch as well as for YouTube. The bar splits that time into whole percents that add up
+ * to 100: YouTube alone, Twitch alone, and, from `BOTH_SEGMENT_MIN_SHARE` of the time on, a segment for both, which a key under the bar names. Below
+ * that the few minutes on both stay with Twitch's segment. A segment prints its percent from SEGMENT_LABEL_MIN_PERCENT on, and the bar's name
+ * says every percent.
+ *
+ * The lead says where the window starts (windowStart) and who, and the card sets Twitch's share large after it; the headline, which a share says,
+ * is the sentence whole. A window that starts with the period is the period, 「這一年」 in the headline and 「2026 年」 in the lead.
  */
 export function platformsView(ctx: RecapContext): PlatformsView {
   const { doc } = ctx;
   const { platforms } = doc;
   if (!platforms) throw new Error("recap card platforms has no data");
+  const name = doc.channel.displayName;
   const words = periodWords(doc.period);
   const { youtube, twitch, bothMinutes, window: compared } = platforms;
   const union = youtube.minutes + twitch.minutes - bothMinutes;
@@ -144,36 +184,43 @@ export function platformsView(ctx: RecapContext): PlatformsView {
     ]
     : [{ kind: "youtube", minutes: youtube.minutes - bothMinutes }, { kind: "twitch", minutes: twitch.minutes }];
   const percents = largestRemainder(parts.map((part) => part.minutes));
-  const segments = parts.map(({ kind }, index): PlatformSegment => ({ kind, percent: percents[index] ?? 0 }));
+  const segments = parts.map(({ kind }, index): PlatformSegment => {
+    const percent = percents[index] ?? 0;
+    return { kind, percent, label: percent >= SEGMENT_LABEL_MIN_PERCENT ? `${percent}%` : null };
+  });
   const percentOf = (kind: PlatformSegment["kind"]) => segments.find((segment) => segment.kind === kind)?.percent ?? 0;
-  // The bar's segments do not overlap, but a platform is live in its own segment and in the one on both.
-  const youtubeRow = platformRow("YouTube", youtube, percentOf("youtube") + percentOf("both"));
-  const twitchRow = platformRow("Twitch", twitch, percentOf("twitch") + percentOf("both"));
-  const legendOf = (row: PlatformRow) => `${row.platform} · ${row.sessions} · ${row.hours}`;
 
-  // A window that starts with the period is the period, 「這一年」. Otherwise it is named by where it starts (windowStart).
   const start = windowStart(compared.from, doc.period);
   const startsLate = start !== null;
-  const headline = `${start ?? words.span}，${tenthsWords(twitch.minutes / union)}的時間在 Twitch`;
+  const big = `${tenthsWords(twitch.minutes / union)}的時間在 Twitch`;
+  const headline = `${start ?? words.span}，${big}`;
 
   const hours = formatCount(wholeHours(union));
-  // Twitch's note is for a window that starts where Twitch's data does. One that starts later, with the channel's first stream, is not Twitch's doing.
-  const twitchNote = doc.coverage.twitch?.from === compared.from ? `Twitch 從 ${monthDay(compared.from)} 才開始收錄，所以只比這段。` : "";
-  const sub = startsLate
-    ? `${monthDay(compared.from)} 到 ${monthDay(compared.to)} 一共播了 ${hours} 小時。${twitchNote}`
-    : `${words.span}一共播了 ${hours} 小時。`;
+  const total = startsLate
+    ? `${monthDay(compared.from)} 到 ${monthDay(compared.to)} 一共播了 ${hours} 小時`
+    : `${words.span}一共播了 ${hours} 小時`;
+  // Twitch's note is for a window that starts late, where Twitch's data does. One that starts later, with the channel's first stream, is not Twitch's doing.
+  const coverage = startsLate && doc.coverage.twitch?.from === compared.from
+    ? `Twitch 從 ${monthDay(compared.from)} 才開始收錄，所以只比這段。`
+    : null;
   // Twitch's numbers are the window's already, since its data starts there, so only YouTube's whole period needs a note.
   const whole = doc.totals.byPlatform.youtube;
-  const yearNote = startsLate
+  const year = startsLate
     ? `整${words.isMonth ? "個月" : "年"}算的話，YouTube 播了 ${formatCount(whole.sessions)} 場、${hoursPhrase(whole.minutes)}。`
     : null;
 
   return {
-    id: "platforms", label: "YouTube 和 Twitch", headline, shareLine: headline, sub, segments,
-    legend: [legendOf(youtubeRow), legendOf(twitchRow)],
-    bothNote: showsBoth ? "斜紋是兩邊同時開的時間" : null,
-    yearNote,
-    table: [youtubeRow, twitchRow],
+    id: "platforms", label: "YouTube 和 Twitch", headline, shareLine: headline, name,
+    lead: `${start ?? words.when}，${name}有`, big, total, segments,
+    both: showsBoth ? `同時開 ${percentOf("both")}%` : null,
+    legend: [platformLegend("youtube", "YouTube", youtube), platformLegend("twitch", "Twitch", twitch)],
+    ariaLabel: segments.map((segment) => `${SEGMENT_NAMES[segment.kind]} ${segment.percent}%`).join("，"),
+    notes: { coverage, year },
+    // The bar's segments do not overlap, but a platform is live in its own segment and in the one on both.
+    table: [
+      platformRow("YouTube", youtube, percentOf("youtube") + percentOf("both")),
+      platformRow("Twitch", twitch, percentOf("twitch") + percentOf("both")),
+    ],
   };
 }
 
