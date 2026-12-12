@@ -2911,6 +2911,62 @@ describe("the collector's card", () => {
     for (const label of ["小時", "場直播", "小時的最長一場"]) expect(screen.getByText(label)).toHaveClass("whitespace-nowrap");
   });
 
+  // A year of 1,620 hours and 1,150 streams has two four-digit numbers in the row, and at 30 px, beside the longest stream's label (84 px), the row was 8 px
+  // wider than its 252 at 390 and 28 wider than its 232 at 320, where the face cut the last character off the label. A value of four digits or more sets the
+  // numbers of the row a size smaller, in the page, the story and the post. The columns may shrink (`min-w-0`), which keeps the last one's box inside the row,
+  // but a column's number and label do not shrink with it, and run over its edge. Four digits is a count of the digits, and not of the characters: 「11.6」, the
+  // longest stream, has four characters and three.
+  const fourDigits = () => {
+    const doc = monthDocument();
+    doc.totals.minutes = 97200;
+    doc.totals.sessions = 1150;
+    return recapContext(doc);
+  };
+
+  it.each(MODES)("keeps two four-digit numbers in the row of the %s card, and sets the numbers of the row a size smaller", (mode) => {
+    render(collector(mode, fourDigits()));
+    expect(statsOf()).toEqual([["1,620", "小時"], ["1,150", "場直播"], ["8.0", "小時的最長一場"]]);
+    const stats = screen.getByTestId("summary-stats");
+    expect(stats).toHaveClass("flex", "items-end", "justify-between", "border-t-[1.5px]", "border-dashed", "border-recap-line");
+    expect(stats.className).not.toMatch(/flex-col|flex-wrap|grid/);
+    expect(stats.children).toHaveLength(3);
+    const columns = screen.getAllByTestId("summary-stat");
+    for (const column of columns) expect(column).toHaveClass("min-w-0");
+    // One size for the row, so that its numbers stand level, and one smaller than the card's own (the next test): 26 px against 30 on the page and in the story, 20
+    // against 24 in the post.
+    expect(columns.map((column) => sizeOf(column.firstElementChild!))).toEqual(Array(3).fill(mode === "post" ? 20 : 26));
+  });
+
+  // One number of four digits is enough to set the row a size smaller: 1,620 hours beside 182 streams and a longest stream of 11.6 hours.
+  it.each(MODES)("sets the numbers of the %s card's row a size smaller for one four-digit number, as for two", (mode) => {
+    const doc = yearDocument();
+    doc.totals.minutes = 97200;
+    render(collector(mode, recapContext(doc)));
+    expect(statsOf()).toEqual([["1,620", "小時"], ["182", "場直播"], ["11.6", "小時的最長一場"]]);
+    expect(screen.getAllByTestId("summary-stat").map((column) => sizeOf(column.firstElementChild!))).toEqual(Array(3).fill(mode === "post" ? 20 : 26));
+  });
+
+  it.each(MODES)("keeps the numbers of the %s card at their own size while none of them has four digits, however many characters one has", (mode) => {
+    const sizes = (ctx: RecapContext) => {
+      const { unmount } = render(collector(mode, ctx));
+      const result = [statsOf().map(([value]) => value), screen.getAllByTestId("summary-stat").map((stat) => sizeOf(stat.firstElementChild!))] as const;
+      unmount();
+      return result;
+    };
+    const [values, [first, ...rest]] = sizes(recapContext());
+    expect(values).toEqual(["512", "182", "11.6"]);
+    expect(new Set([first, ...rest]).size).toBe(1);
+    expect(first).toBe(mode === "post" ? 24 : 30);
+    // 999 hours and 999 streams, 99.9 hours in the longest: the most that three digits make.
+    const doc = monthDocument();
+    doc.totals.minutes = 59940;
+    doc.totals.sessions = 999;
+    doc.summary.longest = { ...doc.summary.longest!, minutes: 5994 };
+    const [most, [firstMost]] = sizes(recapContext(doc));
+    expect(most).toEqual(["999", "999", "99.9"]);
+    expect(firstMost).toBe(first);
+  });
+
   it("ends in two lines of the foot: the address, and then the note on the numbers", () => {
     render(collector("page"));
     const foot = screen.getByTestId("summary-foot");

@@ -30,7 +30,8 @@ interface Look {
   /** The 歌回系 sticker on the photo. */
   sticker: string;
   reason: string;
-  number: string;
+  /** The size of the three numbers, and the size a row takes when one of them has four digits or more (LONG_NUMBER_DIGITS). */
+  number: { normal: string; long: string };
   stat: string;
   foot: string;
 }
@@ -60,6 +61,10 @@ interface Look {
  * 360 x 640, 375 x 667 or 390 x 660 shows the card and its links whole, with 14 px to spare (measured in Chromium). A frame is a picture of fixed
  * size, and holds no unit of the screen: its body has 614 px in a story and 424 in a post, which the card at its longest body and its least photo
  * (500 and 382 px) does not fill.
+ *
+ * The three numbers are one row, and the longest stream's label, 「小時的最長一場」, does not wrap (84 px at 12). At 30 px a year of 「1,620」 hours and 「1,150」
+ * streams is 8 px wider than the row's 252 at 390 px and 28 wider than its 232 at 320, where the face cut the last character of the label off. A value of
+ * four digits or more, which only a year has, sets the row's numbers a size smaller: 26 px, 20 in a post.
  */
 const LOOK: Record<CardMode, Look> = {
   page: {
@@ -74,7 +79,7 @@ const LOOK: Record<CardMode, Look> = {
     star: 24,
     sticker: "text-[13px]",
     reason: "text-[14px]",
-    number: "text-[30px]",
+    number: { normal: "text-[30px]", long: "text-[26px]" },
     stat: "text-[12px]",
     foot: "text-[11px]",
   },
@@ -90,7 +95,7 @@ const LOOK: Record<CardMode, Look> = {
     star: 24,
     sticker: "text-[13px]",
     reason: "text-[14px]",
-    number: "text-[30px]",
+    number: { normal: "text-[30px]", long: "text-[26px]" },
     stat: "text-[12px]",
     foot: "text-[11px]",
   },
@@ -106,7 +111,7 @@ const LOOK: Record<CardMode, Look> = {
     star: 20,
     sticker: "text-[11px]",
     reason: "text-[12px]",
-    number: "text-[24px]",
+    number: { normal: "text-[24px]", long: "text-[20px]" },
     stat: "text-[10px]",
     foot: "text-[10px]",
   },
@@ -124,6 +129,14 @@ const LOOK: Record<CardMode, Look> = {
  * (157 px). A story and a post are pictures of a fixed size, 300 px for the card, and keep theirs.
  */
 const LONG_TITLE_UNITS = 6.4;
+
+/**
+ * How many digits make a number long (LOOK): 「1,620」 has four and five characters, and 「11.6」, which is the longest stream's, has three and four, and sits
+ * in a column that its label sets the width of anyway.
+ */
+const LONG_NUMBER_DIGITS = 4;
+
+const digitsOf = (value: string): number => value.replace(/\D/g, "").length;
 
 const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-recap-strong hover:text-recap-ink";
 
@@ -146,6 +159,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
   const look = LOOK[mode];
   const title = view.title;
   const tier = nameTier(view.name);
+  const numberSize = view.stats.some(({ value }) => digitsOf(value) >= LONG_NUMBER_DIGITS) ? look.number.long : look.number.normal;
   return (
     <div data-testid="summary" className={`relative mx-auto flex w-full max-w-[300px] flex-col ${look.room}`}>
       {/* The card, its frame and its face do not shrink and the photo grows into the room (LOOK): no box here is shorter than what is in it. */}
@@ -212,14 +226,16 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                   </p>
                 </div>
               )}
-              {/* The labels do not wrap and the columns are as wide as they need, so the longest label, 「小時的最長一場」, never breaks. */}
+              {/* The labels do not wrap, so the longest, 「小時的最長一場」, never breaks. A column may shrink (`min-w-0`), which keeps the last one's box
+                  inside the row, but its number and label do not shrink with it and run over its edge: the numbers step down a size where one has four
+                  digits, for the row to hold them. */}
               <div
                 data-testid="summary-stats"
                 className="flex items-end justify-between gap-2 border-t-[1.5px] border-dashed border-recap-line pt-2.5"
               >
                 {view.stats.map((stat) => (
-                  <div key={stat.label} data-testid="summary-stat" className="flex flex-col gap-0.5">
-                    <span className={`recap-num ${look.number} leading-none text-recap-strong`}>{stat.value}</span>
+                  <div key={stat.label} data-testid="summary-stat" className="flex min-w-0 flex-col gap-0.5">
+                    <span className={`recap-num ${numberSize} leading-none text-recap-strong`}>{stat.value}</span>
                     <span className={`${look.stat} leading-[1.3] whitespace-nowrap`}>{stat.label}</span>
                   </div>
                 ))}
