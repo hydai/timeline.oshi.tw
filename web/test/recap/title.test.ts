@@ -1,39 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { formatHours1 } from "@/lib/recap/format";
-import type { Calendar, RecapDocument, Records } from "@/lib/recap/types";
 import { platformsView } from "@/lib/recap/views/content";
 import type { Archetype } from "@/lib/recap/types";
 import { MONTH_TITLES, bandPercents, bandsStreamed, monthTitle, titleOf, yearTitle } from "@/lib/recap/views/title";
 import { monthDocument, recapContext, twitch, yearDebutDocument, yearDocument, yearEdgeDocument, youtube } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
+import { plain, type Plain } from "./untitled-month";
 
 // Every expected string is written out by hand from spec §9.1, so a test never repeats the code it checks. Dates and clocks are
 // Asia/Taipei (UTC+8); every instant below is written in UTC. 2026-11-01 is a Sunday, so the full weeks of November, Monday to
 // Sunday, are 11/2 to 11/8, 11/9 to 11/15, 11/16 to 11/22 and 11/23 to 11/29. 11/7 is a Saturday and 11/9 a Monday.
 
-/** A month whose calendar and records are there, which is what every case below changes. */
-type Plain = RecapDocument & { calendar: Calendar; records: Records };
+/** What each case below changes of `plain()`, the month of untitled-month.ts. */
 type Change = (doc: Plain) => void;
-
-/**
- * The fixture month changed so that it wins nothing before 隨性派: no highlight; a streak of 3 days; no stream on 11/23 to 11/29;
- * 2 karaoke sessions; all 18 sessions on YouTube; a longest stream of 5 hours; and a latest sign-off at 01:00, 13 hours after noon.
- */
-function plain(): Plain {
-  const doc = monthDocument();
-  const { calendar, records } = doc;
-  if (!calendar || !records) throw new Error("the month fixture has a calendar and records");
-  doc.summary.highlight = null;
-  calendar.streak = { days: 3, from: "2026-11-14", to: "2026-11-16" };
-  calendar.dayMinutes[23] = calendar.dayMinutes[25] = calendar.dayMinutes[27] = 0;
-  doc.totals.karaokeSessions = 2;
-  doc.totals.byPlatform = { youtube: { sessions: 18, minutes: 3600 }, twitch: { sessions: 0, minutes: 0 }, bothMinutes: 0 };
-  const longest = youtube("t1", "長", "2026-11-10T11:00:00Z", "2026-11-10T16:00:00Z");
-  doc.summary.longest = longest;
-  records.longest = longest;
-  records.latestSignOff = twitch("t2", "晚", "2026-11-21T13:00:00Z", "2026-11-21T17:00:00Z");
-  return { ...doc, calendar, records };
-}
 
 /** A stream that starts at 11:00 on 11/10 (03:00 UTC) and ends at this UTC time of the same day, so that its length is the time between. */
 const longestEnding = (end: string) => youtube("l", "x", "2026-11-10T03:00:00Z", `2026-11-10T${end}:00Z`);
