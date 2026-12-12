@@ -35,9 +35,9 @@ const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最�
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
 const MONTH_LAST = 8;
-/** The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 to 9, which lie on their own surfaces whatever the night's list says. */
+/** The cards that Tasks 8, 10, 11 and 12 redrew, and release 2's Tasks 4 to 10, which lie on their own surfaces whatever the night's list says. */
 const REDRAWN_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "收藏卡",
+  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
@@ -173,10 +173,10 @@ describe("the deck's surfaces", () => {
     // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, the collector's card,
     // which Task 12 did, on the light, the rhythm, which release 2's Task 4 did, on the soft, the stamp book, which its Task 5 did, on the light,
     // the series, which its Task 6 did, on the base, the platforms, which its Task 7 did, on the soft, the milestones, which its Task 8 did, on the
-    // deep, and the archetype, which its Task 9 did, on the light: no night under them.
+    // deep, the archetype, which its Task 9 did, on the light, and the badges, which its Task 10 did, on the base: no night under them.
     const own: Record<string, string> = {
       封面: "light", 猜猜看: "soft", 直播時數: "base", 作息: "soft", 集點冊: "light", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light",
-      招牌節目: "base", "YouTube 和 Twitch": "soft", 里程碑: "deep", 型態: "light", 收藏卡: "light",
+      招牌節目: "base", "YouTube 和 Twitch": "soft", 里程碑: "deep", 型態: "light", 成就: "base", 收藏卡: "light",
     };
     expect(REDRAWN_LABELS).toEqual(Object.keys(own));
     for (const section of screen.getAllByRole("region")) {
@@ -380,8 +380,9 @@ describe("the deck's bars", () => {
   });
 
   it("themes the bars as the night while the card in view is one of the night's", () => {
-    // The cover is redrawn (Task 8), so the deck opens on the light; the year's badges card, which stays the night's until the last of release 2's
-    // card tasks redraws it, is the thirteenth.
+    // The cover is redrawn (Task 8), so the deck opens on the light. Release 2's Task 10 redrew the badges, the last card on the night, and its Task 11
+    // retires the night: until then the year's badges card, the thirteenth, is put back on the list, and is the night's.
+    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id === "badges");
     const { scroller } = renderDeck();
     expect(screen.getByRole("main")).toHaveAttribute("data-surface", "light");
     scrollToCard(scroller, 12);

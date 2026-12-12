@@ -168,8 +168,29 @@ export function archetypeView(ctx: RecapContext): ArchetypeView {
   };
 }
 
-export interface BadgeItem { id: BadgeId; name: string; description: string }
-export interface BadgesView extends CardBase { id: "badges"; columns: 2 | 3; items: BadgeItem[]; footer: string; aboutHref: string }
+/**
+ * What a badge's face says: the number of its name over its unit, 「500」「小時」, or for the three badges whose name has no number a word alone,
+ * 「雙平台」, 「跨年」 or 「出道」. A face has one or the other: the number and the unit, or the word.
+ */
+export interface BadgeFace { value: string | null; unit: string | null; word: string | null }
+
+/** A badge: its name, the sentence of what the channel did for it, and its face. The about page (RecapRules) reads its name and sentence alone. */
+export interface BadgeItem { id: BadgeId; name: string; description: string; face: BadgeFace }
+
+export interface BadgesView extends CardBase {
+  id: "badges";
+  /** Who the card is about, which the lead carries (NameLead). */
+  name: string;
+  /** When and who: 「2026 年，汐月ミナ」. The headline says how many: 「拿到 6 個成就」. */
+  lead: string;
+  /** How many badges a row has: three, or four from FOUR_COLUMNS_FROM badges on (spec §8.8). */
+  columns: 3 | 4;
+  /** Whether the card says what each badge was for under its name: a row of three does, and a row of four has the names alone, the page listing the rest. */
+  described: boolean;
+  items: BadgeItem[];
+  footer: string;
+  aboutHref: string;
+}
 
 /**
  * A badge's name and the sentence under it (UI §6.13). A badge earned by reaching a count is named by the threshold of its
@@ -180,7 +201,7 @@ export interface BadgesView extends CardBase { id: "badges"; columns: 2 | 3; ite
 function badgeText(badge: Badge, rules: RecapRulesSnapshot, words: PeriodWords): [name: string, description: string] {
   const value = badge.value ?? 0;
   const day = monthDay(badge.from ?? "");
-  const threshold = (thresholds: readonly number[]): string => formatCount(thresholds[badge.tier - 1] ?? value);
+  const threshold = (thresholds: readonly number[]): string => tierThreshold(badge, thresholds);
   switch (badge.id) {
     case "hours": return [`${threshold(rules.badges.hours)} 小時`, `${words.span}播了 ${formatCount(value)} 小時`];
     case "activeDays": return [`開台 ${threshold(rules.badges.activeDays)} 天`, `${words.span}有 ${formatCount(value)} 天開台`];
@@ -196,9 +217,39 @@ function badgeText(badge: Badge, rules: RecapRulesSnapshot, words: PeriodWords):
   }
 }
 
+/** The threshold of a badge's tier in `thresholds`, or what the channel did where the rules list no such tier: a name or a face never lacks its number. */
+function tierThreshold(badge: Badge, thresholds: readonly number[]): string {
+  return formatCount(thresholds[badge.tier - 1] ?? badge.value ?? 0);
+}
+
+const counted = (value: string, unit: string): BadgeFace => ({ value, unit, word: null });
+const worded = (word: string): BadgeFace => ({ value: null, unit: null, word });
+
+/**
+ * A badge's face: the number its name has, over the unit. A badge earned by reaching a count has its tier's threshold, as its name does, and the
+ * marathon the hours of the rules; the anniversary has its years, and the lifetime badges the threshold they crossed (`value`). The dual platform, the
+ * new year and the debut have no number, and their faces are a word.
+ */
+function badgeFace(badge: Badge, rules: RecapRulesSnapshot): BadgeFace {
+  const value = badge.value ?? 0;
+  switch (badge.id) {
+    case "hours": return counted(tierThreshold(badge, rules.badges.hours), "小時");
+    case "activeDays": return counted(tierThreshold(badge, rules.badges.activeDays), "天");
+    case "streak": return counted(tierThreshold(badge, rules.badges.streak), "天");
+    case "marathon": return counted(formatCount(rules.badges.marathonHours), "小時");
+    case "karaoke": return counted(tierThreshold(badge, rules.badges.karaoke), "場");
+    case "dualPlatform": return worded("雙平台");
+    case "anniversary": return counted(String(value), "週年");
+    case "newYear": return worded("跨年");
+    case "debut": return worded("出道");
+    case "lifetimeSessions": return counted(formatCount(value), "場");
+    case "lifetimeHours": return counted(formatCount(value), "小時");
+  }
+}
+
 export function badgeItem(badge: Badge, rules: RecapRulesSnapshot, words: PeriodWords): BadgeItem {
   const [name, description] = badgeText(badge, rules, words);
-  return { id: badge.id, name, description };
+  return { id: badge.id, name, description, face: badgeFace(badge, rules) };
 }
 
 /** The kinds of badge this page has words for. The compiler holds it to `BadgeId`, so a kind added there must be named in `badgeText` and listed here. */
@@ -223,16 +274,18 @@ function badgeItems({ doc, period }: RecapContext): BadgeItem[] {
   return (doc.badges ?? []).filter((badge) => KNOWN_BADGE_IDS.has(badge.id)).map((badge) => badgeItem(badge, period.rules, words));
 }
 
-/** From this many badges on, the grid has three columns (UI §6.13). */
-const THREE_COLUMNS_FROM = 7;
+/** From this many badges on, they are four to a row, with their names alone (spec §8.8). */
+const FOUR_COLUMNS_FROM = 7;
 
 export function badgesView(ctx: RecapContext): BadgesView {
   const items = badgeItems(ctx);
   if (items.length === 0) throw new Error("recap card badges has no data");
   const headline = `拿到 ${items.length} 個成就`;
+  const name = ctx.doc.channel.displayName;
+  const columns = items.length >= FOUR_COLUMNS_FROM ? 4 : 3;
   return {
-    id: "badges", label: "成就", headline, shareLine: headline,
-    columns: items.length >= THREE_COLUMNS_FROM ? 3 : 2, items,
+    id: "badges", label: "成就", headline, shareLine: headline, name, lead: `${periodWords(ctx.doc.period).when}，${name}`,
+    columns, described: columns === 3, items,
     footer: "每個成就怎麼拿，統計方式裡有寫。",
     aboutHref: "/recap/about#badges",
   };

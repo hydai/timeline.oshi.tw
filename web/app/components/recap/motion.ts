@@ -126,8 +126,9 @@ export function bookRowDelays(rows: number): number[] {
 }
 
 /**
- * When each of `count` medals of the year's milestones starts to pop, in ms: the first at once and each POP_STAGGER_MS after the one before. A row
- * has three at most, so the last starts at 160 ms and has popped by 560.
+ * When each of `count` medals of the year's milestones, or of its badges, starts to pop, in ms: the first at once and each POP_STAGGER_MS after the
+ * one before. The medals are a row of three at most, so the last starts at 160 ms and has popped by 560; the badges are ten at most, so the last
+ * starts at 720 ms and has popped by 1,120.
  */
 export function popDelays(count: number): number[] {
   return Array.from({ length: count }, (_, index) => index * POP_STAGGER_MS);

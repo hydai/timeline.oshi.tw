@@ -29,25 +29,29 @@ const MONTH_DECK = ["cover", "tease", "totals", "calendar", "longest", "night", 
 const item = (badge: Partial<Badge>, rules: RecapRulesSnapshot = RULES) =>
   badgeItem({ id: "hours", tier: 1, value: null, from: null, to: null, ...badge }, rules, periodWords(yearDocument().period));
 
-/** Each kind of badge, and each tier of the ones that have tiers, with the name and the sentence the card gives it for a year. */
-const NAMED: [Partial<Badge>, string, string][] = [
-  [{ id: "hours", tier: 1, value: 512 }, "500 小時", "這一年播了 512 小時"],
-  [{ id: "hours", tier: 2, value: 1024 }, "1,000 小時", "這一年播了 1,024 小時"],
-  [{ id: "activeDays", tier: 1, value: 168 }, "開台 150 天", "這一年有 168 天開台"],
-  [{ id: "activeDays", tier: 2, value: 203 }, "開台 200 天", "這一年有 203 天開台"],
-  [{ id: "streak", tier: 1, value: 8, from: "2026-03-02", to: "2026-03-09" }, "連續 7 天", "3/2 到 3/9 天天開台"],
-  [{ id: "streak", tier: 2, value: 14, from: "2026-03-02", to: "2026-03-15" }, "連續 14 天", "3/2 到 3/15 天天開台"],
-  [{ id: "streak", tier: 3, value: 23, from: "2026-12-09", to: "2026-12-31" }, "連續 21 天", "12/9 到 12/31 天天開台"],
-  [{ id: "marathon", tier: 1, value: 720 }, "12 小時耐久", "最長一場 12.0 小時"],
-  [{ id: "karaoke", tier: 1, value: 62 }, "歌回 50 場", "這一年開了 62 場歌回"],
-  [{ id: "karaoke", tier: 2, value: 1100 }, "歌回 100 場", "這一年開了 1,100 場歌回"],
-  [{ id: "dualPlatform", tier: 1, value: 20 }, "雙平台", "YouTube 和 Twitch 都播了 20 場以上"],
-  [{ id: "anniversary", tier: 1, value: 3, from: "2026-08-20", to: "2026-08-20" }, "週年台", "8/20 出道 3 週年那天有開台"],
-  [{ id: "newYear", tier: 1 }, "跨年直播", "跨年那一刻正在播"],
-  [{ id: "debut", tier: 1, from: "2026-06-01", to: "2026-06-01" }, "出道的一年", "6/1 出道"],
-  [{ id: "lifetimeSessions", tier: 4, value: 500, from: "2026-11-24", to: "2026-11-24" }, "累計 500 場", "11/24 是 timeline 上的第 500 場"],
-  [{ id: "lifetimeSessions", tier: 5, value: 1000, from: "2026-12-01", to: "2026-12-01" }, "累計 1,000 場", "12/1 是 timeline 上的第 1,000 場"],
-  [{ id: "lifetimeHours", tier: 3, value: 2000, from: "2026-08-03", to: "2026-08-03" }, "累計 2,000 小時", "8/3 在 timeline 上累計到 2,000 小時"],
+/** A badge's face with its number over its unit, and one with a word alone. */
+const counted = (value: string, unit: string) => ({ value, unit, word: null });
+const worded = (word: string) => ({ value: null, unit: null, word });
+
+/** Each kind of badge, and each tier of the ones that have tiers, with the name, the sentence and the face the card gives it for a year. */
+const NAMED: [Partial<Badge>, string, string, ReturnType<typeof counted> | ReturnType<typeof worded>][] = [
+  [{ id: "hours", tier: 1, value: 512 }, "500 小時", "這一年播了 512 小時", counted("500", "小時")],
+  [{ id: "hours", tier: 2, value: 1024 }, "1,000 小時", "這一年播了 1,024 小時", counted("1,000", "小時")],
+  [{ id: "activeDays", tier: 1, value: 168 }, "開台 150 天", "這一年有 168 天開台", counted("150", "天")],
+  [{ id: "activeDays", tier: 2, value: 203 }, "開台 200 天", "這一年有 203 天開台", counted("200", "天")],
+  [{ id: "streak", tier: 1, value: 8, from: "2026-03-02", to: "2026-03-09" }, "連續 7 天", "3/2 到 3/9 天天開台", counted("7", "天")],
+  [{ id: "streak", tier: 2, value: 14, from: "2026-03-02", to: "2026-03-15" }, "連續 14 天", "3/2 到 3/15 天天開台", counted("14", "天")],
+  [{ id: "streak", tier: 3, value: 23, from: "2026-12-09", to: "2026-12-31" }, "連續 21 天", "12/9 到 12/31 天天開台", counted("21", "天")],
+  [{ id: "marathon", tier: 1, value: 720 }, "12 小時耐久", "最長一場 12.0 小時", counted("12", "小時")],
+  [{ id: "karaoke", tier: 1, value: 62 }, "歌回 50 場", "這一年開了 62 場歌回", counted("50", "場")],
+  [{ id: "karaoke", tier: 2, value: 1100 }, "歌回 100 場", "這一年開了 1,100 場歌回", counted("100", "場")],
+  [{ id: "dualPlatform", tier: 1, value: 20 }, "雙平台", "YouTube 和 Twitch 都播了 20 場以上", worded("雙平台")],
+  [{ id: "anniversary", tier: 1, value: 3, from: "2026-08-20", to: "2026-08-20" }, "週年台", "8/20 出道 3 週年那天有開台", counted("3", "週年")],
+  [{ id: "newYear", tier: 1 }, "跨年直播", "跨年那一刻正在播", worded("跨年")],
+  [{ id: "debut", tier: 1, from: "2026-06-01", to: "2026-06-01" }, "出道的一年", "6/1 出道", worded("出道")],
+  [{ id: "lifetimeSessions", tier: 4, value: 500, from: "2026-11-24", to: "2026-11-24" }, "累計 500 場", "11/24 是 timeline 上的第 500 場", counted("500", "場")],
+  [{ id: "lifetimeSessions", tier: 5, value: 1000, from: "2026-12-01", to: "2026-12-01" }, "累計 1,000 場", "12/1 是 timeline 上的第 1,000 場", counted("1,000", "場")],
+  [{ id: "lifetimeHours", tier: 3, value: 2000, from: "2026-08-03", to: "2026-08-03" }, "累計 2,000 小時", "8/3 在 timeline 上累計到 2,000 小時", counted("2,000", "小時")],
 ];
 
 describe("the archetype card", () => {
@@ -395,13 +399,41 @@ describe("the archetype card", () => {
 });
 
 describe("the badges card", () => {
-  it("lists the badges the document has, in its order, each with a name and a sentence", () => {
+  // Spec §8.8: the lead says when and who, the headline how many; each badge has its name, its sentence and its face, the number of its name
+  // over its unit. Six badges are three to a row, each with its sentence under its name.
+  it("lists the badges the document has, in its order, each with a name, a sentence and a face", () => {
     const badges = badgesView(recapContext());
-    expect(badges).toMatchObject({ label: "成就", headline: "拿到 6 個成就", columns: 2, footer: "每個成就怎麼拿，統計方式裡有寫。", aboutHref: "/recap/about#badges" });
-    expect(badges.items.map((b) => [b.name, b.description])).toEqual([
-      ["500 小時", "這一年播了 512 小時"], ["開台 150 天", "這一年有 168 天開台"], ["連續 14 天", "3/2 到 3/15 天天開台"],
-      ["歌回 50 場", "這一年開了 62 場歌回"], ["週年台", "8/20 出道 3 週年那天有開台"], ["累計 500 場", "11/24 是 timeline 上的第 500 場"]]);
+    expect(badges).toMatchObject({
+      label: "成就", headline: "拿到 6 個成就", name: "汐月ミナ", lead: "2026 年，汐月ミナ", columns: 3, described: true,
+      footer: "每個成就怎麼拿，統計方式裡有寫。", aboutHref: "/recap/about#badges",
+    });
+    expect(badges.items.map((b) => [b.name, b.description, b.face])).toEqual([
+      ["500 小時", "這一年播了 512 小時", counted("500", "小時")], ["開台 150 天", "這一年有 168 天開台", counted("150", "天")],
+      ["連續 14 天", "3/2 到 3/15 天天開台", counted("14", "天")], ["歌回 50 場", "這一年開了 62 場歌回", counted("50", "場")],
+      ["週年台", "8/20 出道 3 週年那天有開台", counted("3", "週年")], ["累計 500 場", "11/24 是 timeline 上的第 500 場", counted("500", "場")],
+    ]);
     expect(badges.items.map((b) => b.id)).toEqual(["hours", "activeDays", "streak", "karaoke", "anniversary", "lifetimeSessions"]);
+  });
+
+  // Spec §8.8, Review Focus 2: from seven badges they are four to a row with their names alone, and the page lists what each was for under them. The
+  // edge year has eight, two of them faced with a word, and the debut year two words.
+  it("sets the edge year's eight badges four to a row with names only, each faced with the number of its name or a word, and the debut year's two with their words", () => {
+    const edge = badgesView(recapContext(yearEdgeDocument()));
+    expect(edge).toMatchObject({ headline: "拿到 8 個成就", lead: "2026 年，汐月ミナ", columns: 4, described: false });
+    expect(edge.items.map((b) => b.face)).toEqual([
+      counted("1,000", "小時"), counted("150", "天"), counted("14", "天"), counted("50", "場"), worded("雙平台"), worded("跨年"), counted("500", "場"),
+      counted("1,000", "小時"),
+    ]);
+    // The view keeps every sentence: the page lists them under the grid.
+    expect(edge.items.map((b) => b.description)).toContain("跨年那一刻正在播");
+    const debut = badgesView(recapContext(yearDebutDocument()));
+    expect(debut).toMatchObject({ headline: "拿到 2 個成就", columns: 3, described: true });
+    expect(debut.items.map((b) => b.face)).toEqual([worded("跨年"), worded("出道")]);
+  });
+
+  it("carries the name that the lead says, whatever its length", () => {
+    const doc = yearDocument(); doc.channel.displayName = NAME_22;
+    expect(badgesView(recapContext(doc))).toMatchObject({ name: NAME_22, lead: `2026 年，${NAME_22}` });
   });
 
   it("is the view of the badges card, and its headline is what the share text says", () => {
@@ -412,15 +444,18 @@ describe("the badges card", () => {
 
   it("names a badge by the threshold of its tier, and says what the channel did", () => {
     expect(item({ id: "hours", tier: 2, value: 1024 }).name).toBe("1,000 小時");
-    expect(item({ id: "marathon", value: 744 })).toEqual({ id: "marathon", name: "12 小時耐久", description: "最長一場 12.4 小時" });
+    // The marathon's face is the hours of the rules, 「12」「小時」, which no fixture year has: the Worker drops the badge with a hidden records card.
+    expect(item({ id: "marathon", value: 744 })).toEqual({
+      id: "marathon", name: "12 小時耐久", description: "最長一場 12.4 小時", face: { value: "12", unit: "小時", word: null },
+    });
     expect(item({ id: "dualPlatform", value: 22 }).description).toBe("YouTube 和 Twitch 都播了 20 場以上");
     expect(item({ id: "newYear" })).toMatchObject({ name: "跨年直播", description: "跨年那一刻正在播" });
     expect(item({ id: "debut", from: "2026-06-01" })).toMatchObject({ name: "出道的一年", description: "6/1 出道" });
     expect(item({ id: "lifetimeHours", value: 2000, from: "2026-08-03" })).toMatchObject({ name: "累計 2,000 小時", description: "8/3 在 timeline 上累計到 2,000 小時" });
   });
 
-  it.each(NAMED)("writes the name and the sentence of %j", (badge, name, description) => {
-    expect(item(badge)).toEqual({ id: badge.id, name, description });
+  it.each(NAMED)("writes the name, the sentence and the face of %j", (badge, name, description, face) => {
+    expect(item(badge)).toEqual({ id: badge.id, name, description, face });
   });
 
   it("reads the lifetime badges' names from their value, which is the threshold itself", () => {
@@ -435,18 +470,18 @@ describe("the badges card", () => {
       ...RULES,
       badges: { hours: [400, 800], activeDays: [100, 120], streak: [5, 10, 15], marathonHours: 10, karaoke: [30, 60], dualPlatformSessions: 15 },
     };
-    expect(item({ id: "hours", tier: 2, value: 900 }, rules)).toMatchObject({ name: "800 小時", description: "這一年播了 900 小時" });
+    expect(item({ id: "hours", tier: 2, value: 900 }, rules)).toMatchObject({ name: "800 小時", description: "這一年播了 900 小時", face: counted("800", "小時") });
     expect(item({ id: "activeDays", tier: 1, value: 110 }, rules).name).toBe("開台 100 天");
     expect(item({ id: "streak", tier: 3, value: 16, from: "2026-03-02", to: "2026-03-17" }, rules).name).toBe("連續 15 天");
     expect(item({ id: "karaoke", tier: 2, value: 70 }, rules).name).toBe("歌回 60 場");
-    expect(item({ id: "marathon", value: 660 }, rules)).toMatchObject({ name: "10 小時耐久", description: "最長一場 11.0 小時" });
+    expect(item({ id: "marathon", value: 660 }, rules)).toMatchObject({ name: "10 小時耐久", description: "最長一場 11.0 小時", face: counted("10", "小時") });
     expect(item({ id: "dualPlatform", value: 16 }, rules).description).toBe("YouTube 和 Twitch 都播了 15 場以上");
     const index = recapIndex(); index.periods[0]!.rules.badges.hours = [400, 800];
     expect(badgesView(recapContext(yearDocument(), index)).items[0]).toMatchObject({ id: "hours", name: "400 小時" });
   });
 
   it("names a tier the rules do not list by what the channel did, never by an empty or missing number", () => {
-    expect(item({ id: "hours", tier: 3, value: 1500 })).toMatchObject({ name: "1,500 小時", description: "這一年播了 1,500 小時" });
+    expect(item({ id: "hours", tier: 3, value: 1500 })).toMatchObject({ name: "1,500 小時", description: "這一年播了 1,500 小時", face: counted("1,500", "小時") });
     expect(item({ id: "activeDays", tier: 3, value: 250 }).name).toBe("開台 250 天");
     expect(item({ id: "streak", tier: 4, value: 30, from: "2026-03-02", to: "2026-03-31" }).name).toBe("連續 30 天");
     expect(item({ id: "karaoke", tier: 3, value: 150 }).name).toBe("歌回 150 場");
@@ -460,7 +495,7 @@ describe("the badges card", () => {
     expect(inMonth({ id: "karaoke", value: 3 })).toBe("這個月開了 3 場歌回");
   });
 
-  it("uses two columns for 1 to 6 badges and three from 7", () => {
+  it("sets 1 to 6 badges three to a row, each with its sentence, and from 7 four to a row with names only", () => {
     const all: Badge[] = [
       { id: "hours", tier: 1, value: 512, from: null, to: null }, { id: "activeDays", tier: 1, value: 168, from: null, to: null },
       { id: "streak", tier: 2, value: 14, from: "2026-03-02", to: "2026-03-15" }, { id: "marathon", tier: 1, value: 744, from: null, to: null },
@@ -471,9 +506,9 @@ describe("the badges card", () => {
       const doc = yearDocument(); doc.badges = all.slice(0, count);
       return badgesView(recapContext(doc));
     };
-    expect(withBadges(1)).toMatchObject({ columns: 2, headline: "拿到 1 個成就", shareLine: "拿到 1 個成就" });
-    expect(withBadges(6)).toMatchObject({ columns: 2, headline: "拿到 6 個成就" });
-    expect(withBadges(7)).toMatchObject({ columns: 3, headline: "拿到 7 個成就", shareLine: "拿到 7 個成就" });
+    expect(withBadges(1)).toMatchObject({ columns: 3, described: true, headline: "拿到 1 個成就", shareLine: "拿到 1 個成就" });
+    expect(withBadges(6)).toMatchObject({ columns: 3, described: true, headline: "拿到 6 個成就" });
+    expect(withBadges(7)).toMatchObject({ columns: 4, described: false, headline: "拿到 7 個成就", shareLine: "拿到 7 個成就" });
     expect(withBadges(7).items).toHaveLength(7);
   });
 
@@ -502,7 +537,7 @@ describe("the badges card", () => {
     doc.badges = [known[0]!, unknownBadge("nightOwl"), ...known.slice(1, 3), unknownBadge("constructor"), unknownBadge("__proto__"), ...known.slice(3), unknownBadge("toString")];
     const view = badgesView(recapContext(doc));
     expect(view.items.map((b) => b.id)).toEqual(["hours", "activeDays", "streak", "karaoke", "anniversary", "lifetimeSessions"]);
-    expect(view).toMatchObject({ headline: "拿到 6 個成就", shareLine: "拿到 6 個成就", columns: 2 });
+    expect(view).toMatchObject({ headline: "拿到 6 個成就", shareLine: "拿到 6 個成就", columns: 3, described: true });
     expect(view.items.map((b) => b.name)).toEqual(["500 小時", "開台 150 天", "連續 14 天", "歌回 50 場", "週年台", "累計 500 場"]);
     expect(cardViews(recapContext(doc)).map((v) => v.id)).toContain("badges");
   });
@@ -950,7 +985,7 @@ describe("the views as one union", () => {
   it("is told apart by the id, so each case reads its own view's fields", () => {
     expect(cardViews(recapContext()).map(ownField)).toEqual([
       "https://yt3.ggpht.com/mina-fictional=s800", ["2026 年，汐月ミナ", "一共播了多久？"], 512, 22, 12, "No.2026-08-15", "6:20", "中間還有 180 場", 3, 2, 2,
-      "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 2, "512",
+      "看的是 10/1 到 12/31 的直播，這段期間兩個平台都有資料。", 3, "512",
     ]);
   });
 

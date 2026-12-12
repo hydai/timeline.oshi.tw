@@ -291,9 +291,11 @@ describe("the image", () => {
     expect(stage().querySelector<HTMLElement>("[data-share-size='post'] > *")).toHaveClass("h-[450px]", "w-[360px]");
   });
 
-  // Spec §11: a share image is the card itself, on the surface that the card lies on. The badges card is one of the cards still on the night, and
-  // the others are reached the way the deck's tests reach them: by taking the card off the list of the ones not redrawn.
+  // Spec §11: a share image is the card itself, on the surface that the card lies on. Release 2's Task 10 redrew the badges, the last card on the night,
+  // and its Task 11 retires the night: until then the badges card is put back on the list of the ones not redrawn, and the others are reached the way the
+  // deck's tests reach them: by taking the card off the list.
   it("is drawn on the night while the card is not redrawn, in each size", async () => {
+    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id === "badges");
     const user = userEvent.setup();
     await renderPanel({ card: "badges" });
     await user.click(screen.getByRole("radio", { name: "貼文" }));
