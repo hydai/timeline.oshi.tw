@@ -13,15 +13,13 @@ export function generateMetadata(): Metadata {
 
 const DISCORD = "https://oshi.tw/discord";
 
-const TEXT = "mt-3 text-[15px] leading-relaxed text-text-primary";
-const LIST = "mt-3 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-text-primary";
-// Every paragraph and every list of this page balances its lines (spec §12), so that none of them ends on one or two characters, and holds a
-// number to its unit (NoBreakUnits). The text the redesign added did so first, and the older text after it (L340). A list hands `text-wrap`
-// down to its items. RecapRules, which draws 型態 and 成就, does the same, but for the first line of 型態: it runs past the six lines that Chromium
-// balances, and is `text-pretty`.
-const BALANCED = `${TEXT} text-balance`;
-const BULLETED = `${LIST} text-balance`;
-const ORDERED = "mt-3 list-decimal space-y-2 pl-7 text-balance text-[15px] leading-relaxed text-text-primary";
+// Every paragraph and every list of this page sets the same type and balances its lines (spec §12), so that none of them ends on one or two
+// characters, and holds a number to its unit (NoBreakUnits). A list hands `text-wrap` down to its items. RecapRules, which draws 型態 and 成就,
+// does the same, but for the first line of 型態: it runs past the six lines that Chromium balances, and is `text-pretty`.
+const BALANCED = "mt-3 text-[15px] leading-relaxed text-balance text-text-primary";
+const LIST = `${BALANCED} space-y-2`;
+const BULLETED = `${LIST} list-disc pl-5`;
+const ORDERED = `${LIST} list-decimal pl-7`;
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
