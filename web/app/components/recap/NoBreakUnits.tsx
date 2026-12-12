@@ -109,9 +109,9 @@ const SPACED_SLASH = /\s\//u;
 /**
  * A character as the eye sees one, where a browser has no Intl.Segmenter: a flag's two regional indicators, or a code point with the
  * marks, variation selectors, skin tones and tags that ride on it and the code points that zero-width joiners join to it. Cut into
- * code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone (Copilot's review of the fix PR), and 👩‍💻 was cut in two.
+ * code points instead, 〈歌枠❤️〉 was held by 「❤️〉」 alone (Copilot's review of the fix PR), and 👩\u200d💻 was cut in two.
  */
-const GRAPHEME = /\p{RI}\p{RI}|\P{M}(?:\p{M}|\p{EMod}|[\u{E0020}-\u{E007F}]|‍\P{M})*|[\s\S]/gu;
+const GRAPHEME = /\p{RI}\p{RI}|\P{M}(?:\p{M}|\p{EMod}|[\u{E0020}-\u{E007F}]|\u200d\P{M})*|[\s\S]/gu;
 
 /**
  * The characters of `text` with where each starts, an emoji of several code points as one. Next.js builds for Firefox from 111, which
@@ -170,7 +170,7 @@ export function heldRuns(text: string): Array<[number, number]> {
 }
 
 /** The space that a line does not break at. A browser lays it out as a space. */
-export const NO_BREAK_SPACE = " ";
+export const NO_BREAK_SPACE = "\u00a0";
 
 /** U+2060 WORD JOINER: it has no width, and a line does not break on either side of it. */
 export const WORD_JOINER = "\u2060";

@@ -9,9 +9,12 @@
  * (they run to 22 characters of CJK and Latin, 14.4 wide, and the next to 8.6), and what a browser lays out is checked in a browser.
  * It decides the same on the page, in the server's render and in an image. Text that a card must fit to a line or a spine is measured in
  * Huninn's own advances (widthEm).
+ *
+ * The ranges are written as escapes and not as the characters that they begin and end with: four of the ends (U+A4CF, U+FAFF, U+FE6F and
+ * U+FF00) are code points that have no character, which an editor shows as nothing.
  */
 const WIDE =
-  /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
+  /[\u{1100}-\u{115F}\u{2E80}-\u{303E}\u{3041}-\u{33FF}\u{3400}-\u{4DBF}\u{4E00}-\u{9FFF}\u{A000}-\u{A4CF}\u{AC00}-\u{D7A3}\u{F900}-\u{FAFF}\u{FE30}-\u{FE6F}\u{FF00}-\u{FF60}\u{FFE0}-\u{FFE6}\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
 
 /** What a character that is not full-width counts for: see above. */
 const NARROW = 0.55;

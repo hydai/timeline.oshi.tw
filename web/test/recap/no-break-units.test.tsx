@@ -24,7 +24,7 @@ describe("NoBreakUnits", () => {
     const { container } = render(<p><NoBreakUnits text="最常在晚上 9 點開台" /></p>);
     expect(container).toHaveTextContent("最常在晚上 9 點開台");
     expect(container.textContent).toBe("最常在晚上 9 點開台");
-    expect(container.textContent).not.toContain(" ");
+    expect(container.textContent).not.toContain("\u00a0");
   });
 
   it("glues every pair of a string", () => {
@@ -239,7 +239,7 @@ describe("NoBreakUnits", () => {
     ["〈十二月〉", ["十二月〉"]],
     ["〈歌枠❤️〉", ["枠❤️〉"]],
     ["〈Twitch 🇯🇵〉", ["h 🇯🇵〉"]],
-    ["〈作業中👩‍💻〉", ["中👩‍💻〉"]],
+    ["〈作業中👩\u200d💻〉", ["中👩\u200d💻〉"]],
     ["〈讚👍🏽〉", ["讚👍🏽〉"]],
     ["〈第1️⃣回〉", ["1️⃣回〉"]],
     ["〈深夜雜談 〉", ["雜談 〉"]],
@@ -342,7 +342,7 @@ describe("NoBreakUnits", () => {
 // component's span holds by `nowrap`: without it a line may break between 「小」 and 「時」 and leave a lone 「時」 (Ruling R43, the review
 // of the whole branch). The attributes that hold the whole text stay plain.
 describe("glueUnits", () => {
-  const NBSP = " ";
+  const NBSP = "\u00a0";
   const WJ = "\u2060";
 
   it("writes the plain space of a pair as a no-break space, and changes nothing else", () => {
@@ -399,7 +399,7 @@ describe("glueUnits", () => {
   });
 
   it("holds a number to a unit written right after it with the joiner it is given", () => {
-    expect(glueUnits("24小時", { joiner: ZERO_WIDTH_NO_BREAK_SPACE })).toBe("24﻿小﻿時");
+    expect(glueUnits("24小時", { joiner: ZERO_WIDTH_NO_BREAK_SPACE })).toBe("24\ufeff小\ufeff時");
   });
 
   // hydai, 2026-12-11 (option A): a Chinese numeral is held to its unit as an Arabic number with no space is, by the joiner. A numeral is an
