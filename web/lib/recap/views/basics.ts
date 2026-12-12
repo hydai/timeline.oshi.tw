@@ -1,6 +1,6 @@
 // The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4, §7.8).
 // Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
-// narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
+// narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do.
 import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, totalHours, wholeHours } from "../format";
 import type { StreamRef } from "../types";
 import {

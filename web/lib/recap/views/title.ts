@@ -123,7 +123,9 @@ function highlightOf(doc: RecapDocument, type: "debut" | "anniversary"): string 
  * printed, to one decimal, and not as raw minutes: a stream of 717 minutes is printed 「12.0 小時」 wherever the recap shows its length,
  * so it meets 「12 小時以上」 on the about page. A reader must never see a number that meets a rule while the title says it does not,
  * and the threshold and the length go through `shownTenths` so that both round the way the page does. (The hours badge holds to the
- * same principle: it counts the whole hours the headline prints.)
+ * same principle: it counts the whole hours the headline prints. The 「12 小時耐久」 badge, the marathon, does not: the Worker earns it on
+ * raw minutes, 720 of them (`badgesOf`, worker/src/recap/labels.ts), so a longest stream of 717 to 719 minutes is printed 「12.0 小時」 and
+ * has no badge. The web prints what the Worker earned.)
  */
 const printsAtLeast = (minutes: number, threshold: number): boolean => shownTenths(minutes) >= shownTenths(threshold);
 

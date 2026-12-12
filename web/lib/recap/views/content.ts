@@ -1,6 +1,6 @@
 // The view models of the series, platforms and milestones cards (UI §6.7, §6.9 and §6.10). Each holds every string and chart
 // value its card shows, so the page, the share images and the share text cannot disagree. Each view narrows `id` to its own
-// card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
+// card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do.
 import { BOOK_MIN_HEIGHT, BOTH_SEGMENT_MIN_SHARE, SEGMENT_LABEL_MIN_PERCENT } from "../config";
 import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, totalHours, wholeHours } from "../format";
 import type { Crossed, Highlight, Period, PlatformCount } from "../types";

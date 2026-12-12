@@ -1,7 +1,7 @@
 // The view models of the rhythm card (spec §8.2), the calendar card, which is the stamp card of a month (spec §7.5) and the stamp book of a
 // year (spec §8.3), and the two cards that the records card of the document is in the deck: the longest stream and the late night (spec §7.6
 // and §7.7). Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each
-// view narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do; the calendar card
+// view narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do; the calendar card
 // has two views, which tell each other apart by their `variant`.
 import { STREAK_HEADLINE_MIN_DAYS, TITLE_RULES, TYPICAL_START_MIN_SHARE } from "../config";
 import {

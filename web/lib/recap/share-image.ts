@@ -211,8 +211,8 @@ const HUNINN: ShareFont = {
  * U+007E, the digits among them and the space for the reason that Huninn has it, and for the ones that a label uses from the rest of
  * the Latin subset of the Nunito that the page has: U+00A0 to U+00FF and U+2000 to U+206F, which hold the no-break space, 「·」, 「×」,
  * the dashes, 「…」 and U+2060. The page draws those in Nunito, so the image has to, or Huninn draws them, smaller and higher. It is
- * asked for only when the text has a character from U+0021 to U+007E: a space or a dot alone is no number, and nothing of the frame
- * would be set in a subset of them.
+ * asked for only when the text has a character from U+0021 to U+007E: a space or the middle dot 「·」 alone is no number, and nothing
+ * of the frame would be set in a subset of them.
  */
 const NUNITO: ShareFont = {
   family: "Nunito",
