@@ -13,7 +13,9 @@ import type { Snapshot } from "@/lib/types";
 import NightBackground from "./NightBackground";
 import { NoBreakUnits } from "./NoBreakUnits";
 
-// The words of a promotion talk to the reader (UI §12), which is why the entry point says 「你推」 where a card never says 「你」.
+// The words of a promotion talk to the reader (UI §12), which is why the entry point says 「你推」 where a card never says 「你」. A description
+// breaks between its phrases, after a 「，」 or a 「、」, and not inside one (spec §12: `break-keep`): at 320 to 390 px the month's broke inside
+// 「幾個小時」.
 const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
 const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
 const NO_MATCH = "找不到符合的 VTuber";
@@ -118,7 +120,9 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
     <HubFrame>
       <p className={`mt-8 ${EYEBROW}`}>直播回顧</p>
       <h1 className={`mt-2 ${HEADING}`}><NoBreakUnits text={words.title} /></h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-balance text-[#E2E8F0]">{words.isMonth ? MONTH_DESCRIPTION : YEAR_DESCRIPTION}</p>
+      <p className="mt-3 text-[15px] leading-relaxed text-balance break-keep text-[#E2E8F0]">
+        <NoBreakUnits text={words.isMonth ? MONTH_DESCRIPTION : YEAR_DESCRIPTION} />
+      </p>
       {coverage && (
         <p className="mt-4 inline-flex min-h-8 items-center rounded-[28px] border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)] px-4 text-[13px] font-semibold text-[#CBD5E1]">
           {coverage}
