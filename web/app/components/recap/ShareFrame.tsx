@@ -3,6 +3,7 @@ import type { ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import { periodWords, type DeckCardId, type RecapContext } from "@/lib/recap/views/context";
 import { summaryView, type CardView, type SummaryView } from "@/lib/recap/views/labels";
+import { BreakAfterSlashes } from "./BreakAfterSlashes";
 import { HEADLINE } from "./cards/headline";
 import { nameTier } from "./cards/nameWidth";
 import { PaletteAvatar } from "./cards/PaletteAvatar";
@@ -72,13 +73,15 @@ function Identity({ summary, title }: { summary: SummaryView; title: string }) {
 
 /**
  * The foot (spec §11): the address of the recap, and the note on the numbers, which says that they are not the platforms' own, where
- * they stop and what they cover (SummaryView.note). Both are in the colour of the surface. The address may be a run with no break in
- * it, and breaks anywhere it has to; the note breaks only between its words, balanced.
+ * they stop and what they cover (SummaryView.note). Both are in the colour of the surface. The address breaks after its slashes
+ * (BreakAfterSlashes), and anywhere it has to only where its slug is a run longer than a line; the note breaks only between its words, balanced.
  */
 function Foot({ summary }: { summary: SummaryView }) {
   return (
     <div data-testid="share-footer" className="flex flex-col gap-0.5 text-surface-fg">
-      <p className="text-[10.5px] leading-[1.3] [overflow-wrap:anywhere]">{summary.url}</p>
+      <p className="text-[10.5px] leading-[1.3] [overflow-wrap:anywhere]">
+        <BreakAfterSlashes text={summary.url} />
+      </p>
       <p className="text-[10px] leading-[1.3] text-balance break-keep">
         <NoBreakUnits text={summary.note} />
       </p>
@@ -155,7 +158,9 @@ function Landscape({ summary }: { summary: SummaryView }) {
         <p data-testid="landscape-more" className="text-[13px] leading-[1.4] text-balance">
           <NoBreakUnits text={summary.more} />
         </p>
-        <p data-testid="landscape-url" className="mt-1 text-[10px] leading-[1.3] [overflow-wrap:anywhere]">{summary.url}</p>
+        <p data-testid="landscape-url" className="mt-1 text-[10px] leading-[1.3] [overflow-wrap:anywhere]">
+          <BreakAfterSlashes text={summary.url} />
+        </p>
         <p data-testid="landscape-note" className="text-[10px] leading-[1.3] text-balance break-keep">
           <NoBreakUnits text={summary.note} />
         </p>

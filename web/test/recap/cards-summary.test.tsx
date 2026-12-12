@@ -8,7 +8,7 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { summaryView } from "@/lib/recap/views/labels";
 import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn } from "./card-helpers";
-import { byWholeText, textsOf } from "./text-queries";
+import { byWholeText, textBeforeBreaks, textsOf } from "./text-queries";
 import { untitledMonthDocument } from "./untitled-month";
 
 // The collector's card of a month and of a year, in the three modes of UI §7.4: the page, and the story and post images. Every expected
@@ -364,6 +364,24 @@ describe("the collector's card", () => {
     expect(screen.getByTestId("summary-url")).toHaveClass("break-words");
     // It is the last of the card's face, under the numbers.
     expect(screen.getByTestId("summary-body").lastElementChild).toBe(foot);
+  });
+
+  // The address breaks after each slash and holds a month's query to its slug, as BreakAfterSlashes says; jsdom lays nothing out, so this pins what the card writes.
+  it.each(MODES)("breaks the address after each slash and holds its query to its slug, with its text as it was, in the %s card", (mode) => {
+    for (const [ctx, address, held] of [
+      [recapContext(), "timeline.oshi.tw/recap/2026/mina", []],
+      [recapContext(monthDocument()), "timeline.oshi.tw/recap/2026/mina?month=11", ["?month=11"]],
+    ] as const) {
+      const { unmount } = render(collector(mode, ctx));
+      const url = screen.getByTestId("summary-url");
+      expect(url.textContent, address).toBe(summaryView(ctx).url);
+      expect(url.textContent, address).toBe(address);
+      expect(textBeforeBreaks(url), address).toEqual(["timeline.oshi.tw/", "recap/", "2026/"]);
+      // The slug of this address has no hyphen, so a month's query is the one run of it that does not wrap, and a year's address has none.
+      expect([...url.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), address).toEqual(held);
+      expect(url, address).toHaveClass("break-words");
+      unmount();
+    }
   });
 
   // Chinese typesetting does not start a line with a separating dot. Each of the note's dots is held to the word before it, in a span that does not wrap,

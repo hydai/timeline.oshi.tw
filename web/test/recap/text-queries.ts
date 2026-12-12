@@ -37,3 +37,11 @@ export function textsOf(container: HTMLElement): string[] {
   }
   return pieces.map((piece) => piece.trim()).filter(Boolean);
 }
+
+/**
+ * The text right before each place to break (`<wbr>`) that `element` holds, in order: what each line that breaks there may end with. An address
+ * that breaks after its slashes has the slash at the end of each.
+ */
+export function textBeforeBreaks(element: Element): string[] {
+  return [...element.querySelectorAll("wbr")].map((mark) => mark.previousSibling?.textContent ?? "");
+}

@@ -20,7 +20,7 @@ import {
   styleSizesIn,
 } from "./card-helpers";
 import { allDeclarationsOf, selectorsContaining } from "./css";
-import { byWholeText, textsOf } from "./text-queries";
+import { byWholeText, textBeforeBreaks, textsOf } from "./text-queries";
 import { untitledMonthDocument } from "./untitled-month";
 
 // The frame every share image shares (spec §11): the card itself on its own surface, with who it is on top and the address and the note
@@ -419,14 +419,31 @@ describe("the foot", () => {
     expect(within(frame("story")).getByTestId("share-footer")).toHaveClass("text-surface-fg");
   });
 
-  // The address of a channel with a long name is a run with no break in it, which must not push the frame wider; and the note breaks only
-  // between its words, balanced, with the number held to its unit.
+  // The slug of the address of a channel with a long name is a run with no break in it, which must not push the frame wider; and the note
+  // breaks only between its words, balanced, with the number held to its unit.
   it("breaks the address anywhere it has to, and the note between its words, balanced", () => {
     const [url, note] = [...within(frame("story")).getByTestId("share-footer").children];
     expect(url!.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
     // The note's dots are held to the word before them, so that a line never starts with one, and the number to its unit.
     expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
+  });
+
+  // The address breaks after each slash and holds a month's query to its slug, as BreakAfterSlashes says; jsdom lays nothing out, so this pins what the foot writes.
+  it.each(["story", "post"] as const)("breaks the address after each slash and holds its query to its slug, with its text as it was, in a %s", (size) => {
+    for (const [context, address, held] of [
+      [ctx, "timeline.oshi.tw/recap/2026/mina", []],
+      [monthCtx, "timeline.oshi.tw/recap/2026/mina?month=11", ["?month=11"]],
+    ] as const) {
+      const [url] = [...within(frame(size, "totals", context)).getByTestId("share-footer").children];
+      expect(url!.textContent, address).toBe(address);
+      expect(url!.textContent, address).toBe(summaryView(context).url);
+      expect(textBeforeBreaks(url!), address).toEqual(["timeline.oshi.tw/", "recap/", "2026/"]);
+      // The slug of this address has no hyphen, so a month's query is the one run of it that does not wrap, and a year's address has none.
+      expect([...url!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), address).toEqual(held);
+      expect(url, address).toHaveClass("[overflow-wrap:anywhere]");
+      cleanup();
+    }
   });
 
   it("is sized in pixels, the address at 10.5 and the note at 10, the smallest a frame sets", () => {
@@ -660,6 +677,23 @@ describe("the landscape image", () => {
     expect(note).toHaveClass("text-balance", "break-keep");
     expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["計 ·", "31 ·", "年 ·", "10/1 起"]);
     expect(testIds(within(node).getByTestId("landscape-numbers")).slice(-2)).toEqual(["landscape-url", "landscape-note"]);
+  });
+
+  // The address of the picture is written as the foot's is (BreakAfterSlashes).
+  it("breaks the address after each slash and holds its query to its slug, with its text as it was", () => {
+    for (const [context, address, held] of [
+      [ctx, "timeline.oshi.tw/recap/2026/mina", []],
+      [monthCtx, "timeline.oshi.tw/recap/2026/mina?month=11", ["?month=11"]],
+    ] as const) {
+      const url = within(landscape(context)).getByTestId("landscape-url");
+      expect(url.textContent, address).toBe(address);
+      expect(url.textContent, address).toBe(summaryView(context).url);
+      expect(textBeforeBreaks(url), address).toEqual(["timeline.oshi.tw/", "recap/", "2026/"]);
+      // The slug of this address has no hyphen, so a month's query is the one run of it that does not wrap, and a year's address has none.
+      expect([...url.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), address).toEqual(held);
+      expect(url, address).toHaveClass("[overflow-wrap:anywhere]");
+      cleanup();
+    }
   });
 
   it("has 14 px of room on every side", () => {

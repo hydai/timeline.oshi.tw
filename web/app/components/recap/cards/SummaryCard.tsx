@@ -1,4 +1,5 @@
 import type { SummaryView } from "@/lib/recap/views/labels";
+import { BreakAfterSlashes } from "../BreakAfterSlashes";
 import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
@@ -273,7 +274,9 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                 ))}
               </div>
               <div data-testid="summary-foot" className={`flex flex-col gap-0.5 ${look.foot} leading-[1.35] text-recap-strong`}>
-                <p data-testid="summary-url" className="break-words">{view.url}</p>
+                <p data-testid="summary-url" className="break-words">
+                  <BreakAfterSlashes text={view.url} />
+                </p>
                 <p data-testid="summary-note" className="text-balance">
                   <NoBreakUnits text={view.note} />
                 </p>
