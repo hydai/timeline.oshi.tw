@@ -1456,6 +1456,22 @@ describe("the highlight card", () => {
     expect(within(medal()).getByTestId("medal-face")).toHaveClass("bg-recap-light", "border-dashed", "border-recap-line");
   });
 
+  // A heading holds phrasing content only, so the medal in it is spans throughout, each set out as a block (the face as a grid), as divs would
+  // be. Every kind of medal: the words it has are spans as well.
+  it("holds no block element in the highlight's heading", () => {
+    for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {
+      render(cardOf(highlight));
+      const heading = screen.getByRole("heading", { level: 2 });
+      expect(heading).toContainElement(medal());
+      const inside = [...heading.querySelectorAll("*")];
+      expect(inside.filter((element) => element.tagName !== "SPAN").map((element) => element.tagName)).toEqual([]);
+      expect(medal()).toHaveClass("block");
+      expect(within(medal()).getByTestId("medal-ring")).toHaveClass("block");
+      expect(within(medal()).getByTestId("medal-face")).toHaveClass("grid");
+      cleanup();
+    }
+  });
+
   it("pops the medal on the page and draws it whole in a share image", () => {
     const browser = stubBrowser();
     const ctx = month();

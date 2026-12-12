@@ -20,6 +20,8 @@ import type { CSSProperties } from "react";
  *
  * The ribbons are for the eye and let a click through: they hang over what lies under the medal. The words are text, and the card names them
  * for a screen reader (`aria-label` on the heading that holds the medal).
+ *
+ * A heading holds phrasing content only, so the medal is spans throughout, each set out as a block (the face as a grid), as divs would be.
  */
 export interface MedalProps {
   above: string | null;
@@ -71,21 +73,21 @@ export function Medal({ above, value, below, ring, ribbon, size, className }: Me
   const word = (share: number, floor: number): CSSProperties => ({ fontSize: Math.max(floor, Math.round(size * share)) });
   const loneWord: CSSProperties = { fontSize: Math.min(LONE_MAX, Math.round(size * LONE_SHARE)) };
   return (
-    <div
+    <span
       data-testid="medal"
-      className={`relative ${className ?? ""}`}
+      className={`relative block ${className ?? ""}`}
       style={{ width: size, height: size + at(size, RIBBON_OVERHANG), transformOrigin: `50% ${size / 2}px` }}
     >
       <span data-testid="medal-ribbon" aria-hidden="true" className={`pointer-events-none absolute ${RIBBON[ribbon]}`} style={ribbonBox("left", 14)} />
       <span data-testid="medal-ribbon" aria-hidden="true" className={`pointer-events-none absolute ${RIBBON[ribbon]}`} style={ribbonBox("right", -14)} />
-      <div data-testid="medal-ring" className={`absolute top-0 left-0 rounded-full ${RING[ring]}`} style={{ width: size, height: size, padding: at(size, 10) }}>
-        <div
+      <span data-testid="medal-ring" className={`absolute top-0 left-0 block rounded-full ${RING[ring]}`} style={{ width: size, height: size, padding: at(size, 10) }}>
+        <span
           data-testid="medal-face"
           className="grid h-full w-full place-items-center rounded-full border-dashed border-recap-line bg-recap-light text-center text-recap-ink"
           style={{ borderWidth: Math.max(2, at(size, 3)) }}
         >
           {(above !== null || value !== null || below !== null) && (
-            <div>
+            <span className="block">
               {above !== null && (
                 <span data-testid="medal-above" className="block leading-[1.2]" style={lone ? loneWord : word(ABOVE_SHARE, MIN_WORD)}>{above}</span>
               )}
@@ -107,10 +109,10 @@ export function Medal({ above, value, below, ring, ribbon, size, className }: Me
                   {below}
                 </span>
               )}
-            </div>
+            </span>
           )}
-        </div>
-      </div>
-    </div>
+        </span>
+      </span>
+    </span>
   );
 }
