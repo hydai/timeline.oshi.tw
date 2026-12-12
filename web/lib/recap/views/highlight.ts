@@ -5,18 +5,23 @@ import { formatCount, monthDay, taipeiClock, taipeiDate } from "../format";
 import type { Crossed, Highlight } from "../types";
 import { periodWords, streamLink, type CardBase, type RecapContext, type StreamLink } from "./context";
 
-/** 「11/24 是 timeline 上的第 500 場」, 「8/3 在 timeline 上累計到 2,000 小時」: the day a threshold was crossed (decision 11). */
-export const crossedOn = (kind: Crossed["kind"], value: number, date: string): string =>
+/**
+ * 「11/24 是 timeline 上的第 500 場」, 「8/3 在 timeline 上累計到 2,000 小時」: the day a threshold was crossed (decision 11).
+ *
+ * The `short` wording is a post's, whose caption is one line under its medal (MilestonesCard): a threshold of hours drops 「在 timeline 上」, 「8/3 累計到
+ * 2,000 小時」, since its whole words do not fit that line and the box under the medals says 「在 timeline 上累計」. A threshold of streams has one wording.
+ */
+export const crossedOn = (kind: Crossed["kind"], value: number, date: string, { short = false }: { short?: boolean } = {}): string =>
   kind === "sessions"
     ? `${monthDay(date)} 是 timeline 上的第 ${formatCount(value)} 場`
-    : `${monthDay(date)} 在 timeline 上累計到 ${formatCount(value)} 小時`;
+    : `${monthDay(date)} ${short ? "" : "在 timeline 上"}累計到 ${formatCount(value)} 小時`;
 
-/** A month's highlight in a sentence: its debut or anniversary, or the threshold it crossed (decision 11). */
-export function highlightText(highlight: Highlight): string {
+/** A month's highlight in a sentence: its debut or anniversary, or the threshold it crossed (decision 11). `short` asks for crossedOn's short wording, a post's. */
+export function highlightText(highlight: Highlight, { short = false }: { short?: boolean } = {}): string {
   switch (highlight.type) {
     case "anniversary": return `${monthDay(highlight.date)} 出道 ${highlight.years} 週年`;
     case "debut": return `${monthDay(highlight.date)} 出道`;
-    case "crossed": return crossedOn(highlight.kind, highlight.value, highlight.date);
+    case "crossed": return crossedOn(highlight.kind, highlight.value, highlight.date, { short });
   }
 }
 

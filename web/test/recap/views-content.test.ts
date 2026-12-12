@@ -389,86 +389,135 @@ describe("the platforms card", () => {
   });
 });
 
+// The milestones card (spec §8.6, §17.7): a lead that says when and who, the headline's milestone as a dated sentence, and a medal for
+// each milestone of the period, the headline's first and the rest by date. Under the first medal is what its day held and the stream's title, and
+// under each of the others its dated sentence. The box under them is the VTuber's whole record on timeline, with the day it starts. The numbers are
+// 汐月ミナ's year (an anniversary and the 500th stream), her year at its edges (an anniversary with no stream and three thresholds) and the year she
+// debuted.
 describe("the milestones card", () => {
-  it("names the anniversary and lists it with the threshold the period crossed", () => {
-    const ms = milestonesView(recapContext());
-    expect(ms).toMatchObject({ label: "里程碑", headline: "出道 3 週年",
-      lifetime: { lead: "在 timeline 上累計", value: "562 場 · 1,620 小時", note: "從 2023/8/20 開始收錄，只算這之後的直播。" } });
-    expect(ms.items.map((i) => [i.date, i.text])).toEqual([["8/20", "出道 3 週年"], ["11/24", "timeline 上的第 500 場"]]);
-    expect(ms.items[0]!.detail).toBe("當天開了週年台〈【3週年】謝謝一路陪伴〉");
-    const crossedOnly = yearDocument(); crossedOnly.milestones = [];
-    expect(milestonesView(recapContext(crossedOnly)).headline).toBe("timeline 上的第 500 場");
-    const hoursOnly = yearDocument(); hoursOnly.milestones = []; hoursOnly.lifetime!.crossed = [{ ...hoursOnly.lifetime!.crossed[0]!, kind: "hours", value: 2000 }];
-    expect(milestonesView(recapContext(hoursOnly)).headline).toBe("timeline 上累計 2,000 小時");
-  });
+  const YOUTUBE = (id: string) => ({ href: `https://www.youtube.com/watch?v=${id}`, label: "看這一場" });
 
-  it("is the view of the milestones card, and its headline is what the share text says", () => {
+  // Spec §8.6: the headline is the anniversary, else the debut, else the largest number of sessions crossed, else the largest number of hours, each
+  // said with its day (highlightText's words); its medal comes first, and the others follow by date, a milestone before a threshold on the same day.
+  it("heads the card with the anniversary's day and puts its medal first, the rest by date", () => {
     const ms = milestonesView(recapContext());
-    expect(ms.id).toBe("milestones");
-    expect(ms.shareLine).toBe("出道 3 週年");
-  });
-
-  it("links each milestone to its stream, and gives only the crossed threshold no description", () => {
-    expect(milestonesView(recapContext()).items).toEqual([
-      { date: "8/20", text: "出道 3 週年", detail: "當天開了週年台〈【3週年】謝謝一路陪伴〉", link: { href: "https://www.youtube.com/watch?v=minaAnniv01", label: "看這一場" } },
-      { date: "11/24", text: "timeline 上的第 500 場", detail: null, link: { href: "https://www.youtube.com/watch?v=minaCross01", label: "看這一場" } },
+    expect(ms).toMatchObject({
+      id: "milestones", label: "里程碑", name: "汐月ミナ", lead: "2026 年，汐月ミナ", headline: "8/20 出道 3 週年", shareLine: "8/20 出道 3 週年",
+    });
+    expect(ms.medals.map((medal) => medal.sentence)).toEqual(["8/20 出道 3 週年", "11/24 是 timeline 上的第 500 場"]);
+    expect(milestonesView(recapContext(yearEdgeDocument())).medals.map((medal) => medal.sentence)).toEqual([
+      "8/20 出道 3 週年", "4/2 是 timeline 上的第 300 場", "6/1 在 timeline 上累計到 1,000 小時", "11/24 是 timeline 上的第 500 場",
     ]);
-  });
+    expect(milestonesView(recapContext(yearDebutDocument()))).toMatchObject({ headline: "8/20 出道", shareLine: "8/20 出道" });
 
-  it("writes a debut as 出道, and the year as the one the channel debuted in", () => {
-    const doc = yearDocument(); doc.milestones = [debutEntry()]; doc.lifetime!.crossed = [];
-    const ms = milestonesView(recapContext(doc));
-    expect(ms).toMatchObject({ headline: "這一年出道", shareLine: "這一年出道" });
-    expect(ms.items).toEqual([{ date: "6/1", text: "出道", detail: null, link: { href: "https://www.youtube.com/watch?v=minaDebut01", label: "看這一場" } }]);
-    expect(milestonesView(recapContext(monthWithBlocks())).headline).toBe("這個月出道");
-  });
-
-  it("puts the anniversary first, then the debut, then the sessions crossed, then the hours crossed", () => {
-    const headlineOf = (entries: MilestoneEntry[], crossed: Crossed[]) => {
+    const sentencesOf = (entries: MilestoneEntry[], crossed: Crossed[]) => {
       const doc = yearDocument(); doc.milestones = entries; doc.lifetime!.crossed = crossed;
-      return milestonesView(recapContext(doc)).headline;
+      const view = milestonesView(recapContext(doc));
+      expect(view.headline).toBe(view.medals[0]!.sentence);
+      expect(view.shareLine).toBe(view.headline);
+      return view.medals.map((medal) => medal.sentence);
     };
     const anniversary = yearDocument().milestones![0]!;
     const sessions = [crossedAt("sessions", 100, "2026-05-01"), crossedAt("sessions", 500, "2026-11-24")];
     const hours = [crossedAt("hours", 500, "2026-04-01"), crossedAt("hours", 2000, "2026-08-03")];
-    expect(headlineOf([debutEntry("2026-03-01"), anniversary], [...sessions, ...hours])).toBe("出道 3 週年");
-    expect(headlineOf([debutEntry("2026-03-01")], [...sessions, ...hours])).toBe("這一年出道");
-    expect(headlineOf([], [...sessions, ...hours])).toBe("timeline 上的第 500 場");
-    expect(headlineOf([], [...hours, ...sessions].reverse())).toBe("timeline 上的第 500 場");
-    expect(headlineOf([], hours)).toBe("timeline 上累計 2,000 小時");
-    expect(headlineOf([], [crossedAt("hours", 5000, "2026-08-03"), crossedAt("sessions", 100, "2026-05-01")])).toBe("timeline 上的第 100 場");
-    expect(headlineOf([], [crossedAt("sessions", 1000, "2026-08-03")])).toBe("timeline 上的第 1,000 場");
+    expect(sentencesOf([debutEntry("2026-03-01"), anniversary], [...sessions, ...hours])[0]).toBe("8/20 出道 3 週年");
+    expect(sentencesOf([debutEntry("2026-03-01")], [...sessions, ...hours])[0]).toBe("3/1 出道");
+    expect(sentencesOf([], [...sessions, ...hours])[0]).toBe("11/24 是 timeline 上的第 500 場");
+    expect(sentencesOf([], [...hours, ...sessions].reverse())[0]).toBe("11/24 是 timeline 上的第 500 場");
+    expect(sentencesOf([], hours)[0]).toBe("8/3 在 timeline 上累計到 2,000 小時");
+    expect(sentencesOf([], [crossedAt("hours", 5000, "2026-08-03"), crossedAt("sessions", 100, "2026-05-01")])[0]).toBe("5/1 是 timeline 上的第 100 場");
+    expect(sentencesOf([], [crossedAt("sessions", 1000, "2026-08-03")])).toEqual(["8/3 是 timeline 上的第 1,000 場"]);
+    // The headline's medal leaves its place in the dates: the rest keep theirs, and on one day the milestone stays ahead of the threshold.
+    expect(sentencesOf(
+      [debutEntry("2026-06-01"), anniversary],
+      [crossedAt("sessions", 500, "2026-11-24"), crossedAt("hours", 2000, "2026-03-02"), crossedAt("sessions", 300, "2026-06-01")],
+    )).toEqual([
+      "8/20 出道 3 週年", "3/2 在 timeline 上累計到 2,000 小時", "6/1 出道", "6/1 是 timeline 上的第 300 場", "11/24 是 timeline 上的第 500 場",
+    ]);
+    expect(sentencesOf([], [crossedAt("hours", 2000, "2026-03-02"), crossedAt("sessions", 500, "2026-11-24"), crossedAt("sessions", 300, "2026-08-20")])).toEqual([
+      "11/24 是 timeline 上的第 500 場", "3/2 在 timeline 上累計到 2,000 小時", "8/20 是 timeline 上的第 300 場",
+    ]);
   });
 
-  it("lists the milestones and the thresholds by date, a milestone before a threshold on the same day", () => {
-    const doc = yearDocument();
-    doc.lifetime!.crossed = [crossedAt("sessions", 500, "2026-11-24"), crossedAt("hours", 2000, "2026-03-02"), crossedAt("sessions", 300, "2026-08-20")];
-    doc.milestones = [debutEntry("2026-06-01"), doc.milestones![0]!];
-    expect(milestonesView(recapContext(doc)).items.map((item) => [item.date, item.text])).toEqual([
-      ["3/2", "timeline 上累計 2,000 小時"], ["6/1", "出道"], ["8/20", "出道 3 週年"], ["8/20", "timeline 上的第 300 場"], ["11/24", "timeline 上的第 500 場"],
+  // A face has two lines, the number over its unit, and a debut has 出道 alone, as the month's medal has it.
+  it("faces each medal with a number and its unit, and a debut with 出道 alone", () => {
+    expect(milestonesView(recapContext(yearEdgeDocument())).medals.map((medal) => medal.medal)).toEqual([
+      { above: null, value: "3", below: "週年" },
+      { above: null, value: "300", below: "場" },
+      { above: null, value: "1,000", below: "小時" },
+      { above: null, value: "500", below: "場" },
     ]);
+    expect(milestonesView(recapContext(yearDebutDocument())).medals.map((medal) => medal.medal)).toEqual([{ above: "出道", value: null, below: null }]);
+    const doc = yearDocument(); doc.milestones = []; doc.lifetime!.crossed = [crossedAt("sessions", 10000, "2026-08-03")];
+    expect(milestonesView(recapContext(doc)).medals[0]!.medal).toEqual({ above: null, value: "10,000", below: "場" });
+  });
+
+  // Under the first medal, what its day held and the stream's title in 〈〉, which a threshold that heads the card has alone; a first medal with no
+  // stream has neither. Every other medal has its dated sentence alone. Each medal links to its stream, a Twitch one to the channel.
+  it("says what the day held under the first medal, with its title, and a dated sentence under the others", () => {
+    expect(milestonesView(recapContext()).medals).toEqual([
+      {
+        medal: { above: null, value: "3", below: "週年" }, sentence: "8/20 出道 3 週年", postSentence: "8/20 出道 3 週年", day: "當天開了週年台",
+        title: "〈【3週年】謝謝一路陪伴〉", link: YOUTUBE("minaAnniv01"),
+      },
+      {
+        medal: { above: null, value: "500", below: "場" }, sentence: "11/24 是 timeline 上的第 500 場", postSentence: "11/24 是 timeline 上的第 500 場", day: null,
+        title: null, link: YOUTUBE("minaCross01"),
+      },
+    ]);
+    expect(milestonesView(recapContext(yearDebutDocument())).medals).toEqual([{
+      medal: { above: "出道", value: null, below: null }, sentence: "8/20 出道", postSentence: "8/20 出道", day: "出道當天的直播", title: "〈【初配信】はじめまして！〉",
+      link: YOUTUBE("minaDebut01"),
+    }]);
+    const edge = milestonesView(recapContext(yearEdgeDocument())).medals;
+    expect(edge[0]).toEqual({
+      medal: { above: null, value: "3", below: "週年" }, sentence: "8/20 出道 3 週年", postSentence: "8/20 出道 3 週年", day: null, title: null, link: null,
+    });
+    expect(edge.slice(1).map(({ day, title, link }) => [day, title, link])).toEqual([
+      [null, null, YOUTUBE("minaCross02")], [null, null, YOUTUBE("minaCross03")], [null, null, YOUTUBE("minaCross01")],
+    ]);
+    const crossedOnly = yearDocument(); crossedOnly.milestones = [];
+    expect(milestonesView(recapContext(crossedOnly)).medals[0]).toMatchObject({ day: null, title: "〈【雜談】週二晚間閒聊〉", link: YOUTUBE("minaCross01") });
+  });
+
+  // A post's caption is one line under its medal, which a threshold of hours in its whole words does not fit: in a post it drops 「在 timeline 上」, which
+  // the box under the medals says. Its sentence keeps the whole words, and so do the headline and the share line, also when it heads the card; a threshold
+  // of streams, a debut and an anniversary say the same in a post.
+  it("gives each medal the sentence of a post's caption: short for a threshold of hours, and the sentence itself for the rest", () => {
+    expect(milestonesView(recapContext(yearEdgeDocument())).medals.map((medal) => [medal.sentence, medal.postSentence])).toEqual([
+      ["8/20 出道 3 週年", "8/20 出道 3 週年"],
+      ["4/2 是 timeline 上的第 300 場", "4/2 是 timeline 上的第 300 場"],
+      ["6/1 在 timeline 上累計到 1,000 小時", "6/1 累計到 1,000 小時"],
+      ["11/24 是 timeline 上的第 500 場", "11/24 是 timeline 上的第 500 場"],
+    ]);
+    const hours = yearDocument(); hours.milestones = []; hours.lifetime!.crossed = [crossedAt("hours", 2000, "2026-08-03")];
+    expect(milestonesView(recapContext(hours))).toMatchObject({
+      headline: "8/3 在 timeline 上累計到 2,000 小時", shareLine: "8/3 在 timeline 上累計到 2,000 小時",
+      medals: [{ sentence: "8/3 在 timeline 上累計到 2,000 小時", postSentence: "8/3 累計到 2,000 小時" }],
+    });
   });
 
   it("links a Twitch stream to the channel, and leaves out the link when the document has no Twitch channel", () => {
     const twitchStream: StreamRef = { ...debutStream(), id: "twitch:2001", platform: "twitch", url: null, thumbnail: null };
     const doc = yearDocument(); doc.milestones = [debutEntry("2026-06-01", twitchStream)];
-    expect(milestonesView(recapContext(doc)).items[0]!.link).toEqual({ href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" });
-    doc.channel.twitchUrl = null;
-    expect(milestonesView(recapContext(doc)).items[0]!.link).toBeNull();
-    const anniversary = yearDocument(); anniversary.milestones = [{ ...anniversary.milestones![0]!, stream: twitchStream }];
-    expect(milestonesView(recapContext(anniversary)).items[0]).toMatchObject({
-      detail: "當天開了週年台〈【出道】初次見面〉", link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
+    expect(milestonesView(recapContext(doc)).medals[0]).toMatchObject({
+      day: "出道當天的直播", title: "〈【出道】初次見面〉", link: { href: TWITCH_CHANNEL, label: "前往 Twitch 頻道" },
     });
+    doc.channel.twitchUrl = null;
+    expect(milestonesView(recapContext(doc)).medals[0]).toMatchObject({ day: "出道當天的直播", title: "〈【出道】初次見面〉", link: null });
   });
 
-  it("lists a milestone nobody streamed on, with no description and no link", () => {
-    const doc = yearDocument(); doc.milestones = [{ type: "anniversary", date: "2026-08-20", years: 3, stream: null }];
-    const ms = milestonesView(recapContext(doc));
-    expect(ms.headline).toBe("出道 3 週年");
-    expect(ms.items[0]).toEqual({ date: "8/20", text: "出道 3 週年", detail: null, link: null });
+  it("speaks of the month in a month", () => {
+    expect(milestonesView(recapContext(monthWithBlocks()))).toMatchObject({ lead: "11 月，汐月ミナ", headline: "11/3 出道" });
   });
 
   it("writes the lifetime from the document, from the day it began", () => {
+    expect(milestonesView(recapContext()).lifetime).toEqual({
+      lead: "在 timeline 上累計", value: "562 場 · 1,620 小時", note: "從 2023/8/20 開始收錄，只算這之後的直播。",
+    });
+    expect(milestonesView(recapContext(yearDebutDocument())).lifetime).toEqual({
+      lead: "在 timeline 上累計", value: "70 場 · 200 小時", note: "從 8/20 開始收錄，只算這之後的直播。",
+    });
     const doc = yearDocument(); doc.lifetime!.sessions = 1234; doc.lifetime!.minutes = 66000;
     expect(milestonesView(recapContext(doc)).lifetime).toEqual({
       lead: "在 timeline 上累計", value: "1,234 場 · 1,100 小時", note: "從 2023/8/20 開始收錄，只算這之後的直播。",
@@ -506,11 +555,11 @@ describe("the milestones card", () => {
     expect(noteOf("2027-02-14")).toBe("從 2/14 開始收錄，只算這之後的直播。");
   });
 
-  it("lists the milestones alone when the document has no lifetime", () => {
+  it("has the medals alone when the document has no lifetime", () => {
     const doc = yearDocument(); doc.lifetime = null;
     const ms = milestonesView(recapContext(doc));
     expect(ms.lifetime).toBeNull();
-    expect(ms.items.map((item) => item.text)).toEqual(["出道 3 週年"]);
+    expect(ms.medals.map((medal) => medal.sentence)).toEqual(["8/20 出道 3 週年"]);
   });
 
   it("has nothing to show without a milestones block, or with no milestone and no threshold", () => {
@@ -548,7 +597,7 @@ describe("the views as one union", () => {
     switch (view.id) {
       case "series": return view.books.length;
       case "platforms": return view.segments.length;
-      case "milestones": return view.items.length;
+      case "milestones": return view.medals.length;
     }
   }
 

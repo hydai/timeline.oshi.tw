@@ -14,12 +14,14 @@ import type { CSSProperties } from "react";
  * five (「1,000」) is smaller, so that each fits the face; a card gives the longer ones a larger `size` where it has the room. A word that
  * stands alone (a debut's 「出道」) is the medal's one big word, at no more than the 40 px that a headline has.
  *
- * What the class names is the card's: the highlight puts `recap-pop` on it, which pops it once when the card comes into view. The pop owns the
- * medal's `transform` and `opacity` while it plays, so nothing here is tilted or moved by one, and it turns about the ring's centre
- * (`transform-origin`), as the ring is what the eye takes for the medal.
+ * What the class names is the card's: the highlight puts `recap-pop` on it, which pops it once when the card comes into view, and the year's
+ * milestones put it on each of theirs, with the `delay` in ms that each starts after (popDelays). The pop owns the medal's `transform` and
+ * `opacity` while it plays, so nothing here is tilted or moved by one, and it turns about the ring's centre (`transform-origin`), as the ring is
+ * what the eye takes for the medal.
  *
- * The ribbons are for the eye and let a click through: they hang over what lies under the medal. The words are text, and the card names them
- * for a screen reader (`aria-label` on the heading that holds the medal).
+ * The ribbons are for the eye and let a click through: they hang over what lies under the medal. The words are text: the highlight names them
+ * for a screen reader (`aria-label` on the heading that holds the medal), and the year's milestones hide them from one, as their captions and
+ * heading say the same.
  *
  * A heading holds phrasing content only, so the medal is spans throughout, each set out as a block (the face as a grid), as divs would be.
  */
@@ -31,6 +33,8 @@ export interface MedalProps {
   ribbon: "accent" | "yellow";
   size: number;
   className?: string;
+  /** How long after its card the medal starts to pop, in ms (`animation-delay`). */
+  delay?: number;
 }
 
 const MOCKUP_SIZE = 230;
@@ -65,7 +69,7 @@ function valueSize(size: number, characters: number): number {
   return Math.round(size * (VALUE_SHARE[characters] ?? VALUE_SHARE_LONG));
 }
 
-export function Medal({ above, value, below, ring, ribbon, size, className }: MedalProps) {
+export function Medal({ above, value, below, ring, ribbon, size, className, delay }: MedalProps) {
   const ribbonBox = (side: "left" | "right", turn: number): CSSProperties => ({
     top: at(size, 168), [side]: at(size, 50), width: at(size, 52), height: at(size, 104), clipPath: RIBBON_CLIP, transform: `rotate(${turn}deg)`,
   });
@@ -76,7 +80,10 @@ export function Medal({ above, value, below, ring, ribbon, size, className }: Me
     <span
       data-testid="medal"
       className={`relative block ${className ?? ""}`}
-      style={{ width: size, height: size + at(size, RIBBON_OVERHANG), transformOrigin: `50% ${size / 2}px` }}
+      style={{
+        width: size, height: size + at(size, RIBBON_OVERHANG), transformOrigin: `50% ${size / 2}px`,
+        animationDelay: delay === undefined ? undefined : `${delay}ms`,
+      }}
     >
       <span data-testid="medal-ribbon" aria-hidden="true" className={`pointer-events-none absolute ${RIBBON[ribbon]}`} style={ribbonBox("left", 14)} />
       <span data-testid="medal-ribbon" aria-hidden="true" className={`pointer-events-none absolute ${RIBBON[ribbon]}`} style={ribbonBox("right", -14)} />

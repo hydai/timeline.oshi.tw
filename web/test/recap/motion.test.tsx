@@ -10,6 +10,7 @@ import {
   STAMP_MS,
   bookRowDelays,
   easeOutCubic,
+  popDelays,
   stampDelays,
   useMotionAllowed,
   useMotionPhase,
@@ -397,6 +398,17 @@ describe("bookRowDelays", () => {
     expect(bookRowDelays(12)).toEqual([0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660]);
     expect(bookRowDelays(12).at(-1)! + STAMP_MS).toBe(840);
     expect(bookRowDelays(12).at(-1)! + STAMP_MS).toBeLessThanOrEqual(900);
+  });
+});
+
+// Spec §10: the year's medals pop one after another, each 80 ms after the one before (POP_STAGGER_MS), so that the third of a row has popped by 560 ms.
+describe("popDelays", () => {
+  it("starts each medal 80 ms after the one before", () => {
+    expect(popDelays(0)).toEqual([]);
+    expect(popDelays(1)).toEqual([0]);
+    expect(popDelays(2)).toEqual([0, 80]);
+    expect(popDelays(3)).toEqual([0, 80, 160]);
+    expect(popDelays(3).at(-1)! + POP_MS).toBe(560);
   });
 });
 

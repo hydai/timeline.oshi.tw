@@ -3,8 +3,9 @@
 // card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
 import { BOOK_MIN_HEIGHT, BOTH_SEGMENT_MIN_SHARE, SEGMENT_LABEL_MIN_PERCENT } from "../config";
 import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, totalHours, wholeHours } from "../format";
-import type { Crossed, MilestoneEntry, Period, PlatformCount, StreamRef } from "../types";
+import type { Crossed, Highlight, Period, PlatformCount } from "../types";
 import { periodWords, streamLink, windowStart, type CardBase, type RecapContext, type StreamLink } from "./context";
+import { highlightText, type MedalWords } from "./highlight";
 
 /**
  * A book on the series card's shelf (spec §8.4): a show and its sessions, or a category and its hours. `height` is how tall it stands against
@@ -224,17 +225,49 @@ export function platformsView(ctx: RecapContext): PlatformsView {
   };
 }
 
-export interface MilestoneItem { date: string; text: string; detail: string | null; link: StreamLink | null }
-export interface MilestonesView extends CardBase {
-  id: "milestones"; items: MilestoneItem[]; lifetime: { lead: string; value: string; note: string } | null;
+/** A medal of the milestones card (spec §8.6): one milestone of the period, a debut, an anniversary or a threshold that timeline's count crossed. */
+export interface MilestoneMedal {
+  /** What its face says: the years over 「週年」, the count over its unit, 「場」 or 「小時」, or 「出道」 alone. */
+  medal: MedalWords;
+  /**
+   * The milestone in a sentence with its day, as the highlight of a month says it (highlightText): 「8/20 出道 3 週年」, 「8/20 出道」, 「11/24 是 timeline
+   * 上的第 500 場」, 「6/1 在 timeline 上累計到 1,000 小時」. The first medal's is the headline.
+   */
+  sentence: string;
+  /**
+   * The sentence as a post's caption says it, on one line under the medal (MilestonesCard): a threshold of hours in highlightText's short wording,
+   * 「6/1 累計到 1,000 小時」, and every other milestone in its sentence.
+   */
+  postSentence: string;
+  /** The first medal's alone: what its day held, 「當天開了週年台」 or 「出道當天的直播」, when the day had a stream. A threshold has none. */
+  day: string | null;
+  /** The first medal's alone: the title of its stream in 〈〉, 「〈【3週年】謝謝一路陪伴〉」, when it has one. */
+  title: string | null;
+  link: StreamLink | null;
 }
 
-/** 「出道 3 週年」, and 「出道」 for the debut itself. */
-const milestoneText = (entry: MilestoneEntry): string => (entry.type === "debut" ? "出道" : `出道 ${entry.years} 週年`);
+export interface MilestonesView extends CardBase {
+  id: "milestones";
+  /** Who the card is about, which the lead carries (NameLead). */
+  name: string;
+  /** When and who: 「2026 年，汐月ミナ」. */
+  lead: string;
+  /** The headline's medal first, then the rest by date. The headline and the share line are the first medal's sentence. */
+  medals: MilestoneMedal[];
+  lifetime: { lead: string; value: string; note: string } | null;
+}
 
-/** 「timeline 上的第 500 場」 and 「timeline 上累計 2,000 小時」: it counts only the streams timeline has on file (decision 11). */
-const crossedText = (crossed: Crossed): string =>
-  crossed.kind === "sessions" ? `timeline 上的第 ${formatCount(crossed.value)} 場` : `timeline 上累計 ${formatCount(crossed.value)} 小時`;
+/** What a face says: two lines, a line fewer than the month's medal, since three medals in a row are 100 px each. */
+function faceOf(milestone: Highlight): MedalWords {
+  switch (milestone.type) {
+    case "anniversary": return { above: null, value: String(milestone.years), below: "週年" };
+    case "debut": return { above: "出道", value: null, below: null };
+    case "crossed": return { above: null, value: formatCount(milestone.value), below: milestone.kind === "sessions" ? "場" : "小時" };
+  }
+}
+
+/** What the day of an anniversary or a debut held, said under its medal when it heads the card. A threshold is crossed in its stream, whose title says it. */
+const DAY_HELD = { anniversary: "當天開了週年台", debut: "出道當天的直播" } as const;
 
 /** The threshold of this kind with the greatest value, or null when the period crossed none of this kind. */
 function largestCrossed(crossed: Crossed[], kind: Crossed["kind"]): Crossed | null {
@@ -253,46 +286,44 @@ function startedOn(since: string, period: Period): string {
 }
 
 /**
- * The headline is the anniversary, else the debut, else the largest number of sessions the period crossed, else the largest
- * number of hours (UI §6.10). The list holds everything the period has, by date: a milestone first when a threshold falls on
- * the same day. Each item links to the stream that marks it, and only an anniversary says what that stream was.
+ * The milestones of the period as medals (spec §8.6): the headline's first, which is the anniversary, else the debut, else the largest number of
+ * sessions crossed, else the largest number of hours (UI §6.10), and then the rest by date, a milestone ahead of a threshold on the same day. Each
+ * says itself in a dated sentence, as the highlight of a month does, and links to the stream that marks it. The first medal also says what its day
+ * held and its stream's title: a threshold has the title alone, and a day with no stream has neither.
  */
 export function milestonesView(ctx: RecapContext): MilestonesView {
   const { doc } = ctx;
   const { milestones, lifetime } = doc;
   if (!milestones) throw new Error("recap card milestones has no data");
   const crossed = lifetime?.crossed ?? [];
-  const sessionsCrossed = largestCrossed(crossed, "sessions");
-  const hoursCrossed = largestCrossed(crossed, "hours");
+  const head = milestones.find((entry) => entry.type === "anniversary") ?? milestones.find((entry) => entry.type === "debut")
+    ?? largestCrossed(crossed, "sessions") ?? largestCrossed(crossed, "hours");
+  if (!head) throw new Error("recap card milestones has no data");
 
-  let headline: string;
-  const anniversary = milestones.find((entry) => entry.type === "anniversary");
-  const debut = milestones.find((entry) => entry.type === "debut");
-  if (anniversary) headline = milestoneText(anniversary);
-  else if (debut) headline = `${periodWords(doc.period).span}出道`;
-  else if (sessionsCrossed) headline = crossedText(sessionsCrossed);
-  else if (hoursCrossed) headline = crossedText(hoursCrossed);
-  else throw new Error("recap card milestones has no data");
-
-  const linkOf = (stream: StreamRef | null): StreamLink | null => (stream ? streamLink(stream, doc.channel.twitchUrl) : null);
-  const dated: { date: string; item: MilestoneItem }[] = [
-    ...milestones.map((entry) => ({
-      date: entry.date,
-      item: {
-        date: monthDay(entry.date), text: milestoneText(entry), link: linkOf(entry.stream),
-        detail: entry.type === "anniversary" && entry.stream ? `當天開了週年台〈${entry.stream.title}〉` : null,
-      },
-    })),
-    ...crossed.map((entry) => ({
-      date: entry.date,
-      item: { date: monthDay(entry.date), text: crossedText(entry), detail: null, link: linkOf(entry.stream) },
-    })),
-  ];
   // The sort is stable, so on one day the milestones, which come first, stay ahead of the thresholds.
-  const items = dated.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1)).map(({ item }) => item);
+  const dated = [
+    ...milestones.map((entry) => ({ entry, milestone: entry satisfies Highlight })),
+    ...crossed.map((entry) => ({ entry, milestone: { type: "crossed", ...entry } satisfies Highlight })),
+  ].sort((a, b) => (a.milestone.date === b.milestone.date ? 0 : a.milestone.date < b.milestone.date ? -1 : 1));
+  const ordered = [...dated.filter(({ entry }) => entry === head), ...dated.filter(({ entry }) => entry !== head)];
+
+  const medals = ordered.map(({ milestone }, index): MilestoneMedal => {
+    const { stream } = milestone;
+    const first = index === 0 && stream !== null;
+    return {
+      medal: faceOf(milestone),
+      sentence: highlightText(milestone),
+      postSentence: highlightText(milestone, { short: true }),
+      day: first && milestone.type !== "crossed" ? DAY_HELD[milestone.type] : null,
+      title: first ? `〈${stream.title}〉` : null,
+      link: stream ? streamLink(stream, doc.channel.twitchUrl) : null,
+    };
+  });
+  const headline = medals[0]!.sentence;
+  const name = doc.channel.displayName;
 
   return {
-    id: "milestones", label: "里程碑", headline, shareLine: headline, items,
+    id: "milestones", label: "里程碑", headline, shareLine: headline, name, lead: `${periodWords(doc.period).when}，${name}`, medals,
     lifetime: lifetime
       ? {
         lead: "在 timeline 上累計",

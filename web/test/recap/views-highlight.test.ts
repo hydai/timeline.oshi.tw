@@ -69,6 +69,17 @@ describe("the highlight card's view", () => {
     expect(viewOf({ ...HOURS, value: 5000 }).medal.value).toBe("5,000");
   });
 
+  // A post's caption is one line under its medal, and a threshold of hours in its whole words does not fit it (MilestonesCard). The short wording drops
+  // 「在 timeline 上」, which the box under the medals says; every other highlight has one wording.
+  it("words a threshold of hours without 「在 timeline 上」 in the short wording, and every other highlight as it always does", () => {
+    expect(highlightText(HOURS, { short: true })).toBe("8/3 累計到 2,000 小時");
+    expect(highlightText(HOURS)).toBe("8/3 在 timeline 上累計到 2,000 小時");
+    expect(highlightText(HOURS, { short: false })).toBe("8/3 在 timeline 上累計到 2,000 小時");
+    expect(highlightText(SESSIONS, { short: true })).toBe("11/24 是 timeline 上的第 500 場");
+    expect(highlightText(ANNIVERSARY, { short: true })).toBe("11/20 出道 3 週年");
+    expect(highlightText(DEBUT, { short: true })).toBe("11/8 出道");
+  });
+
   it("names the VTuber by the display name, and not by the channel name", () => {
     const doc = monthDocument();
     doc.channel.displayName = "音魂ヒビク / Otodama Hibiku";

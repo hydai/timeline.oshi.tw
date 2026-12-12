@@ -49,17 +49,17 @@ describe("the surface of each card", () => {
     // calendar off it, for a month's calendar is the stamp card, which is redrawn; a year's stayed on the night until release 2's Task 5 drew it
     // as the stamp book. Task 10 took the records card off it, which is the longest stream and the late night now, and those two never were on
     // it. Task 11 took the first and last streams off it, and the highlight, which is new, never was on it. Task 12 took the summary off it, which
-    // is the collector's card. Release 2's Task 4 took the rhythm off it, its Task 6 the series, and its Task 7 the platforms.
+    // is the collector's card. Release 2's Task 4 took the rhythm off it, its Task 6 the series, its Task 7 the platforms, and its Task 8 the milestones.
     expect([...LEGACY_CARDS].sort()).toEqual([
-      "archetype", "badges", "milestones",
+      "archetype", "badges",
     ]);
     expect(surfaceOf(viewOf("calendar"))).toBe("light");
-    // The year's twelve cards, the tease, and the records card as two: the eleven that are redrawn are on their own surfaces, and the three that
+    // The year's twelve cards, the tease, and the records card as two: the twelve that are redrawn are on their own surfaces, and the two that
     // are not are on the night.
     expect(yearViews).toHaveLength(14);
     expect(yearViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
       ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "soft"], ["calendar", "light"], ["longest", "soft"],
-      ["night", "sky"], ["bookends", "light"], ["series", "base"], ["platforms", "soft"], ["milestones", "night"], ["archetype", "night"],
+      ["night", "sky"], ["bookends", "light"], ["series", "base"], ["platforms", "soft"], ["milestones", "deep"], ["archetype", "night"],
       ["badges", "night"], ["summary", "light"],
     ]);
   });
@@ -123,8 +123,9 @@ describe("the surface of each card", () => {
     expect(surfaceOf(month.at(-1)!)).toBe("light");
     expect(month.at(-1)).toMatchObject({ id: "summary" });
     expect(yearViews.at(-1)).toMatchObject({ id: "summary" });
-    // The night is what the cards that release 2 has yet to redraw still have: three, since the rhythm, the series and the platforms are redrawn.
-    expect(LEGACY_CARDS.size).toBe(3);
+    // The night is what the cards that release 2 has yet to redraw still have: two, since the rhythm, the series, the platforms and the milestones are
+    // redrawn.
+    expect(LEGACY_CARDS.size).toBe(2);
   });
 
   // Release 2's Task 4 redraws the rhythm with an alarm clock, on the soft surface of spec §8.1.
@@ -145,11 +146,17 @@ describe("the surface of each card", () => {
     expect(surfaceOf(viewOf("platforms"))).toBe("soft");
   });
 
+  // Release 2's Task 8 redraws the milestones as a row of medals, on the deep surface of spec §8.1.
+  it("lays the milestones on the deep surface", () => {
+    expect(LEGACY_CARDS.has("milestones")).toBe(false);
+    expect(surfaceOf(viewOf("milestones"))).toBe("deep");
+  });
+
   it("gives a card its own surface once its id is off the list", () => {
     const listed = LEGACY_CARDS.has.bind(LEGACY_CARDS);
     vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "badges" && listed(id));
     expect(surfaceOf(viewOf("badges"))).toBe("base");
-    expect(surfaceOf(viewOf("milestones"))).toBe("night");
+    expect(surfaceOf(viewOf("archetype"))).toBe("night");
   });
 
   // Release 2's Task 5: the calendar of a year is the stamp book, and nothing holds it on the night any more, whichever of its views it is.

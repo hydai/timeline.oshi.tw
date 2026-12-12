@@ -3,9 +3,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 // The three motions of the redrawn cards (spec §10): a number that counts up (CountUp), stamps for the month's 集點卡, day by day, and
-// for the year's 集點冊, row by row, and a pop for the highlight's medal. The stamp and the pop are CSS (globals.css), switched on by the
-// `data-motion` that a card sets from `useMotionPhase`; their start delays are inline `animation-delay`s, from `stampDelays` and
-// `bookRowDelays`.
+// for the year's 集點冊, row by row, and a pop for the highlight's medal and for the year's medals, one after another. The stamp and the pop
+// are CSS (globals.css), switched on by the `data-motion` that a card sets from `useMotionPhase`; their start delays are inline
+// `animation-delay`s, from `stampDelays`, `bookRowDelays` and `popDelays`.
 
 /** How long the big number takes to count up. */
 export const COUNT_UP_MS = 800;
@@ -123,6 +123,14 @@ export const BOOK_ROW_MS = 60;
  */
 export function bookRowDelays(rows: number): number[] {
   return Array.from({ length: rows }, (_, row) => row * BOOK_ROW_MS);
+}
+
+/**
+ * When each of `count` medals of the year's milestones starts to pop, in ms: the first at once and each POP_STAGGER_MS after the one before. A row
+ * has three at most, so the last starts at 160 ms and has popped by 560.
+ */
+export function popDelays(count: number): number[] {
+  return Array.from({ length: count }, (_, index) => index * POP_STAGGER_MS);
 }
 
 /** Fast at first and slower and slower: 0 at the start, 1 at the end, and 0.875 at the middle. */

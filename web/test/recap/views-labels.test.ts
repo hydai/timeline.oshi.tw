@@ -787,7 +787,7 @@ describe("the views as one union", () => {
       case "highlight": return view.medal.value;
       case "series": return view.books.length;
       case "platforms": return view.segments.length;
-      case "milestones": return view.items.length;
+      case "milestones": return view.medals.length;
       case "archetype": return view.window;
       case "badges": return view.columns;
       case "summary": return view.hours;
