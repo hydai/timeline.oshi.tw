@@ -4,6 +4,7 @@ import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
+import { HOLOGRAPHIC_FRAME } from "./holographic";
 import { nameTier } from "./nameWidth";
 import { PaletteAvatar } from "./PaletteAvatar";
 
@@ -62,13 +63,6 @@ const PHOTO_GAP: Record<CardMode, string> = {
 };
 
 /**
- * The holographic frame of the photo card, from the palette's roles and the sticker yellow, 140 degrees from corner to corner. A gradient
- * and no shadow: WebKit draws a whole image at low resolution when anything in it has a box-shadow (Ruling R40).
- */
-const FRAME =
-  "bg-[linear-gradient(140deg,var(--recap-line)_0%,var(--recap-accent)_28%,var(--recap-light)_52%,#FDE68A_74%,var(--recap-line)_100%)]";
-
-/**
  * The cover (spec §7.2): the avatar as a photo card, tilted, in a holographic frame with a plate of the VTuber's own colour behind it, and
  * the name and the number of the recap under the picture, like a collectible's. Under it the period over 「直播回顧」. The page adds what the
  * numbers cover, the note, the links into the channel's other recaps and the hint to swipe; the story and the post (UI §7.4) are the photo
@@ -93,7 +87,7 @@ export function CoverCard({ view, mode }: { view: CoverView; mode: CardMode }) {
       <div className={`relative ${PHOTO_GAP[mode]}`}>
         <div data-testid="cover-photo" className={`relative -rotate-4 ${PHOTO_WIDTH[mode][fit]}`}>
           <span data-testid="cover-plate" aria-hidden="true" className="absolute inset-[9px_-9px_-9px_9px] rounded-[20px] bg-recap-base" />
-          <div data-testid="cover-frame" className={`relative rounded-[20px] p-[9px] ${FRAME}`}>
+          <div data-testid="cover-frame" className={`relative rounded-[20px] p-[9px] ${HOLOGRAPHIC_FRAME}`}>
             <PaletteAvatar src={view.avatar} name={view.name} lazy={page} className="aspect-[214/252] rounded-[13px]" initialSize="text-[72px]" />
             <div className="flex flex-wrap items-baseline gap-x-2 px-1 pt-2 pb-px text-left">
               <p

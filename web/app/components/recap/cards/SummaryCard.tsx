@@ -3,6 +3,7 @@ import { glueUnits, NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
+import { HOLOGRAPHIC_FRAME } from "./holographic";
 import { nameTier, nameUnits } from "./nameWidth";
 import { PaletteAvatar } from "./PaletteAvatar";
 
@@ -124,13 +125,6 @@ const LOOK: Record<CardMode, Look> = {
  */
 const LONG_TITLE_UNITS = 6.4;
 
-/**
- * The holographic frame of the photo card, from the palette's roles and the sticker yellow, 140 degrees from corner to corner, as the cover's is.
- * A gradient and no shadow: WebKit draws a whole image at low resolution when anything in it has a box-shadow (Ruling R40).
- */
-const FRAME =
-  "bg-[linear-gradient(140deg,var(--recap-line)_0%,var(--recap-accent)_28%,var(--recap-light)_52%,#FDE68A_74%,var(--recap-line)_100%)]";
-
 const LINK = "-my-3 px-1 py-3 whitespace-nowrap text-recap-strong hover:text-recap-ink";
 
 /**
@@ -157,7 +151,7 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
       {/* The card, its frame and its face do not shrink and the photo grows into the room (LOOK): no box here is shorter than what is in it. */}
       <div data-testid="summary-card" className="relative flex shrink-0 grow flex-col">
         <span data-testid="summary-plate" aria-hidden="true" className="pointer-events-none absolute inset-[8px_-8px_-8px_8px] rounded-[22px] bg-recap-base" />
-        <div data-testid="summary-frame" className={`relative flex shrink-0 grow flex-col rounded-[22px] p-2 ${FRAME}`}>
+        <div data-testid="summary-frame" className={`relative flex shrink-0 grow flex-col rounded-[22px] p-2 ${HOLOGRAPHIC_FRAME}`}>
           <div data-testid="summary-face" className="flex shrink-0 grow flex-col overflow-hidden rounded-[15px] bg-white">
             <div data-testid="summary-photo" className={`relative shrink-0 grow ${look.photo[title === null ? "untitled" : "titled"]}`}>
               <PaletteAvatar

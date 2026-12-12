@@ -5,6 +5,7 @@ import { ArchetypeCard } from "@/app/components/recap/cards/ArchetypeCard";
 import { BadgesCard } from "@/app/components/recap/cards/BadgesCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
+import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
 import { MilestonesCard } from "@/app/components/recap/cards/MilestonesCard";
 import { advanceOf, widthEm } from "@/app/components/recap/cards/nameWidth";
 import { PlatformsCard } from "@/app/components/recap/cards/PlatformsCard";
@@ -3017,7 +3018,7 @@ describe("the collector's card", () => {
     expect(screen.getByTestId("summary-plate")).toHaveClass("absolute", "bg-recap-base", "rounded-[22px]");
     const frame = screen.getByTestId("summary-frame");
     expect(frame).toHaveClass("rounded-[22px]");
-    expect(frame.className).toContain("linear-gradient(140deg,var(--recap-line)_0%,var(--recap-accent)_28%,var(--recap-light)_52%,#FDE68A_74%,var(--recap-line)_100%)");
+    expect(frame).toHaveClass(HOLOGRAPHIC_FRAME);
     expect(screen.getByTestId("summary-face")).toHaveClass("bg-white", "rounded-[15px]", "overflow-hidden");
   });
 

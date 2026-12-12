@@ -5,6 +5,7 @@ import { BookendsCard } from "@/app/components/recap/cards/BookendsCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { CoverCard } from "@/app/components/recap/cards/CoverCard";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
+import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
 import { HighlightCard } from "@/app/components/recap/cards/HighlightCard";
 import { Medal } from "@/app/components/recap/cards/Medal";
 import { ASCII_ADVANCES, FULL_SIZE_UNITS, LONGEST_UNITS, advanceOf, nameTier, nameUnits, widthEm } from "@/app/components/recap/cards/nameWidth";
@@ -397,7 +398,10 @@ describe("the cover card", () => {
     const photo = screen.getByTestId("cover-photo");
     expect(photo).toHaveClass("-rotate-4");
     expect(photo.querySelector("[data-testid='cover-plate']")).toHaveClass("bg-recap-base");
-    expect(photo.querySelector("[data-testid='cover-frame']")?.className).toMatch(/bg-\[linear-gradient\(.*var\(--recap-line\).*var\(--recap-accent\).*var\(--recap-light\).*#FDE68A/);
+    // The frame is the one that the collector's card has too (HOLOGRAPHIC_FRAME), made of the palette's roles and the sticker yellow.
+    const frame = photo.querySelector("[data-testid='cover-frame']");
+    expect(frame).toHaveClass(HOLOGRAPHIC_FRAME);
+    expect(HOLOGRAPHIC_FRAME).toMatch(/^bg-\[linear-gradient\(.*var\(--recap-line\).*var\(--recap-accent\).*var\(--recap-light\).*#FDE68A/);
     expect(container.innerHTML).not.toMatch(/shadow/i);
   });
 
