@@ -158,13 +158,13 @@ export function bookendsView(ctx: RecapContext): BookendsView {
   const phrases = single ? null : [`從 ${monthDay(taipeiDate(first.start))}`, `一路播到 ${monthDay(taipeiDate(last.start))}`];
   const headline = phrases ? phrases.join(" ") : `${periodWords(doc.period).span}的第一場，也是最後一場`;
   const between = doc.totals.sessions - 2;
-  const itemOf = (ref: StreamRef, place: string): BookendItem => {
+  const itemOf = (ref: StreamRef, place?: string): BookendItem => {
     const item = streamItem(ref, doc.channel.twitchUrl);
-    return { ...item, caption: single ? item.when : [monthDay(taipeiDate(ref.start)), place].filter((part) => part !== "").join(" ") };
+    return { ...item, caption: place === undefined ? item.when : `${monthDay(taipeiDate(ref.start))} ${place}` };
   };
   return {
     id: "bookends", label: "第一場和最後一場", headline, shareLine: headline,
-    items: single ? [itemOf(first, "")] : [itemOf(first, "第一場"), itemOf(last, "最後一場")],
+    items: single ? [itemOf(first)] : [itemOf(first, "第一場"), itemOf(last, "最後一場")],
     between: single || between <= 0 ? null : `中間還有 ${formatCount(between)} 場`,
     phrases,
     avatar: doc.channel.avatar, name: doc.channel.displayName,
