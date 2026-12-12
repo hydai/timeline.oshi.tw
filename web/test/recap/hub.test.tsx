@@ -98,7 +98,7 @@ function snapshot(): Snapshot {
       [GALAXY]: channel("銀河 Galaxy", "靛堂", "@galaxy_vt", "https://yt3.ggpht.com/galaxy-test=s800"),
       [VASWAWA]: channel("瓦西瓦瓦 Vaswawa", "預見娛樂", "@vaswawa", "https://yt3.ggpht.com/vaswawa-test=s800"),
       [OTOWA]: channel("音羽米奈 / OtowaMina", null, null, "https://yt3.ggpht.com/otowa-test=s800"),
-      [HIBIKU]: channel("音魂ヒビクHibiku Otodama", null, null, null),
+      [HIBIKU]: channel("愛海ヒソラHisora Manaumi", null, null, null),
     },
     groups: ["子午計畫", "靛堂", "預見娛樂"],
     live: [], upcoming: [], recent: [], milestones: [],

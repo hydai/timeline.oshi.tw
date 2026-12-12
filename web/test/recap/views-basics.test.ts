@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RecapDocument, RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "@/lib/recap/views/basics";
 import { channelPeriods, periodWords, recapPath, streamItem, streamLink } from "@/lib/recap/views/context";
-import { MINA_ID, MINA_SLUG, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { MINA_ID, MINA_SLUG, NAME_22, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 10, 11 and 19, so a test
@@ -314,8 +314,8 @@ describe("the tease", () => {
   });
 
   it("says the name the VTuber goes by", () => {
-    const doc = monthDocument(); doc.channel.displayName = "音魂ヒビク / Otodama Hibiku";
-    expect(teaseView(recapContext(doc)).phrases[0]).toBe("11 月，音魂ヒビク / Otodama Hibiku");
+    const doc = monthDocument(); doc.channel.displayName = NAME_22;
+    expect(teaseView(recapContext(doc)).phrases[0]).toBe(`11 月，${NAME_22}`);
   });
 });
 

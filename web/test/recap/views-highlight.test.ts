@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Highlight } from "@/lib/recap/types";
 import { highlightText, highlightView, type HighlightView } from "@/lib/recap/views/highlight";
 import { cardViews } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, twitch, yearDocument, youtube } from "../fixtures/recap";
+import { NAME_22, monthDocument, recapContext, twitch, yearDocument, youtube } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // The highlight card's view (spec §7.9): a month's one milestone, with the lead that names the day, the words that go on the medal, and the stream of
@@ -82,11 +82,11 @@ describe("the highlight card's view", () => {
 
   it("names the VTuber by the display name, and not by the channel name", () => {
     const doc = monthDocument();
-    doc.channel.displayName = "音魂ヒビク / Otodama Hibiku";
-    doc.channel.name = "音魂ヒビク Channel";
+    doc.channel.displayName = NAME_22;
+    doc.channel.name = "愛海ヒソラ Channel";
     const view = highlightView(recapContext(doc))!;
-    expect(view.lead).toEqual(["11/24 這場直播，", "是音魂ヒビク / Otodama Hibiku在 timeline 上的"]);
-    expect(view.name).toBe("音魂ヒビク / Otodama Hibiku");
+    expect(view.lead).toEqual(["11/24 這場直播，", `是${NAME_22}在 timeline 上的`]);
+    expect(view.name).toBe(NAME_22);
     expect(wordsOf(view).filter((text) => text.includes("Channel"))).toEqual([]);
   });
 

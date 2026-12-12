@@ -190,7 +190,7 @@ describe("the cover card", () => {
       expect(nameUnits("ミナ・ミナ！")).toBe(6);
       expect(nameUnits("ﾐﾅ")).toBeCloseTo(1.1);
       expect(nameUnits("🌙ミ")).toBe(2);
-      // The shape of the longest that is published: 5 kana and 17 other characters, and the one beyond it.
+      // The shape of the longest that is published: two Han characters, three kana and 17 other characters, and the one beyond it.
       expect(Array.from(NAME_22)).toHaveLength(22);
       expect(nameUnits(NAME_22)).toBeCloseTo(14.35);
       expect(nameUnits(NAME_BEYOND)).toBeCloseTo(23.8);
