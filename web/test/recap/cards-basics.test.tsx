@@ -68,6 +68,15 @@ const CARDS: Record<string, (ctx: RecapContext, mode: CardMode) => ReactElement>
   summary: (ctx, mode) => <SummaryCard view={summaryView(ctx)} mode={mode} />,
 };
 
+/**
+ * What an inline `calc()` of the photo card comes to, in px, on a screen `height` px high. jsdom lays nothing out, but it keeps the sum, and the
+ * sum is all numbers, `100dvh` for the screen's height, and the four operations.
+ */
+function calcAt(width: string, height: number): number {
+  expect(width, "an inline calc").toMatch(/^calc\([\d.+\-*/() dvhpx]+\)$/);
+  return new Function(`return ${width.replace(/^calc/, "").replaceAll("100dvh", String(height)).replaceAll("px", "")}`)() as number;
+}
+
 describe("the cover card", () => {
   it("shows the title, the coverage, the other recaps of the channel and the hint on the page", () => {
     render(<CoverCard view={coverView(recapContext())} mode="page" />);
@@ -168,7 +177,7 @@ describe("the cover card", () => {
       const doc = monthDocument();
       doc.channel.displayName = name;
       const { unmount } = render(<CoverCard view={coverView(recapContext(doc))} mode={mode} />);
-      return { name: screen.getByTitle(name), photo: screen.getByTestId("cover-photo").className, number: screen.getByText("No.2026-11"), unmount };
+      return { name: screen.getByTitle(name), photo: screen.getByTestId("cover-photo"), number: screen.getByText("No.2026-11"), unmount };
     }
 
     it("measures a name in full-width characters: a Latin letter, a digit, a space or a mark is 0.55 of one", () => {
@@ -236,15 +245,16 @@ describe("the cover card", () => {
     // tall as the height of the screen leaves, so a wider name asks the screen's height for more (the number that it settles on is measured in a
     // browser); a post has 19 px over under a name of one line and a story 130, and a post gives up some of its card, a story none.
     it("leaves a wider name the room of a second line: a photo card that is less tall on the page, narrower in a post, and as it is in a story", () => {
-      const reserved = (classes: string) => Number(/calc\(\(100dvh-(\d+)px\)/.exec(classes)![1]);
+      const reserved = (inline: string) => Number(/\(100dvh - (\d+)px\)/.exec(inline)![1]);
       const width = (classes: string) => Number(/w-\[(\d+)px\]/.exec(classes)![1]);
+      /** The photo card's width, which is inline on the page, and its classes, which hold it in a story and in a post. */
       const photo = (name: string, mode: CardMode) => {
         const view = drawn(name, mode);
-        const classes = view.photo;
+        const drawing = { classes: view.photo.className, inline: view.photo.style.width };
         view.unmount();
-        return classes;
+        return drawing;
       };
-      const room = (name: string) => reserved(photo(name, "page"));
+      const room = (name: string) => reserved(photo(name, "page").inline);
       expect(room("汐月ミナ")).toBe(room("ミ".repeat(7)));
       expect(room("汐月ミナ")).toBeGreaterThanOrEqual(450);
       for (const name of ["汐月ミナ Shiozuki", NAME_22, NAME_BEYOND]) {
@@ -255,14 +265,14 @@ describe("the cover card", () => {
         expect(room(name) - room("汐月ミナ"), name).toBeLessThanOrEqual(40);
       }
 
-      const post = (name: string) => width(photo(name, "post"));
+      const post = (name: string) => width(photo(name, "post").classes);
       expect(post("ミ".repeat(7))).toBe(post("汐月ミナ"));
       for (const name of ["汐月ミナ Shiozuki", NAME_22, NAME_BEYOND]) {
         expect(post(name), name).toBe(post(NAME_22));
         expect(post(name), name).toBeLessThan(post("汐月ミナ"));
         expect(post(name), name).toBeGreaterThanOrEqual(150);
       }
-      for (const name of ["汐月ミナ", NAME_22, NAME_BEYOND]) expect(width(photo(name, "story")), name).toBe(232);
+      for (const name of ["汐月ミナ", NAME_22, NAME_BEYOND]) expect(width(photo(name, "story").classes), name).toBe(232);
     });
 
     // The number is a line of its own, at the right, when the name leaves it no room: a name of two lines, or of one that is too wide to share it.
@@ -377,18 +387,36 @@ describe("the cover card", () => {
   // one (spec §11). The page's shrinks with the height of the screen, so that the note, the links and the hint that it adds still fit between
   // the bars on a screen as short as 640 px; its class is the one that says so, and the number it settles on is measured in a browser.
   it("sizes the photo card by where it is drawn: shrinking on the page, 232 px in a story, and smaller in a post", () => {
-    const width = (mode: CardMode) => {
-      const { unmount } = render(<CoverCard view={coverView(recapContext())} mode={mode} />);
-      const classes = screen.getByTestId("cover-photo").className;
+    const drawing = (mode: CardMode, name = "汐月ミナ") => {
+      const doc = monthDocument();
+      doc.channel.displayName = name;
+      const { unmount } = render(<CoverCard view={coverView(recapContext(doc))} mode={mode} />);
+      const photo = screen.getByTestId("cover-photo");
+      const result = { classes: photo.className, inline: photo.style.width };
       unmount();
-      return classes;
+      return result;
     };
-    expect(width("page")).toMatch(/w-\[min\(232px,.*dvh.*\)\]/);
-    expect(width("story")).toContain("w-[232px]");
-    const post = /w-\[(\d+)px\]/.exec(width("post"));
+    const page = drawing("page");
+    expect(page.classes).toContain("min-w-[150px]");
+    expect(page.classes).toContain("max-w-[232px]");
+    expect(page.classes).not.toMatch(/(^|\s)w-\[/);
+    // The width is the screen's height less what the rest of the cover takes (452 px: the bars, the paddings, the title, the note, the links
+    // and the hint), over the picture's height-to-width ratio (1.1776), and the frame's 18 px. A screen of 360 x 640 leaves (640 - 452) / 1.1776 + 18.
+    expect(calcAt(page.inline, 640)).toBeCloseTo(177.65, 1);
+    expect(calcAt(page.inline, 667)).toBeCloseTo(200.57, 1);
+    expect(calcAt(page.inline, 660)).toBeCloseTo(194.63, 1);
+    // Higher than the mockup's 232 px it does not grow (the class that holds it), and the shortest screens take no less than 150 px.
+    expect(calcAt(page.inline, 900)).toBeGreaterThan(232);
+    expect(calcAt(page.inline, 500)).toBeLessThan(150);
+    // A name of two lines asks for 16 px more of the screen's height, and gives the card that much less width.
+    expect(calcAt(drawing("page", NAME_22).inline, 640)).toBeCloseTo((640 - 468) / 1.1776 + 18, 1);
+    expect(drawing("story").classes).toContain("w-[232px]");
+    expect(drawing("story").inline).toBe("");
+    const post = /w-\[(\d+)px\]/.exec(drawing("post").classes);
     expect(post).not.toBeNull();
     expect(Number(post![1])).toBeLessThan(232);
     expect(Number(post![1])).toBeGreaterThanOrEqual(150);
+    expect(drawing("post").inline).toBe("");
   });
 
   // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the frame of the

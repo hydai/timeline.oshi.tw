@@ -611,8 +611,8 @@ describe("the summary card, which is the collector's card", () => {
     expect(month.stats[0]).toEqual({ value: "60", label: "小時" });
   });
 
-  // hydai (2026-12-11, O13): the landscape names its period, in the words that a card leads into its numbers with, and that the cover's period line
-  // has for a month: 「2026 年 11 月」, and a year's 「2026 年」. They are `name` and `when` of the period's words.
+  // hydai (2026-12-11): the landscape names its period in the words of the cover's period line: 「2026 年 11 月」 for a month, which is `name` of
+  // the period's words, and 「2026 年」 for a year, which is its `when`.
   it("names its period: 「2026 年 11 月」 for a month, 「2026 年」 for a year", () => {
     expect(summaryView(recapContext(monthDocument())).period).toBe("2026 年 11 月");
     expect(summaryView(recapContext(untitledMonthDocument())).period).toBe("2026 年 11 月");

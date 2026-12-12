@@ -23,13 +23,29 @@ import { PaletteAvatar } from "./PaletteAvatar";
  * that, and the post would not hold it. A story has 100 px over under the longest name, and keeps its card for every one. (Ruling R19.)
  */
 const PHOTO_WIDTH: Record<CardMode, Record<"full" | "long", string>> = {
-  page: {
-    full: "w-[min(232px,max(150px,calc((100dvh-452px)/1.1776+18px)))]",
-    long: "w-[min(232px,max(150px,calc((100dvh-468px)/1.1776+18px)))]",
-  },
+  page: { full: "min-w-[150px] max-w-[232px]", long: "min-w-[150px] max-w-[232px]" },
   story: { full: "w-[232px]", long: "w-[232px]" },
   post: { full: "w-[176px]", long: "w-[160px]" },
 };
+
+/**
+ * What the rest of the page's cover takes of the screen's height, in px: the bars and the paddings of the deck, the face row under the picture,
+ * the title, the note, the links and the hint. The photo card is given what is left. A name that takes a second line asks for 16 px more.
+ */
+const RESERVED_HEIGHT: Record<"full" | "long", number> = { full: 452, long: 452 + 16 };
+
+/** How much taller the picture is than it is wide, 252 : 214 in the mockup, as the number that turns a height into a width: 1.1776. */
+const PICTURE_RATIO = 1.1776;
+
+/** How much wider the photo card is than its picture: the frame's 9 px at each side (`p-[9px]` below). */
+const FRAME_WIDTH = 18;
+
+/**
+ * The width of the page's photo card as a CSS length: as wide as the picture can be for the height that the screen leaves it, and the frame
+ * round it. It is set inline: Tailwind reads a class from the source as it is spelled, and builds none from a template. The card is held to
+ * 150 px at the least and to the mockup's 232 at the most by the classes of PHOTO_WIDTH.
+ */
+const pageWidth = (fit: "full" | "long"): string => `calc((100dvh - ${RESERVED_HEIGHT[fit]}px) / ${PICTURE_RATIO} + ${FRAME_WIDTH}px)`;
 
 /**
  * The size of the VTuber's name, by its width (nameTier). The page sets it in the browser's own text size, like the rest of its type, at
@@ -85,7 +101,7 @@ export function CoverCard({ view, mode }: { view: CoverView; mode: CardMode }) {
   return (
     <div data-testid="cover" className="flex w-full flex-col items-center text-center">
       <div className={`relative ${PHOTO_GAP[mode]}`}>
-        <div data-testid="cover-photo" className={`relative -rotate-4 ${PHOTO_WIDTH[mode][fit]}`}>
+        <div data-testid="cover-photo" className={`relative -rotate-4 ${PHOTO_WIDTH[mode][fit]}`} style={page ? { width: pageWidth(fit) } : undefined}>
           <span data-testid="cover-plate" aria-hidden="true" className="absolute inset-[9px_-9px_-9px_9px] rounded-[20px] bg-recap-base" />
           <div data-testid="cover-frame" className={`relative rounded-[20px] p-[9px] ${HOLOGRAPHIC_FRAME}`}>
             <PaletteAvatar src={view.avatar} name={view.name} lazy={page} className="aspect-[214/252] rounded-[13px]" initialSize="text-[72px]" />
@@ -110,14 +126,14 @@ export function CoverCard({ view, mode }: { view: CoverView; mode: CardMode }) {
         <span className={`block ${TITLE_SIZE[mode]} leading-[1.1] text-balance text-recap-ink`}>{view.period[1]}</span>
       </h2>
       {page && (
-        <p className="mt-3 max-w-full rounded-full border-[1.5px] border-recap-line bg-white px-3.5 py-1.5 text-[13px] leading-[1.4] whitespace-nowrap text-recap-strong">
-          {view.coverage}
-        </p>
-      )}
-      {page && (
-        <p className="mt-3 max-w-[300px] text-[12px] leading-[1.5] text-balance text-recap-strong">
-          <NoBreakUnits text={view.note} />
-        </p>
+        <>
+          <p className="mt-3 max-w-full rounded-full border-[1.5px] border-recap-line bg-white px-3.5 py-1.5 text-[13px] leading-[1.4] whitespace-nowrap text-recap-strong">
+            {view.coverage}
+          </p>
+          <p className="mt-3 max-w-[300px] text-[12px] leading-[1.5] text-balance text-recap-strong">
+            <NoBreakUnits text={view.note} />
+          </p>
+        </>
       )}
       {page && view.linksHeading !== null && (
         <nav aria-label={view.linksHeading} className="mt-4 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-3 text-[13px]">
