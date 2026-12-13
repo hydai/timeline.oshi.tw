@@ -74,8 +74,8 @@ function buildOf(documents: RecapDocument[], listed: string[] = documents.map((d
 const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
 
 /**
- * The palettes the link preview is looked at in, as the fixture deck has them (DeckTrial): the violet of the mockups, the default pink, and a base of
- * each other route (Review Focus 5), a bright one with dark text on it and a pastel one.
+ * The palettes the link preview is looked at in: the violet of the mockups, the default pink, and a base of each other route (Review Focus 5),
+ * a bright one with dark text on it and a pastel one.
  */
 const PALETTES = {
   violet: paletteOf(oklchOfHex("#6A58E0"), null),
