@@ -387,7 +387,7 @@ describe("the title of a year", () => {
       const whole = yearDocument();
       whole.archetype = { ...whole.archetype!, time: "allday", window: { from: "2026-01-01", to: "2026-12-31" } };
       whole.archetype.evidence.shares = { morning: 0, afternoon: 0.3, prime: 0.4, night: 0.3 };
-      expect(yearTitle(whole)).toStrictEqual({ name: "全天候 × 穩定", reason: "午後、黃金時段和深夜都有播，平均每週 4.1 場" });
+      expect(yearTitle(whole)).toStrictEqual({ name: "全天候 × 穩定", reason: "午後、黃金時段和深夜都有播，平均每週 4.1 場", keepWhole: "午後、黃金時段和深夜" });
     });
 
     it.each<[which: string, shares: Shares, bands: string]>([
@@ -430,9 +430,41 @@ describe("the title of a year", () => {
       expect(reasonOf([0, 0.005, 0.497, 0.498])).toBe("3/15 起，黃金時段和深夜都有播，平均每週 6.3 場");
     });
 
+    // The card holds the list of bands whole (NoBreakUnits' `whole`), so the title says which text of the reason that is: the names as the reason writes them, with no 「都有播」
+    // after them, and the same with the start of the window before them or without it. A reason that lists two or three bands has one.
+    it.each<[shares: Shares, list: string]>([
+      [[0, 0.3, 0.4, 0.3], "午後、黃金時段和深夜"],
+      [[0.3, 0, 0.4, 0.3], "晨間、黃金時段和深夜"],
+      [[0.3, 0.4, 0, 0.3], "晨間、午後和深夜"],
+      [[0.2, 0.4, 0.4, 0], "晨間、午後和黃金時段"],
+      [[0, 0.5, 0, 0.5], "午後和深夜"],
+      [[0.5, 0, 0.5, 0], "晨間和黃金時段"],
+      [[0.3, 0.7, 0, 0], "晨間和午後"],
+      [[0, 0, 0.4, 0.6], "黃金時段和深夜"],
+    ])("says of the shares %j that the list of bands in its reason is 「%s」", (shares, list) => {
+      for (const from of [undefined, "2026-01-01", "2026-10-01"]) {
+        const title = yearTitle(edgeWith(shares, from));
+        expect(title?.keepWhole, String(from)).toBe(list);
+        // It stands in the reason exactly as it is written there, once, with 「都有播」 right after it.
+        expect(title?.reason.split(list), String(from)).toHaveLength(2);
+        expect(title?.reason, String(from)).toContain(`${list}都有播`);
+      }
+    });
+
+    // A reason that names one band or all four lists no bands, and no other title has a list: a band-decided year's, a debut year's, and a month's.
+    it("says no list of bands for a reason that names one band or all four, and for the title of any other period", () => {
+      const noList: Shares[] = [[0.12, 0.3, 0.33, 0.25], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0]];
+      for (const shares of noList) expect(yearTitle(edgeWith(shares)), String(shares)).not.toHaveProperty("keepWhole");
+      expect(yearTitle(yearDocument())).not.toHaveProperty("keepWhole");
+      expect(yearTitle(yearDebutDocument())).not.toHaveProperty("keepWhole");
+      expect(monthTitle(monthDocument())).not.toHaveProperty("keepWhole");
+    });
+
     it("gives the cadence in the name, the sticker, and the window's start, along with the bands", () => {
       const title = yearTitle(edgeWith([0, 0.3, 0.4, 0.3]));
-      expect(title).toStrictEqual({ name: "全天候 × 高頻", reason: "3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場", sticker: "歌回系" });
+      expect(title).toStrictEqual({
+        name: "全天候 × 高頻", reason: "3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場", sticker: "歌回系", keepWhole: "午後、黃金時段和深夜",
+      });
     });
   });
 
@@ -504,15 +536,16 @@ describe("the bands a channel has streams in", () => {
   });
 
   it("says 「每個時段都有播」 of four bands, and names three or two, with 「和」 before the last", () => {
-    expect(bandsStreamed(archetypeOf(0.12, 0.3, 0.33, 0.25))).toEqual({ clause: "每個時段都有播", several: true });
-    expect(bandsStreamed(archetypeOf(0, 0.3, 0.4, 0.3))).toEqual({ clause: "午後、黃金時段和深夜都有播", several: true });
-    expect(bandsStreamed(archetypeOf(0.2, 0.4, 0.4, 0))).toEqual({ clause: "晨間、午後和黃金時段都有播", several: true });
-    expect(bandsStreamed(archetypeOf(0, 0.5, 0, 0.5))).toEqual({ clause: "午後和深夜都有播", several: true });
+    expect(bandsStreamed(archetypeOf(0.12, 0.3, 0.33, 0.25))).toStrictEqual({ clause: "每個時段都有播", several: true });
+    // The list is the names of the clause without 「都有播」, which the year's card holds whole; the clause of four bands and of one has none.
+    expect(bandsStreamed(archetypeOf(0, 0.3, 0.4, 0.3))).toStrictEqual({ clause: "午後、黃金時段和深夜都有播", several: true, list: "午後、黃金時段和深夜" });
+    expect(bandsStreamed(archetypeOf(0.2, 0.4, 0.4, 0))).toStrictEqual({ clause: "晨間、午後和黃金時段都有播", several: true, list: "晨間、午後和黃金時段" });
+    expect(bandsStreamed(archetypeOf(0, 0.5, 0, 0.5))).toStrictEqual({ clause: "午後和深夜都有播", several: true, list: "午後和深夜" });
   });
 
   it("says of one band alone that the channel streams only there, and that it is not several", () => {
-    expect(bandsStreamed(archetypeOf(0, 0, 0, 1))).toEqual({ clause: "只在深夜播", several: false });
-    expect(bandsStreamed(archetypeOf(0, 0, 1, 0))).toEqual({ clause: "只在黃金時段播", several: false });
+    expect(bandsStreamed(archetypeOf(0, 0, 0, 1))).toStrictEqual({ clause: "只在深夜播", several: false });
+    expect(bandsStreamed(archetypeOf(0, 0, 1, 0))).toStrictEqual({ clause: "只在黃金時段播", several: false });
   });
 
   // A share that the Worker writes is a thousandth or more, and the percent that the card prints can still be 0, as a band of 0.004 is beside two of 0.498.
@@ -528,7 +561,7 @@ describe("the bands a channel has streams in", () => {
 
   // The Worker never writes shares of nothing, since a stream has some time. A document that does has no band to name, so the clause is 「每個時段都有播」.
   it("says 「每個時段都有播」 of a document whose shares are all 0, which has no band to name", () => {
-    expect(bandsStreamed(archetypeOf(0, 0, 0, 0))).toEqual({ clause: "每個時段都有播", several: true });
+    expect(bandsStreamed(archetypeOf(0, 0, 0, 0))).toStrictEqual({ clause: "每個時段都有播", several: true });
   });
 });
 

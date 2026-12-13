@@ -49,20 +49,26 @@ export function bandPercents({ evidence }: Archetype): { band: (typeof DAY_BANDS
  * false for the one band: all of the day is there, and a sentence that goes on to say that no band stands out (the member card's note does) would
  * be wrong. Shares that are all 0 name no band, so the clause is 「每個時段都有播」; the Worker never writes such shares, since a stream is somewhere
  * in the day.
+ *
+ * `list` is the names as the clause says them, without 「都有播」 (「午後、黃金時段和深夜」), for a clause that lists two or three bands: it is the text that
+ * the collector's card holds whole (`RecapTitle.keepWhole`). The clause of one band and the clause of all four list no bands, and have no `list`.
  */
-export function bandsStreamed(archetype: Archetype): { clause: string; several: boolean } {
+export function bandsStreamed(archetype: Archetype): { clause: string; several: boolean; list?: string } {
   const names = bandPercents(archetype).filter(({ percent }) => percent > 0).map(({ band }) => TIME_AXIS_NAMES[band]);
   const [only] = names;
   if (only !== undefined && names.length === 1) return { clause: `只在${only}播`, several: false };
   if (names.length === 0 || names.length === DAY_BANDS.length) return { clause: "每個時段都有播", several: true };
-  return { clause: `${names.slice(0, -1).join("、")}和${names.at(-1)}都有播`, several: true };
+  const list = `${names.slice(0, -1).join("、")}和${names.at(-1)}`;
+  return { clause: `${list}都有播`, several: true, list };
 }
 
 /**
  * A title and the one line that says why the period has it. `sticker` is the 歌回系 sticker of a year whose archetype has the karaoke flavour,
- * which the card sticks on its photo; no other title has one.
+ * which the card sticks on its photo; no other title has one. `keepWhole` is the text of `reason` that a line of the card does not break inside, which
+ * the card holds whole (NoBreakUnits' `whole`): the list of bands in the reason of a 全天候 year that names two or three, 「午後、黃金時段和深夜」, written
+ * there exactly as it stands in `reason`. Every other title has none: a month's reason, and a year's that names one band or all four, lists no bands.
  */
-export interface RecapTitle { name: string; reason: string; sticker?: "歌回系" }
+export interface RecapTitle { name: string; reason: string; sticker?: "歌回系"; keepWhole?: string }
 
 /**
  * What a rule reads: the month's document, the month as a sentence says it (「11 月」), and the latest sign-off with how many hours
@@ -257,9 +263,10 @@ export function monthTitle(doc: RecapDocument): RecapTitle | null {
 /**
  * A year's title (spec §9.2), or null. It is the archetype, 「黃金時段 × 穩定」, and its reason is how much of the time was in the band that decided
  * it, 「六成的時間在黃金時段播」, and how many sessions a week. A channel that no band decided, 全天候, has no band to give a share of, so its
- * reason lists the bands that have streams (`bandsStreamed`): 「午後、黃金時段和深夜都有播」, or 「每個時段都有播」 when all four have. The archetype
- * is judged on a window, and a window that starts after the year's first day starts the reason with where it starts, as the platform card says it
- * (`windowStart`): 「10 月起，六成的時間……」. A channel that sings has the 歌回系 sticker as well.
+ * reason lists the bands that have streams (`bandsStreamed`): 「午後、黃金時段和深夜都有播」, or 「每個時段都有播」 when all four have; where it lists two
+ * or three, the title says which text of the reason the list is (`keepWhole`), for the card to hold whole. The archetype is judged on a window, and a
+ * window that starts after the year's first day starts the reason with where it starts, as the platform card says it (`windowStart`): 「10 月起，六成的
+ * 時間……」. A channel that sings has the 歌回系 sticker as well.
  *
  * The page cannot tell why a year has no archetype: too few sessions, a window too short, or an archetype that was turned off. Such a year is 初登場
  * when it is the year of the debut, on the day of the milestone, or of the debut badge where the VTuber hid the milestones card. Any other has no
@@ -270,13 +277,14 @@ export function yearTitle(doc: RecapDocument): RecapTitle | null {
   const { archetype } = doc;
   if (archetype) {
     const start = windowStart(archetype.window.from, doc.period);
-    const time = archetype.time === "allday"
-      ? bandsStreamed(archetype).clause
-      : `${tenthsWords(archetype.evidence.shares[archetype.time])}的時間在${TIME_AXIS_NAMES[archetype.time]}播`;
+    const { clause, list } = archetype.time === "allday"
+      ? bandsStreamed(archetype)
+      : { clause: `${tenthsWords(archetype.evidence.shares[archetype.time])}的時間在${TIME_AXIS_NAMES[archetype.time]}播`, list: undefined };
     const title: RecapTitle = {
       name: archetypeName(archetype),
-      reason: `${start === null ? "" : `${start}，`}${time}，平均每週 ${oneDecimal(archetype.evidence.sessionsPerWeek)} 場`,
+      reason: `${start === null ? "" : `${start}，`}${clause}，平均每週 ${oneDecimal(archetype.evidence.sessionsPerWeek)} 場`,
     };
+    if (list !== undefined) title.keepWhole = list;
     if (archetype.flavor === "karaoke") title.sticker = "歌回系";
     return title;
   }

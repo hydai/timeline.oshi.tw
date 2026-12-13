@@ -253,9 +253,13 @@ export function SummaryCard({ view, mode }: { view: SummaryView; mode: CardMode 
                     </p>
                   )}
                   {/* Between words only (spec §12), since a balanced line of Chinese breaks inside a word. A year's reason takes up to two lines, or three where the date that
-                      story where an all-day year's reason starts with a date and lists the bands it has streams in. */}
+                      starts it and the clause after it, up to its 「，」, do not fit one line: on the page and in a story 「3/15 起，」 over 「午後、黃金時段和深夜都有播，」 over
+                      「平均每週 6.3 場」, and at 320 px 「10/15 起，」 over 「六成的時間在黃金時段播，」 over 「平均每週 4.1 場」. A post's reason takes no more than two: 「3/15 起，午後、黃金時段和深夜都有播，」
+                      over 「平均每週 6.3 場」. The list of bands that an all-day year's reason names, 「午後、黃金時段和深夜」 (`keepWhole`), is held whole, the way a name in a lead is
+                      (NoBreakUnits' `whole`): a line ends before it or after it and never inside it, and the `<wbr>` that NoBreakUnits writes after the 「，」 before it is the place
+                      to break that WebKit needs there. */}
                   <p data-testid="summary-reason" className={`${look.reason} leading-[1.45] text-balance break-keep text-recap-ink`}>
-                    <NoBreakUnits text={title.reason} />
+                    <NoBreakUnits text={title.reason} whole={title.keepWhole} />
                   </p>
                 </div>
               )}

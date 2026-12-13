@@ -3,12 +3,15 @@ import { render, screen, within } from "@testing-library/react";
 import type { CardMode } from "@/app/components/recap/cards/CardBody";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
 import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
+import { widthEm } from "@/app/components/recap/cards/nameWidth";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
+import { NoBreakUnits } from "@/app/components/recap/NoBreakUnits";
+import type { RecapDocument } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { summaryView } from "@/lib/recap/views/labels";
 import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn } from "./card-helpers";
-import { byWholeText, textBeforeBreaks, textsOf } from "./text-queries";
+import { breaksBeforeHeld, byWholeText, textBeforeBreaks, textsOf } from "./text-queries";
 import { untitledMonthDocument } from "./untitled-month";
 
 // The collector's card of a month and of a year, in the three modes of UI §7.4: the page, and the story and post images. Every expected
@@ -111,11 +114,196 @@ describe("the collector's card", () => {
     const { unmount } = render(collector(mode, recapContext(three)));
     const reason = screen.getByTestId("summary-reason");
     expect(byWholeText("3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場")).toBe(reason);
-    expect([...reason.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["3/15 起", "6.3 場"]);
     unmount();
     // The same year with a stream in every band says 「每個時段都有播」.
     render(collector(mode, recapContext(yearEdgeDocument())));
     expect(byWholeText("3/15 起，每個時段都有播，平均每週 6.3 場")).toBe(screen.getByTestId("summary-reason"));
+  });
+
+  /** The edge year, 全天候 with 6.3 sessions a week, with these shares of the day, and its window from `from`: 3/15 unless it says otherwise. */
+  const edgeWith = ([morning, afternoon, prime, night]: [number, number, number, number], from = "2026-03-15") => {
+    const doc = yearEdgeDocument();
+    doc.archetype!.evidence.shares = { morning, afternoon, prime, night };
+    doc.archetype!.window.from = from;
+    return recapContext(doc);
+  };
+
+  /** The text of each held span (`span.whitespace-pre`) of an element, in order. */
+  const heldSpansOf = (element: Element) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
+
+  /**
+   * The runs of an element's text that a line cannot break inside, as the card writes it: a span that does not wrap is one run whole, and the plain text breaks
+   * at its spaces and after its 「，」 and 「、」. The reason keeps a phrase's characters together (`break-keep`), and a browser breaks such a line after those marks
+   * and at those spaces and nowhere else. A `<wbr>` is a place to break right after the 「，」 that stands before it, which the text has already.
+   */
+  const runsOf = (element: Element): string[] => {
+    const runs: string[] = [];
+    let run = "";
+    const end = () => {
+      if (run !== "") runs.push(run);
+      run = "";
+    };
+    for (const node of element.childNodes) {
+      if (node instanceof HTMLElement) {
+        run += node.textContent;
+        continue;
+      }
+      for (const char of node.textContent ?? "") {
+        if (char === " ") {
+          end();
+          continue;
+        }
+        run += char;
+        if (char === "，" || char === "、") end();
+      }
+    }
+    end();
+    return runs;
+  };
+
+  // The list of bands that an allday year's reason names is held whole, as a lead holds the VTuber's name (NoBreakUnits' `whole`): one span that does not wrap, in the
+  // three sizes of the card, and a line ends before it or after it and never inside it. WebKit does not break between a 「，」 and a held span, so the 「，」 before the list
+  // has a place to break (`<wbr>`) right after it. Only the list is held: 「都有播」 after it is plain text, which no line breaks from the list under `break-keep`.
+  it.each(MODES)("holds the list of bands in the reason of the %s card whole, with a place to break before it after the start of its window", (mode) => {
+    const cases: Array<[text: string, ctx: RecapContext, held: string[], breaks: Array<[before: string, held: string | null]>]> = [
+      [
+        "3/15 起，午後、黃金時段和深夜都有播，平均每週 6.3 場", edgeWith([0, 0.3, 0.4, 0.3]),
+        ["3/15 起", "午後、黃金時段和深夜", "6.3 場"], [["，", "午後、黃金時段和深夜"]],
+      ],
+      [
+        "10 月起，晨間、午後和黃金時段都有播，平均每週 6.3 場", edgeWith([0.2, 0.4, 0.4, 0], "2026-10-01"),
+        ["10 月", "晨間、午後和黃金時段", "6.3 場"], [["起，", "晨間、午後和黃金時段"]],
+      ],
+      [
+        "3/15 起，午後和深夜都有播，平均每週 6.3 場", edgeWith([0, 0.5, 0, 0.5]),
+        ["3/15 起", "午後和深夜", "6.3 場"], [["，", "午後和深夜"]],
+      ],
+    ];
+    for (const [text, ctx, held, breaks] of cases) {
+      const { unmount } = render(collector(mode, ctx));
+      const reason = screen.getByTestId("summary-reason");
+      expect(byWholeText(text), text).toBe(reason);
+      expect(heldSpansOf(reason), text).toEqual(held);
+      expect(breaksBeforeHeld(reason), text).toEqual(breaks);
+      unmount();
+    }
+  });
+
+  // A reason that starts with the list, as one whose window starts on the year's first day does, has no 「，」 before it and no place to break: a line begins there.
+  it.each(MODES)("holds the list of bands in the reason of the %s card whole, with no place to break before it at the start of the reason", (mode) => {
+    const cases: Array<[text: string, ctx: RecapContext, held: string[]]> = [
+      ["午後、黃金時段和深夜都有播，平均每週 6.3 場", edgeWith([0, 0.3, 0.4, 0.3], "2026-01-01"), ["午後、黃金時段和深夜", "6.3 場"]],
+      ["午後和深夜都有播，平均每週 6.3 場", edgeWith([0, 0.5, 0, 0.5], "2026-01-01"), ["午後和深夜", "6.3 場"]],
+    ];
+    for (const [text, ctx, held] of cases) {
+      const { unmount } = render(collector(mode, ctx));
+      const reason = screen.getByTestId("summary-reason");
+      expect(byWholeText(text), text).toBe(reason);
+      expect(heldSpansOf(reason), text).toEqual(held);
+      expect(reason.querySelector("wbr"), text).toBeNull();
+      unmount();
+    }
+  });
+
+  // WebKit does not break between a 「，」 and any held span, a date's or a numeral's as well as a list's: the reason of a year of the band that decided it, from 10/15, is
+  // 「10/15 起，六成的時間在黃金時段播，」 over 「平均每週 4.1 場」 at 320 px in WebKit 27.2, its first line 8.5 px past its 232 px box, where Chromium 156 breaks after the first
+  // 「，」. The 「，」 before the numeral 「六成」 has a place to break (`<wbr>`) right after it, as the 「，」 before a list has, whether the window starts on a day, 「10/15 起」, or on the
+  // first of a month, 「10 月起」. The span after a space, 「4.1 場」, has none.
+  it.each(MODES)("writes a place to break before the held numeral after the 「，」 in the reason of the %s card of a year of the band that decided it", (mode) => {
+    const cases: Array<[text: string, from: string, held: string[], breaks: Array<[before: string, held: string | null]>]> = [
+      ["10/15 起，六成的時間在黃金時段播，平均每週 4.1 場", "2026-10-15", ["10/15 起", "六成", "4.1 場"], [["，", "六成"]]],
+      ["12/15 起，六成的時間在黃金時段播，平均每週 4.1 場", "2026-12-15", ["12/15 起", "六成", "4.1 場"], [["，", "六成"]]],
+      ["10 月起，六成的時間在黃金時段播，平均每週 4.1 場", "2026-10-01", ["10 月", "六成", "4.1 場"], [["起，", "六成"]]],
+    ];
+    for (const [text, from, held, breaks] of cases) {
+      const doc = yearDocument();
+      doc.archetype!.window.from = from;
+      const { unmount } = render(collector(mode, recapContext(doc)));
+      const reason = screen.getByTestId("summary-reason");
+      expect(byWholeText(text), text).toBe(reason);
+      expect(heldSpansOf(reason), text).toEqual(held);
+      expect(breaksBeforeHeld(reason), text).toEqual(breaks);
+      unmount();
+    }
+  });
+
+  /** The reasons that name no list of bands, with the runs that a line breaks between: a month's, and a year's of the band that decided it, of one band and of all four. */
+  const noListReasons = (): Array<[what: string, doc: RecapDocument, text: string, runs: string[]]> => {
+    // The month that earns no title, with what 同步雙開 and 雙棲 take: the first rule that it meets is the title.
+    const both = untitledMonthDocument();
+    both.totals.byPlatform.bothMinutes = 1800;
+    const dual = untitledMonthDocument();
+    dual.totals.byPlatform.youtube.sessions = 8;
+    dual.totals.byPlatform.twitch.sessions = 20;
+    const oneBand = yearEdgeDocument();
+    oneBand.archetype!.evidence.shares = { morning: 0, afternoon: 0, prime: 0, night: 1 };
+    return [
+      ["a month's with no 「，」", both, "YouTube 和 Twitch 同時開了 30 小時", ["YouTube", "和", "Twitch", "同時開了", "30 小時"]],
+      ["a month's with a 「，」", dual, "YouTube 播了 8 場，Twitch 播了 20 場", ["YouTube", "播了", "8 場，", "Twitch", "播了", "20 場"]],
+      ["a month's of the 500th session", monthDocument(), "11/24 是 timeline 上的第 500 場", ["11/24 是", "timeline", "上的第", "500 場"]],
+      ["a year's of the band that decided it", yearDocument(), "10 月起，六成的時間在黃金時段播，平均每週 4.1 場", ["10 月起，", "六成的時間在黃金時段播，", "平均每週", "4.1 場"]],
+      ["a year's of one band", oneBand, "3/15 起，只在深夜播，平均每週 6.3 場", ["3/15 起，", "只在深夜播，", "平均每週", "6.3 場"]],
+      ["a year's of all four bands", yearEdgeDocument(), "3/15 起，每個時段都有播，平均每週 6.3 場", ["3/15 起，", "每個時段都有播，", "平均每週", "6.3 場"]],
+    ];
+  };
+
+  // Only a list of bands is held whole: every other reason is written as NoBreakUnits writes it without `whole`. A month's reason is set in the same markup,
+  // and one with no 「，」 has nowhere to break but its spaces, so holding it whole would run it out of a line of 232 px.
+  it.each(MODES)("writes a reason that names no list of bands in the %s card as NoBreakUnits writes it without `whole`", (mode) => {
+    for (const [what, doc, text] of noListReasons()) {
+      const { unmount } = render(collector(mode, recapContext(doc)));
+      const reason = screen.getByTestId("summary-reason");
+      expect(byWholeText(text), what).toBe(reason);
+      const without = render(<NoBreakUnits text={text} />);
+      expect(reason.innerHTML, what).toBe(without.container.innerHTML);
+      without.unmount();
+      unmount();
+    }
+  });
+
+  it("breaks a reason that names no list of bands at its commas and its spaces, in every mode", () => {
+    for (const mode of MODES) {
+      for (const [what, doc, text, runs] of noListReasons()) {
+        const { unmount } = render(collector(mode, recapContext(doc)));
+        const reason = screen.getByTestId("summary-reason");
+        expect(byWholeText(text), `${what}, ${mode}`).toBe(reason);
+        expect(runsOf(reason), `${what}, ${mode}`).toEqual(runs);
+        unmount();
+      }
+    }
+  });
+
+  // An allday year that lists three bands names them in its reason, which is longer than 「每個時段都有播」. The longest are 「12/15 起，晨間、午後和黃金時段都有播，
+  // 平均每週 12.3 場」, 「12/15 起，午後、黃金時段和深夜都有播，平均每週 12.3 場」 and the one of 晨間, 黃金時段 and 深夜. The list is held whole, so a line breaks after the 「，」
+  // before it or after the 「，」 that follows 「都有播」, and the widest run of the reason is the list with 「都有播，」 after it: a run wider than the line runs out of the card,
+  // as a phrase of the note would (no-break-units.test.tsx). jsdom lays out no lines, so each run is measured in Huninn's own advances (widthEm) against the line that the reason is set
+  // on: the body of the card, 232 px on a page of 320 px (a card of 280 px, less 8 px of frame and 16 of body on each side), 252 px on a page from 360 px and in a story,
+  // and 256 px in a post, whose body pads 14 px. The reason is 14 px in the first three and 12 in a post. The list of three bands with 「都有播，」 is 14 em, 196 px at
+  // 14 px, with 36 px to spare at 320 px (88 px in a post, at 12 px), and the list of two bands is 11 em with it. A third line of the reason is 20.3 px at 14 px: the photo
+  // gives it up, as for any line of the body (LOOK).
+  it.each([
+    ["12/15 起，晨間、午後和黃金時段都有播，平均每週 12.3 場", [0.2, 0.4, 0.4, 0], ["12/15 起，", "晨間、午後和黃金時段都有播，", "平均每週", "12.3 場"], 14],
+    ["12/15 起，午後、黃金時段和深夜都有播，平均每週 12.3 場", [0, 0.4, 0.3, 0.3], ["12/15 起，", "午後、黃金時段和深夜都有播，", "平均每週", "12.3 場"], 14],
+    ["12/15 起，晨間、黃金時段和深夜都有播，平均每週 12.3 場", [0.3, 0, 0.4, 0.3], ["12/15 起，", "晨間、黃金時段和深夜都有播，", "平均每週", "12.3 場"], 14],
+    ["12/15 起，午後和黃金時段都有播，平均每週 12.3 場", [0, 0.5, 0.5, 0], ["12/15 起，", "午後和黃金時段都有播，", "平均每週", "12.3 場"], 11],
+    ["12/15 起，黃金時段和深夜都有播，平均每週 12.3 場", [0, 0, 0.5, 0.5], ["12/15 起，", "黃金時段和深夜都有播，", "平均每週", "12.3 場"], 11],
+  ] as const)("keeps each run of the reason 「%s」 inside the line of the card, on a page of 320 px, from 360 px, in a story and in a post", (reason, shares, runs, em) => {
+    const longest = yearEdgeDocument();
+    longest.archetype!.window.from = "2026-12-15";
+    longest.archetype!.evidence.sessionsPerWeek = 12.3;
+    const [morning, afternoon, prime, night] = shares;
+    longest.archetype!.evidence.shares = { morning, afternoon, prime, night };
+    for (const [where, mode, line] of [["a page of 320 px", "page", 232], ["a page from 360 px", "page", 252], ["a story", "story", 252], ["a post", "post", 256]] as const) {
+      const { unmount } = render(collector(mode, recapContext(longest)));
+      const element = screen.getByTestId("summary-reason");
+      expect(byWholeText(reason), where).toBe(element);
+      // The runs that the measure reads are the ones that the card draws, so that it cannot pass by measuring something else.
+      expect(runsOf(element), where).toEqual(runs);
+      const widest = Math.max(...runsOf(element).map(widthEm));
+      expect(widest, where).toBeCloseTo(em, 3);
+      expect(widest * sizeOf(element), where).toBeLessThan(line);
+      unmount();
+    }
   });
 
   // Review Focus 4: a channel added in the middle of the month, with no other title, has no title block at all; the photo takes its room, and no
