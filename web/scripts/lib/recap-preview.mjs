@@ -371,7 +371,7 @@ async function readMirrorFile(root, requestUrl) {
 }
 
 /**
- * Whether a page of this origin may read the mirror (Ruling R41): a page of this machine, the dev server that the operator checks the
+ * Whether a page of this origin may read the mirror: a page of this machine, the dev server that the operator checks the
  * recaps in, by any of the names of this machine, on any port. The origin is written the way a browser writes it, with the scheme in
  * lower case and no path, so nothing else is let in: not another site, not a host that only starts or ends like these (`localhost.example.com`),
  * not an origin with no port, and not `null`, which a file or a sandboxed frame sends.

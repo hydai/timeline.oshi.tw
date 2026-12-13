@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RecapDocument, RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "@/lib/recap/views/basics";
 import { channelPeriods, periodWords, recapPath, streamItem, streamLink } from "@/lib/recap/views/context";
-import { MINA_ID, MINA_SLUG, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { MINA_ID, MINA_SLUG, NAME_22, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 10, 11 and 19, so a test
@@ -46,8 +46,8 @@ describe("the recap context fixture", () => {
 
 describe("period words", () => {
   it("names a year and a month", () => {
-    expect(periodWords(yearDocument().period)).toMatchObject({ span: "這一年", title: "2026 直播回顧", tag: "2026 回顧", name: "2026", cutoff: "算到 2026/12/31", monthWord: null });
-    expect(periodWords(monthDocument().period)).toMatchObject({ span: "這個月", title: "2026 年 11 月直播回顧", tag: "2026 年 11 月", name: "2026 年 11 月", cutoff: "算到 2026/11/30", monthWord: "11 月" });
+    expect(periodWords(yearDocument().period)).toMatchObject({ span: "這一年", title: "2026 直播回顧", tag: "2026 回顧", name: "2026", monthWord: null });
+    expect(periodWords(monthDocument().period)).toMatchObject({ span: "這個月", title: "2026 年 11 月直播回顧", tag: "2026 年 11 月", name: "2026 年 11 月", monthWord: "11 月" });
   });
 
   // The redrawn cards open a sentence with the period (「11 月，汐月ミナ一共播了」) and number the recap like a collectible (「No.2026-11」).
@@ -76,14 +76,14 @@ describe("period words", () => {
 
   it("writes the month and the cutoff date without leading zeros", () => {
     expect(periodWords({ id: "2026-03", kind: "month", from: "2026-03-01", to: "2026-03-31" })).toEqual({
-      isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoff: "算到 2026/3/31", cutoffDay: "算到 3/31", monthWord: "3 月",
+      isMonth: true, span: "這個月", title: "2026 年 3 月直播回顧", tag: "2026 年 3 月", name: "2026 年 3 月", cutoffDay: "算到 3/31", monthWord: "3 月",
       when: "3 月", no: "No.2026-03", dotted: "2026.03",
     });
   });
 
   it("names a later year by its own number", () => {
     expect(periodWords({ id: "2027", kind: "year", from: "2027-01-01", to: "2027-12-31" })).toEqual({
-      isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoff: "算到 2027/12/31", cutoffDay: "算到 12/31", monthWord: null,
+      isMonth: false, span: "這一年", title: "2027 直播回顧", tag: "2027 回顧", name: "2027", cutoffDay: "算到 12/31", monthWord: null,
       when: "2027 年", no: "No.2027", dotted: "2027",
     });
   });
@@ -314,15 +314,15 @@ describe("the tease", () => {
   });
 
   it("says the name the VTuber goes by", () => {
-    const doc = monthDocument(); doc.channel.displayName = "音魂ヒビク / Otodama Hibiku";
-    expect(teaseView(recapContext(doc)).phrases[0]).toBe("11 月，音魂ヒビク / Otodama Hibiku");
+    const doc = monthDocument(); doc.channel.displayName = NAME_22;
+    expect(teaseView(recapContext(doc)).phrases[0]).toBe(`11 月，${NAME_22}`);
   });
 });
 
 describe("the total hours", () => {
   it("says how long a year was streamed, and what that comes to", () => {
     const totals = totalsView(recapContext());
-    expect(totals).toMatchObject({ label: "直播時數", lead: "2026 年，汐月ミナ一共播了", headline: "512 小時", hours: "512", hoursValue: 512,
+    expect(totals).toMatchObject({ label: "直播時數", lead: "2026 年，汐月ミナ一共播了", name: "汐月ミナ", headline: "512 小時", hours: "512", hoursValue: 512,
       conversion: ["等於不吃不睡，", "連續播了 21 天又 8 小時"], shareLine: "一共播了 512 小時" });
     expect(totals.id).toBe("totals");
     expect(totals.boxes).toEqual([{ value: "182", label: "場直播" }, { value: "168", label: "天有開台" }]);
@@ -392,7 +392,7 @@ describe("the total hours", () => {
     expect(totalsView(recapContext(busy)).boxes).toEqual([{ value: "1,234", label: "場直播" }, { value: "1,000", label: "天有開台" }]);
   });
 
-  // R34: a month of one stream of 354 minutes is 5 h 54 min. Whole hours would write 5, under the 5.9 that the collector's card prints for the
+  // A month of one stream of 354 minutes is 5 h 54 min. Whole hours would write 5, under the 5.9 that the collector's card prints for the
   // longest stream beside it, so the total has one decimal, here as on every card and image that prints it, and the count ends on it. So does
   // a month under an hour, which whole hours would answer the tease with 「0 小時」.
   it("writes one decimal where whole hours would be less than the longest stream, or 0, and whole hours otherwise", () => {

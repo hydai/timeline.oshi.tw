@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   coverageText, daysAndHours, displayUrl, formatCount, formatHours1, formatTotalHours, fullDate, hoursPhrase, largestRemainder,
-  monthDay, monthDayWeekday, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime, taipeiClock,
-  taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
+  monthDay, monthDayWeekday, mondayIndex, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime,
+  sundayIndex, taipeiClock, taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
@@ -104,7 +104,7 @@ describe("numbers", () => {
   });
 });
 
-// R34: a total is written in whole hours (spec §7.4), unless they would print 0, or less than the longest stream printed beside it: then it has
+// A total is written in whole hours (spec §7.4), unless they would print 0, or less than the longest stream printed beside it: then it has
 // one decimal, as the longest has, so that no total reads smaller than one of its parts. One formatter decides for every place that prints it.
 describe("totalHours", () => {
   it("writes whole hours where they are not less than the longest stream", () => {
@@ -258,6 +258,34 @@ describe("weekdayName", () => {
   it("reads an index outside the week as empty", () => {
     expect(weekdayName(-1)).toBe("");
     expect(weekdayName(7)).toBe("");
+  });
+});
+
+// The one place that says where a date falls in a week, for the title rules, which count from Monday as `rhythm.byWeekday` does, and for
+// the calendar's rows, which start on Sunday. 2026 starts on a Thursday. The weekdays are written out by hand, not read from a Date.
+describe("the weekday of a date", () => {
+  const DATES: [string, string, number, number][] = [
+    // date, the day it is, from Sunday, from Monday
+    ["2026-11-01", "a Sunday", 0, 6],
+    ["2026-02-02", "a Monday", 1, 0],
+    ["2026-12-01", "a Tuesday", 2, 1],
+    ["2026-01-01", "a Thursday, the first of the year", 4, 3],
+    ["2026-08-01", "a Saturday", 6, 5],
+    ["2028-02-29", "a Tuesday, a leap day", 2, 1],
+    ["2026-12-31", "a Thursday, the last of the year", 4, 3],
+  ];
+
+  it.each(DATES)("counts %s, %s, as %d from Sunday and %d from Monday", (date, _day, fromSunday, fromMonday) => {
+    expect(sundayIndex(date)).toBe(fromSunday);
+    expect(mondayIndex(date)).toBe(fromMonday);
+  });
+
+  it("puts a week that starts on Monday one day behind one that starts on Sunday, with Sunday last", () => {
+    // 2026-02-01 is a Sunday: seven days from it run 0 to 6 from Sunday, and 6, 0, 1, 2, 3, 4, 5 from Monday.
+    const week = ["2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04", "2026-02-05", "2026-02-06", "2026-02-07"];
+    expect(week.map(sundayIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(week.map(mondayIndex)).toEqual([6, 0, 1, 2, 3, 4, 5]);
+    expect(week.map(mondayIndex).map(weekdayName)).toEqual(["週日", "週一", "週二", "週三", "週四", "週五", "週六"]);
   });
 });
 
@@ -439,7 +467,7 @@ describe("spokenSignOff", () => {
 });
 
 describe("signOffParts", () => {
-  // Task 10 (P4): the night card sets the part of the day in a pill and the clock under it, in big figures. The part is what
+  // Task 10: the night card sets the part of the day in a pill and the clock under it, in big figures. The part is what
   // `spokenSignOff` opens with, 「隔天」 and the day part, and the clock is the 12-hour H:MM of the end, 「4:00」, with the minutes always.
   it("splits the clock of a sign-off from the part of the day it falls in", () => {
     expect(signOffParts(twitch("a", "x", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z"))).toEqual({ day: "隔天半夜", clock: "4:00" });
@@ -475,7 +503,7 @@ describe("signOffParts", () => {
 });
 
 describe("untilPhrase", () => {
-  // Task 10 (P5): where a ticket says when the stream stopped, by the Taipei date: the same day, the next, or a later one.
+  // Task 10: where a ticket says when the stream stopped, by the Taipei date: the same day, the next, or a later one.
   it("says until when a stream ran: the same day, the next, or a later date", () => {
     expect(untilPhrase(youtube("a", "x", "2026-11-14T11:30:00Z", "2026-11-14T15:10:00Z"))).toBe("播到 23:10");
     expect(untilPhrase(youtube("b", "x", "2026-11-14T11:30:00Z", "2026-11-14T16:42:00Z"))).toBe("播到隔天 00:42");

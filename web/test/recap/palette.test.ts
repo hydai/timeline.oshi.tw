@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PALETTE, PALETTE_ROLES, checkPalette, contrastRatio, hexOf, isPalette, oklchOfHex, paletteFromOverride,
-  paletteFromSample, paletteOf, sampleAvatar,
+  paletteFromSample, paletteOf, sampleAvatar, statusOf,
 } from "@/lib/recap/palette";
 import type { AvatarSample, Oklch, Palette } from "@/lib/recap/palette";
 import { disc, hex, image, solid } from "../fixtures/images";
@@ -63,6 +63,36 @@ it("marks a colour that fills only a small part of the image weak", () => {
   const got = sampleAvatar(image((x, y) => hex(x >= 34 && x < 46 && y >= 34 && y < 46 ? "#E04848" : "#808080")));
   expect({ ...got, main: rounded(got.main), chromaShare: round(got.chromaShare, 3) }).toEqual({
     main: { L: 0.617, C: 0.189, h: 24.6 }, second: null, chromaShare: 0.036, status: "weak",
+  });
+});
+
+// §5.1 step 7, tried with the numbers themselves, at the edge of each rule. The pixel filter of the sampling drops every pixel with a chroma under 0.045, so
+// an image reaches a main colour with a chroma under 0.045 only as the mean of the pixels around a hue, at the edge of its window, and none of the images
+// above does: the rule is not reached through them.
+describe("the status of a sample", () => {
+  const main = (C: number): Oklch => ({ L: 0.6, C, h: 25 });
+
+  it("is lowChroma for a main colour with a chroma under 0.045, and weak from 0.045", () => {
+    expect(statusOf(main(0.044), 1)).toBe("lowChroma");
+    expect(statusOf(main(0.045), 1)).toBe("weak");
+  });
+
+  it("is lowChroma for a chroma share under 0.02, and weak from 0.02, however much chroma the main colour has", () => {
+    expect(statusOf(main(0.2), 0.019)).toBe("lowChroma");
+    expect(statusOf(main(0.2), 0.02)).toBe("weak");
+  });
+
+  it("is lowChroma when there is no main colour, whatever the chroma share is", () => {
+    expect(statusOf(null, 1)).toBe("lowChroma");
+    expect(statusOf(null, 0)).toBe("lowChroma");
+  });
+
+  it("is weak for a chroma under 0.07 or a chroma share under 0.06, and auto for the rest", () => {
+    expect(statusOf(main(0.069), 1)).toBe("weak");
+    expect(statusOf(main(0.07), 1)).toBe("auto");
+    expect(statusOf(main(0.2), 0.059)).toBe("weak");
+    expect(statusOf(main(0.2), 0.06)).toBe("auto");
+    expect(statusOf(main(0.07), 0.06)).toBe("auto");
   });
 });
 

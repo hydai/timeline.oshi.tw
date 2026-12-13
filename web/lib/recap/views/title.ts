@@ -1,14 +1,74 @@
-// The title on a month's collector's card and the one line that says why the month has it (spec §9.1). A month is held against 18 rules
-// in order, and the first it meets is its title; a month that meets none has no title. A rule reads only the month's own published data
-// against the fixed numbers of `TITLE_RULES`, so no title compares a VTuber with anyone else. The same rules, in the same order, give
+// The title on the collector's card and the one line that says why the period has it (spec §9). A month is held against 18 rules
+// in order, and the first it meets is its title; a month that meets none has no title (§9.1). A rule reads only the month's own published
+// data against the fixed numbers of `TITLE_RULES`, so no title compares a VTuber with anyone else. The same rules, in the same order, give
 // the about page its list (`MONTH_TITLES`), so the page and the card cannot disagree about what earns a title.
+//
+// A year's title is its archetype (§9.2, `yearTitle`), so the names of the archetype are here as well, and the percents of its bands, which say
+// which bands have streams: the archetype card, whose view (labels.ts) imports this module, names it with the same words and shows the same percents.
 import { TITLE_RULES } from "../config";
-import { formatCount, formatHours1, monthDay, shownTenths, signOffLateness, spokenSignOff, tenthsWords, wholeHours } from "../format";
-import type { RecapDocument, StreamRef } from "../types";
-import { periodWords, type RecapContext } from "./context";
+import {
+  formatCount, formatHours1, largestRemainder, mondayIndex, monthDay, oneDecimal, shownTenths,
+  signOffLateness, spokenSignOff, tenthsWords, wholeHours,
+} from "../format";
+import type { Archetype, Cadence, RecapDocument, StreamRef, TimeAxis } from "../types";
+import { periodWords, windowStart, type RecapContext } from "./context";
 import { crossedOn, highlightText } from "./highlight";
 
-export interface RecapTitle { name: string; reason: string }
+/** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
+export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
+  morning: "晨間", afternoon: "午後", prime: "黃金時段", night: "深夜", allday: "全天候",
+};
+
+/** The names of the cadence axis. */
+export const CADENCE_NAMES: Record<Cadence, string> = { casual: "隨性", steady: "穩定", high: "高頻" };
+
+/** 「黃金時段 × 穩定」: the two axes, which is all the archetype is called. */
+export function archetypeName(archetype: Archetype): string {
+  return `${TIME_AXIS_NAMES[archetype.time]} × ${CADENCE_NAMES[archetype.cadence]}`;
+}
+
+/** The four bands of the day, in the order it goes: the time axis without 全天候, which is no band but what a channel is called when none decided. */
+const DAY_BANDS = ["morning", "afternoon", "prime", "night"] as const;
+
+/**
+ * The whole percent of the day that each band has, in the order of the day (晨間, 午後, 黃金時段, 深夜): the thousandths that the Worker wrote
+ * (`evidence.shares`) as percents that add up to 100, by the largest remainder method, the way the platform bar's do. They are the percents on the
+ * member card's bands, and `bandsStreamed` goes by the same numbers, so the card never shows 0% beside a band that a sentence names, nor a percent
+ * beside one that it leaves out.
+ */
+export function bandPercents({ evidence }: Archetype): { band: (typeof DAY_BANDS)[number]; percent: number }[] {
+  const percents = largestRemainder(DAY_BANDS.map((band) => Math.round(evidence.shares[band] * 1000)));
+  return DAY_BANDS.map((band, index) => ({ band, percent: percents[index] ?? 0 }));
+}
+
+/**
+ * What a channel that no band decided, 全天候, streams in, as a clause of a sentence. 全天候 only says that no band reached its threshold, and an
+ * operator's override sets it whatever the shares are, so a channel can have no stream in a band; the clause lists the bands that have streams.
+ * All four: 「每個時段都有播」. Some: their names in the order of the day, joined with 「、」 and with 「和」 before the last (「午後、黃金時段和深夜
+ * 都有播」, and for two 「午後和深夜都有播」). One: 「只在深夜播」. A band has streams when its whole percent (`bandPercents`) is above 0. `several` is
+ * false for the one band: all of the day is there, and a sentence that goes on to say that no band stands out (the member card's note does) would
+ * be wrong. Shares that are all 0 name no band, so the clause is 「每個時段都有播」; the Worker never writes such shares, since a stream is somewhere
+ * in the day.
+ *
+ * `list` is the names as the clause says them, without 「都有播」 (「午後、黃金時段和深夜」), for a clause that lists two or three bands: it is the text that
+ * the collector's card holds whole (`RecapTitle.keepWhole`). The clause of one band and the clause of all four list no bands, and have no `list`.
+ */
+export function bandsStreamed(archetype: Archetype): { clause: string; several: boolean; list?: string } {
+  const names = bandPercents(archetype).filter(({ percent }) => percent > 0).map(({ band }) => TIME_AXIS_NAMES[band]);
+  const [only] = names;
+  if (only !== undefined && names.length === 1) return { clause: `只在${only}播`, several: false };
+  if (names.length === 0 || names.length === DAY_BANDS.length) return { clause: "每個時段都有播", several: true };
+  const list = `${names.slice(0, -1).join("、")}和${names.at(-1)}`;
+  return { clause: `${list}都有播`, several: true, list };
+}
+
+/**
+ * A title and the one line that says why the period has it. `sticker` is the 歌回系 sticker of a year whose archetype has the karaoke flavour,
+ * which the card sticks on its photo; no other title has one. `keepWhole` is the text of `reason` that a line of the card does not break inside, which
+ * the card holds whole (NoBreakUnits' `whole`): the list of bands in the reason of a 全天候 year that names two or three, 「午後、黃金時段和深夜」, written
+ * there exactly as it stands in `reason`. Every other title has none: a month's reason, and a year's that names one band or all four, lists no bands.
+ */
+export interface RecapTitle { name: string; reason: string; sticker?: "歌回系"; keepWhole?: string }
 
 /**
  * What a rule reads: the month's document, the month as a sentence says it (「11 月」), and the latest sign-off with how many hours
@@ -69,7 +129,9 @@ function highlightOf(doc: RecapDocument, type: "debut" | "anniversary"): string 
  * printed, to one decimal, and not as raw minutes: a stream of 717 minutes is printed 「12.0 小時」 wherever the recap shows its length,
  * so it meets 「12 小時以上」 on the about page. A reader must never see a number that meets a rule while the title says it does not,
  * and the threshold and the length go through `shownTenths` so that both round the way the page does. (The hours badge holds to the
- * same principle: it counts the whole hours the headline prints.)
+ * same principle: it counts the whole hours the headline prints. The 「12 小時耐久」 badge, the marathon, does not: the Worker earns it on
+ * raw minutes, 720 of them (`badgesOf`, worker/src/recap/labels.ts), so a longest stream of 717 to 719 minutes is printed 「12.0 小時」 and
+ * has no badge. The web prints what the Worker earned.)
  */
 const printsAtLeast = (minutes: number, threshold: number): boolean => shownTenths(minutes) >= shownTenths(threshold);
 
@@ -88,15 +150,6 @@ const longestAtLeast = (minutes: number) => ({ doc }: Facts): string | null => {
  */
 const signedOffAfter = (lateness: number) => ({ signOff }: Facts): string | null =>
   signOff && signOff.late > lateness ? `最晚播到${spokenSignOff(signOff.stream)}` : null;
-
-/**
- * 0 for Monday to 6 for Sunday: where a `YYYY-MM-DD` date falls in a week that starts on Monday. It is calendar arithmetic on a date,
- * so no time zone is involved.
- */
-function mondayIndex(date: string): number {
-  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
-  return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
-}
 
 /** Saturday, counting from Monday as 0. Sunday is the day after. */
 const SATURDAY = 5;
@@ -208,11 +261,40 @@ export function monthTitle(doc: RecapDocument): RecapTitle | null {
 }
 
 /**
- * The title of the card's period: a month's is `monthTitle`. A year's is its archetype (spec §9.2), which comes with the year's recap,
- * so a year has none yet.
+ * A year's title (spec §9.2), or null. It is the archetype, 「黃金時段 × 穩定」, and its reason is how much of the time was in the band that decided
+ * it, 「六成的時間在黃金時段播」, and how many sessions a week. A channel that no band decided, 全天候, has no band to give a share of, so its
+ * reason lists the bands that have streams (`bandsStreamed`): 「午後、黃金時段和深夜都有播」, or 「每個時段都有播」 when all four have; where it lists two
+ * or three, the title says which text of the reason the list is (`keepWhole`), for the card to hold whole. The archetype is judged on a window, and a
+ * window that starts after the year's first day starts the reason with where it starts, as the platform card says it (`windowStart`): 「10 月起，六成的
+ * 時間……」. A channel that sings has the 歌回系 sticker as well.
+ *
+ * The page cannot tell why a year has no archetype: too few sessions, a window too short, or an archetype that was turned off. Such a year is 初登場
+ * when it is the year of the debut, on the day of the milestone, or of the debut badge where the VTuber hid the milestones card. Any other has no
+ * title, and the card leaves the title out (spec §7.10): better none than a wrong one, such as 隨性派 on a channel that streams a lot (hydai,
+ * 2026-12-10).
  */
+export function yearTitle(doc: RecapDocument): RecapTitle | null {
+  const { archetype } = doc;
+  if (archetype) {
+    const start = windowStart(archetype.window.from, doc.period);
+    const { clause, list } = archetype.time === "allday"
+      ? bandsStreamed(archetype)
+      : { clause: `${tenthsWords(archetype.evidence.shares[archetype.time])}的時間在${TIME_AXIS_NAMES[archetype.time]}播`, list: undefined };
+    const title: RecapTitle = {
+      name: archetypeName(archetype),
+      reason: `${start === null ? "" : `${start}，`}${clause}，平均每週 ${oneDecimal(archetype.evidence.sessionsPerWeek)} 場`,
+    };
+    if (list !== undefined) title.keepWhole = list;
+    if (archetype.flavor === "karaoke") title.sticker = "歌回系";
+    return title;
+  }
+  const debut = doc.milestones?.find((entry) => entry.type === "debut")?.date ?? doc.badges?.find((badge) => badge.id === "debut")?.from;
+  return debut ? { name: "初登場", reason: `${monthDay(debut)} 出道` } : null;
+}
+
+/** The title of the card's period: a month's is `monthTitle`, and a year's `yearTitle`. */
 export function titleOf(ctx: RecapContext): RecapTitle | null {
-  return ctx.doc.period.kind === "month" ? monthTitle(ctx.doc) : null;
+  return ctx.doc.period.kind === "month" ? monthTitle(ctx.doc) : yearTitle(ctx.doc);
 }
 
 /** The 18 titles in the order a month is held against them, each with what it takes, for the about page (spec §9.3). */

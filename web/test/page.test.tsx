@@ -1084,7 +1084,7 @@ describe("Home page", () => {
   });
 
   // The recap shows this same button inside its night look, whose own focus outline would join the ring below as a second one (the review of
-  // Task 15, M3). The recap's stylesheet takes the ring off by an attribute of the button, so the site keeps what it had: the same ring, and
+  // Task 15). The recap's stylesheet takes the ring off by an attribute of the button, so the site keeps what it had: the same ring, and
   // the attribute is all that was added.
   it("keeps the focus ring of the dismiss button of a manually shown share link, and marks the button for the recap's night look", async () => {
     const user = userEvent.setup();

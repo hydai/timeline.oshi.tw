@@ -290,7 +290,7 @@ body {
 /* The ring of a focused control in a recap (spec §6): 2 px wide and 2 px out, in the colour that the surface it is on gives it, which is
    `--surface-focus`: ink on the light surfaces, white on the dark ones. It comes before the night's ring below. The two are as specific as
    each other and neither is in a layer, so the later one wins where they meet, and the night's ring has to be it: the night is inside
-   the page's `.recap-type` in the deck's legacy cards and in the pages with no deck, and has no surface tokens to take a colour from. */
+   the page's `.recap-type` in the pages with no deck, and has no surface tokens to take a colour from. */
 .recap-type :focus-visible {
   outline: 2px solid var(--surface-focus);
   outline-offset: 2px;
@@ -334,8 +334,7 @@ body {
 
 /* A card's content area fades its last 24 px with a mask, and a mask clips an element's own outline to its border box, so a
    ring 2 px out would not show on it. This one is drawn 2 px in, over the padding that the area keeps clear of its content. A card is
-   on a surface of its own or in the night, and both are inside the page's `.recap-type`. */
-.recap-night [data-overflow]:focus-visible,
+   on a surface of its own, inside the page's `.recap-type`, and never in the night. */
 .recap-type [data-overflow]:focus-visible {
   outline-offset: -2px;
 }
@@ -362,8 +361,8 @@ body {
    `.recap-type` carries RECAP_FONT_VARIABLES (fonts.ts), which define --font-huninn and --font-nunito. A share frame sets the two
    custom properties itself, to the subsets that its image loads (SHARE_TEXT_FONT and SHARE_NUMBER_FONT in share-image.ts), so the page
    and the image read the same names. Huninn has the weight 400 and no bold: the weight is 400 everywhere, `font-synthesis: none` keeps
-   the browser from making a bold or an italic, and the elements that default to bold are set to 400 by name. The old night keeps its
-   own type until its cards are redrawn. These rules come after `.recap-night`, so that on one element they win. */
+   the browser from making a bold or an italic, and the elements that default to bold are set to 400 by name. The night, which the pages
+   with no deck keep, has its own type. These rules come after `.recap-night`, so that on one element they win. */
 .recap-type {
   --recap-text-font: var(--font-huninn), "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --recap-number-font: var(--font-nunito), var(--font-huninn), "PingFang TC", sans-serif;
@@ -380,12 +379,12 @@ body {
 }
 
 /* A share image is the card itself (spec §11), so a frame draws the card as the page does. The stage that the frames stand on is inside the
-   night's scope, which the rule above leaves alone for the sake of the share panel's title, so the `<h2>` of a redrawn card that has a weight
+   night's scope, which the rule above leaves alone for the sake of the share panel's title, so the `<h2>` of a card that has a weight
    utility, its `<strong>` and its `<th>` would compute bold there. `font-synthesis: none`, which the frame sets as well, keeps the browser from
    making a bold of Huninn, but the fonts after it in the stack, which draw what Huninn lacks, have bolds of their own. The frame has the rule
-   for itself: the same elements and the same exceptions, but for the scope. A frame of a card that is still the old night has `.recap-night`
-   for its root, and keeps the night's own look. */
-.recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *) {
+   for itself: the same elements and the same exceptions, but for the night and its scope, since no card lies on the night and no frame has
+   `.recap-night` for its root. */
+.recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label) {
   font-weight: 400;
 }
 
@@ -460,8 +459,7 @@ body {
    each surface turns it into the tokens that the bars and the cards on it read: the colour of the page and of the text, the dots, the
    progress bar lit and dark, the share button, the next button, and the focus ring. `.recap-tokens-<surface>` sets the tokens alone, for
    what only follows a card, the bars over the deck; `.recap-surface-<surface>` sets them and paints (Paper, surfaces.ts). Light and soft
-   are the VTuber's pale colours, base its own, deep its dark one, and sky the late-night card's. The night is the old look, which a card
-   has until it is redrawn (P15): the deep tokens, the dark colour under the gradient of `.recap-night`, and no dots. */
+   are the VTuber's pale colours, base its own, deep its dark one, and sky the late-night card's. */
 .recap-tokens-light,
 .recap-surface-light {
   --surface-bg: var(--recap-light);
@@ -511,9 +509,7 @@ body {
 .recap-tokens-deep,
 .recap-surface-deep,
 .recap-tokens-sky,
-.recap-surface-sky,
-.recap-tokens-night,
-.recap-surface-night {
+.recap-surface-sky {
   --surface-bg: var(--recap-deep);
   --surface-fg: #FFFFFF;
   --surface-dots: rgba(255, 255, 255, 0.07);
@@ -536,13 +532,12 @@ body {
 .recap-surface-soft,
 .recap-surface-base,
 .recap-surface-deep,
-.recap-surface-sky,
-.recap-surface-night {
+.recap-surface-sky {
   background-color: var(--surface-bg);
   color: var(--surface-fg);
 }
 
-/* A dot 3 px across every 18 px. The night has its own gradient, from `.recap-night`, which `Paper` puts on it beside its surface. */
+/* A dot 3 px across every 18 px. */
 .recap-surface-light,
 .recap-surface-soft,
 .recap-surface-base,
@@ -552,7 +547,7 @@ body {
   background-size: 18px 18px;
 }
 
-/* The city of the late night (spec §5.6, R26): two blocks that stand on the bottom edge of the sky and run to its sides, behind the bar of
+/* The city of the late night (spec §5.6): two blocks that stand on the bottom edge of the sky and run to its sides, behind the bar of
    the page and the foot of an image, over the dots and under the card. They are black at 40% on the left, over 28% of the width, and at 25%
    on the right, over the other 72%, so that they show on the sky of every palette; the right one is the tall one. The card (NightCard)
    stands its lit window on the bottom of its area, so the blocks are as high as that window needs, counted from the bottom of the paper.

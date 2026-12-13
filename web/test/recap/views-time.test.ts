@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  calendarView, dayLevel, longestView, nightView, rhythmView, stampsView,
-  type CalendarMonth, type CalendarView, type LongestView, type NightView, type RhythmView, type StampDay, type StampsView,
+  longestView, nightView, rhythmView, stampBookView, stampsView,
+  type LongestView, type NightView, type RhythmView, type StampBookView, type StampDay, type StampsView,
 } from "@/lib/recap/views/time";
-import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
+import { NAME_22, monthDocument, recapContext, twitch, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.3 to §6.5, §10 and §12 and from plan decisions 7, 8 and 9, so a
@@ -13,8 +13,6 @@ import { BANNED_WORDS, wordsOf } from "./copy-guard";
 const TWITCH_CHANNEL = "https://www.twitch.tv/mina_fictional";
 const AVATAR = "https://yt3.ggpht.com/mina-fictional=s800";
 
-/** A month as its grid lays it out: the day of the month in each cell, or null for a blank. */
-const gridOf = (month: CalendarMonth) => month.weeks.map((week) => week.map((cell) => cell?.day ?? null));
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, offset) => from + offset);
 /** 24 hours of minutes with these hours filled in. */
 function hoursOf(minutes: Record<number, number>): number[] {
@@ -36,6 +34,55 @@ describe("the rhythm card", () => {
   it("falls back to the busiest hour when the typical start is too thin", () => {
     const loose = yearDocument(); loose.rhythm!.typicalStart.share = 0.18;
     expect(rhythmView(recapContext(loose)).headline).toBe("最常在晚上 10 點播");
+  });
+
+  // Spec §8.2: the card sets who and when apart, the lead and the time large; the headline is still the sentence that a share says.
+  it("leads with who and sets the start time large, and keeps the sentence for sharing", () => {
+    expect(rhythmView(recapContext())).toMatchObject({
+      lead: "2026 年，汐月ミナ最常在", big: "晚上 9 點開台", headline: "最常在晚上 9 點開台", shareLine: "最常在晚上 9 點開台",
+      caption: "每個小時播了多久（台北時間）",
+      // What the page goes on with after the caption (UI §6.3), where a tap on a bar shows its number; an image has no tap.
+      hint: "，點長條看數字",
+      // The name that the lead carries, for the card to size the lead by (nameTier).
+      name: "汐月ミナ",
+    });
+    const half = yearDocument(); half.rhythm!.typicalStart.time = "00:30";
+    expect(rhythmView(recapContext(half))).toMatchObject({ big: "半夜 12 點半開台", headline: "最常在半夜 12 點半開台" });
+    const month = monthDocument(); month.rhythm = yearDocument().rhythm;
+    expect(rhythmView(recapContext(month)).lead).toBe("11 月，汐月ミナ最常在");
+  });
+
+  // Spec §8.2: the hands show the time the headline names, and the moon is beside the clock from 18:00 until 05:00, the sun the rest of the day.
+  it("sets the clock to the headline's time, with a moon from 6 pm to 5 am and a sun otherwise", () => {
+    const clockAt = (time: string) => {
+      const doc = yearDocument(); doc.rhythm!.typicalStart.time = time;
+      return rhythmView(recapContext(doc)).clock;
+    };
+    expect(rhythmView(recapContext()).clock).toEqual({ hour: 21, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 9 點" });
+    expect(clockAt("21:30")).toEqual({ hour: 21, minute: 30, night: true, ariaLabel: "鬧鐘指著晚上 9 點半" });
+    expect(clockAt("18:00")).toEqual({ hour: 18, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 6 點" });
+    expect(clockAt("17:30")).toEqual({ hour: 17, minute: 30, night: false, ariaLabel: "鬧鐘指著下午 5 點半" });
+    expect(clockAt("05:00")).toEqual({ hour: 5, minute: 0, night: false, ariaLabel: "鬧鐘指著清晨 5 點" });
+    expect(clockAt("04:30")).toEqual({ hour: 4, minute: 30, night: true, ariaLabel: "鬧鐘指著半夜 4 點半" });
+    expect(clockAt("00:30")).toEqual({ hour: 0, minute: 30, night: true, ariaLabel: "鬧鐘指著半夜 12 點半" });
+    expect(clockAt("12:00")).toEqual({ hour: 12, minute: 0, night: false, ariaLabel: "鬧鐘指著中午 12 點" });
+  });
+
+  // The edge year's typical start is the start of 12% of its sessions, under the 20% that the headline needs (decision 8).
+  it("falls back to the busiest hour, 「晚上 10 點播」, when the starts are scattered", () => {
+    expect(rhythmView(recapContext(yearEdgeDocument()))).toMatchObject({
+      lead: "2026 年，汐月ミナ最常在", big: "晚上 10 點播", headline: "最常在晚上 10 點播", shareLine: "最常在晚上 10 點播",
+      clock: { hour: 22, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 10 點" },
+      peakHour: 22, peakNote: "晚上 10 點播最多",
+    });
+    // The busiest hour stands on the hour, whatever the typical start's minutes were, and an hour of the day takes the sun.
+    const day = yearDocument(); day.rhythm!.typicalStart = { time: "13:30", sessions: 10, share: 0.05 }; day.rhythm!.byHour = hoursOf({ 13: 3000, 14: 600 });
+    expect(rhythmView(recapContext(day))).toMatchObject({
+      big: "下午 1 點播", clock: { hour: 13, minute: 0, night: false, ariaLabel: "鬧鐘指著下午 1 點" },
+    });
+    // A typical start that is not a time of day is no headline, and the clock falls back with it.
+    const broken = yearDocument(); broken.rhythm!.typicalStart.time = "";
+    expect(rhythmView(recapContext(broken))).toMatchObject({ big: "晚上 10 點播", clock: { hour: 22, minute: 0, night: true, ariaLabel: "鬧鐘指著晚上 10 點" } });
   });
 
   it("names two weekdays that tie, and none when three or more do", () => {
@@ -182,290 +229,8 @@ describe("the rhythm card", () => {
   });
 });
 
-describe("the calendar card of a year", () => {
-  it("names the longest streak and the busiest month", () => {
-    const cal = calendarView(recapContext());
-    expect(cal).toMatchObject({ label: "年曆", headline: "最長連續開了 14 天",
-      sub: "3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。" });
-    const noTwitch = yearDocument(); noTwitch.coverage.twitch = null;
-    expect(calendarView(recapContext(noTwitch)).sub).toBe("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。");
-    expect(cal.months).toHaveLength(12);
-    expect(cal.months[9]).toMatchObject({ label: "10 月", badge: "22 場" });
-  });
-
-  it("lays a month out from Sunday, colors each day by its hours, and outlines the streak", () => {
-    const cal = calendarView(recapContext());
-    const march = cal.months[2]!.weeks.flat().filter(Boolean);
-    expect(march.find((d) => d!.date === "2026-03-05")).toMatchObject({ streak: true, tip: "3/5（四）· 4.2 小時", level: 3 });   // 3 to under 4.5 hours
-    expect(march.find((d) => d!.date === "2026-03-16")).toMatchObject({ streak: false, level: 0 });
-    expect(cal.months[2]!.weeks[0]!.slice(0, 1)).toEqual([expect.objectContaining({ date: "2026-03-01" })]);   // 3/1 is a Sunday
-  });
-
-  it("colors a day by the hours it ran", () => {
-    expect([dayLevel(0), dayLevel(119), dayLevel(120), dayLevel(180), dayLevel(270), dayLevel(480)]).toEqual([0, 1, 2, 3, 4, 5]);
-  });
-
-  it("gives the headline to the busiest month when the longest streak is under three days", () => {
-    const brief = yearDocument(); brief.calendar!.streak = { days: 2, from: "2026-04-01", to: "2026-04-02" }; brief.coverage.twitch = null;
-    expect(calendarView(recapContext(brief))).toMatchObject({ headline: "10 月開得最多，有 22 場", sub: "這一年有 168 天開台。" });
-  });
-
-  it("is the view of the calendar card, and its headline is what the share text says", () => {
-    const cal = calendarView(recapContext());
-    expect(cal.id).toBe("calendar");
-    expect(cal.shareLine).toBe("最長連續開了 14 天");
-    const brief = yearDocument(); brief.calendar!.streak = { days: 2, from: "2026-04-01", to: "2026-04-02" };
-    expect(calendarView(recapContext(brief)).shareLine).toBe("10 月開得最多，有 22 場");
-  });
-
-  it("puts the streak in the headline from three days on", () => {
-    const three = yearDocument(); three.calendar!.streak = { days: 3, from: "2026-04-06", to: "2026-04-08" };
-    expect(calendarView(recapContext(three))).toMatchObject({
-      headline: "最長連續開了 3 天", sub: "4/6 到 4/8 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。",
-    });
-    const two = yearDocument(); two.calendar!.streak = { days: 2, from: "2026-04-06", to: "2026-04-07" };
-    expect(calendarView(recapContext(two)).headline).toBe("10 月開得最多，有 22 場");
-  });
-
-  it("adds the Twitch note to the line that gives the busiest month, wherever it stands", () => {
-    const brief = yearDocument(); brief.calendar!.streak = { days: 2, from: "2026-04-01", to: "2026-04-02" };
-    expect(calendarView(recapContext(brief)).sub).toBe("這一年有 168 天開台。Twitch 從 10/1 起才算進來。");
-  });
-
-  it("adds the Twitch note only when Twitch starts late and the busiest month is not before it", () => {
-    const note = (from: string, byMonth?: [number, number][]) => {
-      const doc = yearDocument(); doc.coverage.twitch = { from };
-      if (byMonth) doc.calendar!.byMonth = byMonth;
-      return calendarView(recapContext(doc)).sub;
-    };
-    const sessions = [12, 13, 15, 14, 16, 15, 14, 17, 16, 22, 14, 14].map((count): [number, number] => [count, 1000]);
-    // October is the busiest month, so a start in September, in October, or on the last day of October counts.
-    expect(note("2026-09-01")).toBe("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 9/1 起才算進來。");
-    expect(note("2026-10-01")).toBe("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/1 起才算進來。");
-    expect(note("2026-10-31")).toBe("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。Twitch 從 10/31 起才算進來。");
-    // A start in November is after the busiest month: nothing in October lacks Twitch.
-    expect(note("2026-11-01")).toBe("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。");
-    // Covered from the first day of the period, so there is nothing to explain.
-    expect(note("2026-01-01")).toBe("3/2 到 3/15 天天開台。10 月開得最多，有 22 場。");
-    // The busiest month is August, which is before October: no note, though Twitch starts late.
-    const august = [...sessions]; august[7] = [22, 1000];
-    august[9] = [20, 1000];
-    expect(note("2026-10-01", august)).toBe("3/2 到 3/15 天天開台。8 月開得最多，有 22 場。");
-    // The busiest month is December, after October: the note stays.
-    const december = [...sessions]; december[9] = [14, 1000]; december[11] = [23, 1000];
-    expect(note("2026-10-01", december)).toBe("3/2 到 3/15 天天開台。12 月開得最多，有 23 場。Twitch 從 10/1 起才算進來。");
-  });
-
-  it("takes the earlier month when two months have the most sessions", () => {
-    const tied = yearDocument();
-    tied.calendar!.byMonth = [[12, 100], [13, 100], [15, 100], [14, 100], [16, 100], [15, 100], [14, 100], [22, 100], [16, 100], [22, 100], [14, 100], [14, 100]];
-    const cal = calendarView(recapContext(tied));
-    expect(cal.sub).toBe("3/2 到 3/15 天天開台。8 月開得最多，有 22 場。");   // August, so Twitch from October is not an issue
-    expect(cal.months.map((month) => month.badge)).toEqual([null, null, null, null, null, null, null, "22 場", null, null, null, null]);
-  });
-
-  it("marks only the busiest month with its sessions", () => {
-    const { months } = calendarView(recapContext());
-    expect(months.map((month) => month.badge)).toEqual([null, null, null, null, null, null, null, null, null, "22 場", null, null]);
-    expect(months.map((month) => month.label)).toEqual(range(1, 12).map((month) => `${month} 月`));
-    expect(months.map((month) => month.month)).toEqual(range(1, 12));
-  });
-
-  it("holds the sessions and minutes of each month", () => {
-    const { months } = calendarView(recapContext());
-    expect(months.map((month) => month.sessions)).toEqual([12, 13, 15, 14, 16, 15, 14, 17, 16, 22, 14, 14]);
-    expect(months.map((month) => month.minutes)).toEqual([1554, 2250, 3258, 2376, 2580, 2886, 1920, 3126, 2736, 3552, 2034, 2448]);
-  });
-
-  it("lists every month in the table the screen reader gets", () => {
-    const { table } = calendarView(recapContext());
-    expect(table).toEqual([
-      { month: "1 月", sessions: "12 場", hours: "25 小時" }, { month: "2 月", sessions: "13 場", hours: "37 小時" },
-      { month: "3 月", sessions: "15 場", hours: "54 小時" }, { month: "4 月", sessions: "14 場", hours: "39 小時" },
-      { month: "5 月", sessions: "16 場", hours: "43 小時" }, { month: "6 月", sessions: "15 場", hours: "48 小時" },
-      { month: "7 月", sessions: "14 場", hours: "32 小時" }, { month: "8 月", sessions: "17 場", hours: "52 小時" },
-      { month: "9 月", sessions: "16 場", hours: "45 小時" }, { month: "10 月", sessions: "22 場", hours: "59 小時" },
-      { month: "11 月", sessions: "14 場", hours: "33 小時" }, { month: "12 月", sessions: "14 場", hours: "40 小時" },
-    ]);
-  });
-
-  it("writes the table's counts with a comma and its hours whole", () => {
-    const doc = yearDocument(); doc.calendar!.byMonth = [[1234, 66000], [1, 40], [0, 0], ...yearDocument().calendar!.byMonth!.slice(3)];
-    const { table } = calendarView(recapContext(doc));
-    expect(table!.slice(0, 3)).toEqual([
-      { month: "1 月", sessions: "1,234 場", hours: "1,100 小時" },
-      { month: "2 月", sessions: "1 場", hours: "不到 1 小時" },
-      { month: "3 月", sessions: "0 場", hours: "0 小時" },
-    ]);
-  });
-
-  it("lays every month out in weeks of seven that start on Sunday, with blanks around the month", () => {
-    const { months } = calendarView(recapContext());
-    // January starts on a Thursday and ends on a Saturday.
-    expect(gridOf(months[0]!)).toEqual([
-      [null, null, null, null, 1, 2, 3], range(4, 10), range(11, 17), range(18, 24), range(25, 31)]);
-    // February starts on a Sunday and has four whole weeks: no blanks at all.
-    expect(gridOf(months[1]!)).toEqual([range(1, 7), range(8, 14), range(15, 21), range(22, 28)]);
-    // March starts on a Sunday, and the 31st is a Tuesday.
-    expect(gridOf(months[2]!)).toEqual([range(1, 7), range(8, 14), range(15, 21), range(22, 28), [29, 30, 31, null, null, null, null]]);
-    // August starts on a Saturday: six blanks before the 1st, and the last week holds the 30th and the 31st.
-    expect(gridOf(months[7]!)).toEqual([
-      [null, null, null, null, null, null, 1], range(2, 8), range(9, 15), range(16, 22), range(23, 29), [30, 31, null, null, null, null, null]]);
-    // December starts on a Tuesday.
-    expect(gridOf(months[11]!)).toEqual([
-      [null, null, 1, 2, 3, 4, 5], range(6, 12), range(13, 19), range(20, 26), [27, 28, 29, 30, 31, null, null]]);
-  });
-
-  it("holds every day of the year once, in order, and every week has seven cells", () => {
-    const { months } = calendarView(recapContext());
-    const cells = months.flatMap((month) => month.weeks.flat());
-    for (const month of months) for (const week of month.weeks) expect(week).toHaveLength(7);
-    const dates = cells.flatMap((cell) => (cell ? [cell.date] : []));
-    const year = Array.from({ length: 365 }, (_, offset) => new Date(Date.UTC(2026, 0, 1 + offset)).toISOString().slice(0, 10));
-    expect(dates).toEqual(year);
-    // Blanks only pad the first and the last week of a month.
-    for (const month of months) {
-      const flat = month.weeks.flat();
-      const first = flat.findIndex((cell) => cell !== null);
-      const last = flat.length - 1 - [...flat].reverse().findIndex((cell) => cell !== null);
-      expect(flat.slice(first, last + 1).every((cell) => cell !== null)).toBe(true);
-      expect(first).toBeLessThan(7);
-      expect(flat.length - 1 - last).toBeLessThan(7);
-    }
-  });
-
-  it("holds a day's date, number, color level, streak flag and tip", () => {
-    const { months } = calendarView(recapContext());
-    const day = (month: number, date: string) => months[month - 1]!.weeks.flat().find((cell) => cell?.date === date);
-    expect(day(3, "2026-03-05")).toEqual({ date: "2026-03-05", day: 5, level: 3, streak: true, tip: "3/5（四）· 4.2 小時" });
-    expect(day(8, "2026-08-15")).toEqual({ date: "2026-08-15", day: 15, level: 5, streak: false, tip: "8/15（六）· 13.2 小時" });
-    expect(day(3, "2026-03-01")).toEqual({ date: "2026-03-01", day: 1, level: 0, streak: false, tip: "3/1（日）· 沒開台" });
-    expect(day(3, "2026-03-16")).toEqual({ date: "2026-03-16", day: 16, level: 0, streak: false, tip: "3/16（一）· 沒開台" });
-    expect(day(1, "2026-01-01")).toEqual({ date: "2026-01-01", day: 1, level: 2, streak: false, tip: "1/1（四）· 2.2 小時" });
-    expect(day(10, "2026-10-17")).toMatchObject({ level: 5, tip: "10/17（六）· 9.6 小時" });
-    expect(day(12, "2026-12-31")).toMatchObject({ level: 4, tip: "12/31（四）· 4.5 小時" });
-  });
-
-  it("outlines exactly the days of the streak", () => {
-    const { months } = calendarView(recapContext());
-    const flagged = months.flatMap((month) => month.weeks.flat()).flatMap((cell) => (cell?.streak ? [cell.date] : []));
-    expect(flagged).toEqual(range(2, 15).map((day) => `2026-03-${String(day).padStart(2, "0")}`));
-  });
-
-  it("outlines a streak that runs over a month's end in both months", () => {
-    const doc = yearDocument(); doc.calendar!.streak = { days: 5, from: "2026-04-29", to: "2026-05-03" };
-    const { months } = calendarView(recapContext(doc));
-    const flagged = (month: number) => months[month - 1]!.weeks.flat().flatMap((cell) => (cell?.streak ? [cell.day] : []));
-    expect(flagged(4)).toEqual([29, 30]);
-    expect(flagged(5)).toEqual([1, 2, 3]);
-  });
-
-  it("outlines a streak of two days, but a lone day is not a streak", () => {
-    const flagged = (streak: { days: number; from: string; to: string }) => {
-      const doc = yearDocument(); doc.calendar!.streak = streak;
-      return calendarView(recapContext(doc)).months.flatMap((month) => month.weeks.flat()).flatMap((cell) => (cell?.streak ? [cell.date] : []));
-    };
-    expect(flagged({ days: 2, from: "2026-04-01", to: "2026-04-02" })).toEqual(["2026-04-01", "2026-04-02"]);
-    expect(flagged({ days: 1, from: "2026-04-02", to: "2026-04-02" })).toEqual([]);
-  });
-
-  it("colors a day by where its minutes fall between the thresholds", () => {
-    const levels = [0, 1, 59, 60, 119, 120, 121, 179, 180, 181, 269, 270, 271, 479, 480, 481, 1500].map(dayLevel);
-    expect(levels).toEqual([0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]);
-  });
-
-  it("colors a day with no valid minutes as no stream", () => {
-    expect([dayLevel(-30), dayLevel(Number.NaN)]).toEqual([0, 0]);
-  });
-
-  it("drops the busiest month and the table when the document has no monthly counts", () => {
-    const doc = yearDocument(); doc.calendar!.byMonth = null;
-    const cal = calendarView(recapContext(doc));
-    expect(cal.table).toBeNull();
-    expect(cal.months).toHaveLength(12);
-    expect(cal.months.map((month) => [month.badge, month.sessions, month.minutes])).toEqual(Array.from({ length: 12 }, () => [null, null, null]));
-    expect(cal).toMatchObject({ headline: "最長連續開了 14 天", sub: "3/2 到 3/15 天天開台。" });
-    const short = yearDocument(); short.calendar!.byMonth = null; short.calendar!.streak = { days: 2, from: "2026-04-01", to: "2026-04-02" };
-    expect(calendarView(recapContext(short))).toMatchObject({ headline: "這一年有 168 天開台", sub: null });
-  });
-
-  it("names no busiest month when no month has a stream", () => {
-    const doc = yearDocument(); doc.calendar!.byMonth = Array.from({ length: 12 }, (): [number, number] => [0, 0]);
-    expect(calendarView(recapContext(doc)).months.every((month) => month.badge === null)).toBe(true);
-    expect(calendarView(recapContext(doc)).sub).toBe("3/2 到 3/15 天天開台。");
-  });
-
-  it("has nothing to show without a calendar block", () => {
-    const none = yearDocument(); none.calendar = null;
-    expect(() => calendarView(recapContext(none))).toThrow("recap card calendar has no data");
-  });
-});
-
-describe("the calendar card of a month", () => {
-  it("names the longest streak", () => {
-    const monthCal = calendarView(recapContext(monthDocument()));
-    expect(monthCal).toMatchObject({ label: "月曆", headline: "最長連續開了 8 天", sub: "11/14 到 11/21 天天開台。", table: null });
-    expect(monthCal.months).toHaveLength(1);
-  });
-
-  it("names the days that ran when the streak is under three days", () => {
-    const choppy = monthDocument(); choppy.calendar!.streak = { days: 2, from: "2026-11-03", to: "2026-11-04" };
-    expect(calendarView(recapContext(choppy))).toMatchObject({ headline: "11 月有 17 天開台", sub: null });   // UI §10
-  });
-
-  it("is the view of the calendar card, and its headline is what the share text says", () => {
-    const month = calendarView(recapContext(monthDocument()));
-    expect(month.id).toBe("calendar");
-    expect(month.shareLine).toBe("最長連續開了 8 天");
-    const choppy = monthDocument(); choppy.calendar!.streak = { days: 1, from: "2026-11-03", to: "2026-11-03" };
-    expect(calendarView(recapContext(choppy)).shareLine).toBe("11 月有 17 天開台");
-  });
-
-  it("writes the month's own number, and counts the days from the totals", () => {
-    const december = monthDocument();
-    december.period = { id: "2026-12", kind: "month", from: "2026-12-01", to: "2026-12-31", tz: "Asia/Taipei", state: "frozen" };
-    december.calendar = { dayMinutes: new Array<number>(31).fill(0), byMonth: null, streak: { days: 1, from: "2026-12-09", to: "2026-12-09" } };
-    december.totals.activeDays = 9;
-    const cal = calendarView(recapContext(december));
-    expect(cal).toMatchObject({ headline: "12 月有 9 天開台", sub: null });
-    expect(cal.months[0]).toMatchObject({ month: 12, label: "12 月" });
-    // December starts on a Tuesday.
-    expect(gridOf(cal.months[0]!)[0]).toEqual([null, null, 1, 2, 3, 4, 5]);
-  });
-
-  it("holds the month's one grid, with no badge and no counts of its own", () => {
-    const [month, ...rest] = calendarView(recapContext(monthDocument())).months;
-    expect(rest).toEqual([]);
-    expect(month).toMatchObject({ month: 11, label: "11 月", badge: null, sessions: null, minutes: null });
-    // November starts on a Sunday and ends on a Monday.
-    expect(gridOf(month!)).toEqual([range(1, 7), range(8, 14), range(15, 21), range(22, 28), [29, 30, null, null, null, null, null]]);
-  });
-
-  it("colors each day, tips it, and outlines the days of the streak", () => {
-    const [month] = calendarView(recapContext(monthDocument())).months;
-    const cells = month!.weeks.flat().filter((cell) => cell !== null);
-    expect(cells).toHaveLength(30);
-    const day = (date: string) => cells.find((cell) => cell.date === date);
-    expect(day("2026-11-22")).toEqual({ date: "2026-11-22", day: 22, level: 5, streak: false, tip: "11/22（日）· 8.0 小時" });
-    expect(day("2026-11-16")).toEqual({ date: "2026-11-16", day: 16, level: 4, streak: true, tip: "11/16（一）· 4.5 小時" });
-    expect(day("2026-11-01")).toMatchObject({ level: 2, tip: "11/1（日）· 2.0 小時" });
-    expect(day("2026-11-02")).toEqual({ date: "2026-11-02", day: 2, level: 0, streak: false, tip: "11/2（一）· 沒開台" });
-    expect(cells.filter((cell) => cell.streak).map((cell) => cell.day)).toEqual(range(14, 21));
-  });
-
-  it("adds no Twitch note, since a month has no busiest month to explain", () => {
-    const doc = monthDocument(); doc.coverage.twitch = { from: "2026-11-15" };
-    expect(calendarView(recapContext(doc)).sub).toBe("11/14 到 11/21 天天開台。");
-  });
-
-  it("has nothing to show without a calendar block", () => {
-    const none = monthDocument(); none.calendar = null;
-    expect(() => calendarView(recapContext(none))).toThrow("recap card calendar has no data");
-  });
-});
-
 // The stamp card is what a month's calendar is in the deck (spec §7.5): a stamp on each day that was streamed, a band under the longest
-// streak and a ring round the busiest day. A year keeps its calendar. Every expected string is written out by hand from the spec and the
+// streak and a ring round the busiest day. A year's is its stamp book (below). Every expected string is written out by hand from the spec and the
 // fixture, 汐月ミナ's 2026-11: 17 days streamed, the streak 11/14 to 11/21, and 11/22 the busiest day with 8 hours in one stream.
 describe("the stamp card of a month", () => {
   const stamps = (doc = monthDocument()) => stampsView(recapContext(doc));
@@ -493,7 +258,7 @@ describe("the stamp card of a month", () => {
     });
   });
 
-  // R23: the card sets its title bar by the width of the name, which is the name alone and not the title that it is part of.
+  // The card sets its title bar by the width of the name, which is the name alone and not the title that it is part of.
   it("holds the name of the VTuber that the title says, for the card to set the title by its width", () => {
     expect(stamps().name).toBe("汐月ミナ");
     const doc = monthDocument();
@@ -624,9 +389,199 @@ describe("the stamp card of a month", () => {
     const none = monthDocument(); none.calendar = null;
     expect(() => stamps(none)).toThrow("recap card calendar has no data");
   });
+});
 
-  it("leaves the calendar view of a month, which a test or a share may still ask for, as it is", () => {
-    expect(calendarView(recapContext(monthDocument()))).toMatchObject({ label: "月曆", headline: "最長連續開了 8 天" });
+// The stamp book is what a year's calendar is in the deck (spec §8.3): a row for each month and a dot for each day, stamped when the day was
+// streamed, a band under the longest streak and a ring round the busiest day, with the busiest day and the busiest month said under it. It
+// shares its words with the month's stamp card. Every expected string is written out by hand from the spec and the fixture, 汐月ミナ's 2026:
+// 168 days streamed, the streak 3/2 to 3/15, 8/15 the busiest day with 13.2 hours in two streams, October the busiest month with 22 streams,
+// and Twitch counted from 10/1.
+describe("the stamp book of a year", () => {
+  const book = (doc = yearDocument()) => stampBookView(recapContext(doc));
+  const daysOf = (view: StampBookView) => view.rows.flatMap((row) => row.days);
+  /** The dates of the days that carry this mark. */
+  const marked = (view: StampBookView, mark: "stamped" | "streak" | "busiest" | "covered") => daysOf(view).filter((day) => day[mark]).map((day) => day.date);
+  /** The date of a day of 2026, by its month and its day of the month. */
+  const on = (month: number, day: number) => `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  it("says the days that were streamed, who they belong to, and where the book is dated, in the words of the month's stamp card", () => {
+    expect(book()).toMatchObject({
+      id: "calendar", variant: "book", label: "集點冊", headline: "2026 年有 168 天開台", shareLine: "2026 年有 168 天開台",
+      ariaLabel: "2026 年有 168 天開台", lead: "2026 年，汐月ミナ有", days: "168", unit: "天開台", streak: "3/2 到 3/15 連開 14 天",
+      title: "汐月ミナ 集點冊", stamp: "2026", name: "汐月ミナ",
+    });
+  });
+
+  // The card sets its title bar and its lead by the width of the name, which is the name alone and not the title or the lead that it is part of.
+  it("holds the name of the VTuber that the title and the lead say, for the card to set them by its width", () => {
+    const doc = yearDocument();
+    doc.channel.displayName = NAME_22;
+    expect(book(doc)).toMatchObject({ name: NAME_22, title: `${NAME_22} 集點冊`, lead: `2026 年，${NAME_22}有` });
+  });
+
+  it("lays the year out a month to a row, a dot to a day, from 1/1", () => {
+    const view = book();
+    expect(view.rows.map((row) => [row.month, row.label, row.days.length])).toEqual([
+      [1, "1 月", 31], [2, "2 月", 28], [3, "3 月", 31], [4, "4 月", 30], [5, "5 月", 31], [6, "6 月", 30],
+      [7, "7 月", 31], [8, "8 月", 31], [9, "9 月", 30], [10, "10 月", 31], [11, "11 月", 30], [12, "12 月", 31],
+    ]);
+    // Each row runs from the 1st of its month, a day to a dot, and February has its 28 days.
+    view.rows.forEach((row) => expect(row.days.map((day) => day.date), row.label).toEqual(range(1, row.days.length).map((day) => on(row.month, day))));
+    expect(daysOf(view)).toHaveLength(365);
+    expect(daysOf(view)[0]!.date).toBe("2026-01-01");
+    expect(daysOf(view).at(-1)!.date).toBe("2026-12-31");
+  });
+
+  it("holds the date of every day and which of its marks it has", () => {
+    const day = (date: string) => daysOf(book()).find((candidate) => candidate.date === date);
+    expect(day("2026-01-01")).toEqual({ date: "2026-01-01", stamped: true, streak: false, busiest: false, covered: true });
+    expect(day("2026-01-02")).toEqual({ date: "2026-01-02", stamped: false, streak: false, busiest: false, covered: true });
+    expect(day("2026-03-05")).toEqual({ date: "2026-03-05", stamped: true, streak: true, busiest: false, covered: true });
+    expect(day("2026-08-15")).toEqual({ date: "2026-08-15", stamped: true, streak: false, busiest: true, covered: true });
+  });
+
+  it("stamps the days that have minutes, and only those", () => {
+    const view = book();
+    expect(marked(view, "stamped")).toHaveLength(168);
+    expect(view.rows[0]!.days.filter((day) => day.stamped).map((day) => day.date)).toEqual([1, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30].map((day) => on(1, day)));
+  });
+
+  it("bands the longest streak from 2 days and names it in a pill from 3", () => {
+    expect(marked(book(), "streak")).toEqual(range(2, 15).map((day) => on(3, day)));
+    const three = yearDocument(); three.calendar!.streak = { days: 3, from: "2026-04-06", to: "2026-04-08" };
+    expect(book(three).streak).toBe("4/6 到 4/8 連開 3 天");
+    expect(marked(book(three), "streak")).toEqual([on(4, 6), on(4, 7), on(4, 8)]);
+    // Under three days there is no pill, but two days in a row are still a streak, as they are on the month's stamp card.
+    const two = yearDocument(); two.calendar!.streak = { days: 2, from: "2026-04-06", to: "2026-04-07" };
+    expect(book(two).streak).toBeNull();
+    expect(marked(book(two), "streak")).toEqual([on(4, 6), on(4, 7)]);
+    // A lone day is no streak.
+    const one = yearDocument(); one.calendar!.streak = { days: 1, from: "2026-04-06", to: "2026-04-06" };
+    expect(book(one).streak).toBeNull();
+    expect(marked(book(one), "streak")).toEqual([]);
+  });
+
+  it("bands a streak that runs over a month's end in both of its rows", () => {
+    const doc = yearDocument(); doc.calendar!.streak = { days: 4, from: "2026-03-30", to: "2026-04-02" };
+    const view = book(doc);
+    expect(view.streak).toBe("3/30 到 4/2 連開 4 天");
+    expect(view.rows[2]!.days.filter((day) => day.streak).map((day) => day.date)).toEqual([on(3, 30), on(3, 31)]);
+    expect(view.rows[3]!.days.filter((day) => day.streak).map((day) => day.date)).toEqual([on(4, 1), on(4, 2)]);
+  });
+
+  it("rings the busiest day and says it, then the busiest month with Twitch's start under it", () => {
+    const view = book();
+    expect(view.busiest).toBe("8/15 播最久，2 場加起來 13.2 小時");
+    expect(marked(view, "busiest")).toEqual(["2026-08-15"]);
+    expect(view.month).toBe("10 月開得最多，有 22 場。");
+    expect(view.twitchNote).toBe("Twitch 從 10/1 起才算進來。");
+    // A busiest day of one stream says how long it ran.
+    const single = yearDocument(); single.records!.busiestDay = { date: "2026-10-17", minutes: 576, sessions: 1 };
+    expect(book(single).busiest).toBe("10/17 播最久，播了 9.6 小時");
+    expect(marked(book(single), "busiest")).toEqual(["2026-10-17"]);
+  });
+
+  // The rules of the calendar that the book replaces (decision 7): Twitch is in the data only from `coverage.twitch.from`, so a busiest month on
+  // or after the month it starts in may owe its lead to it. Before that, or with Twitch covered from 1/1 or not at all, there is nothing to say.
+  it("adds the Twitch note only when Twitch starts late and the busiest month is not before it", () => {
+    const sentences = (twitch: string | null, byMonth?: [number, number][]) => {
+      const doc = yearDocument(); doc.coverage.twitch = twitch === null ? null : { from: twitch };
+      if (byMonth) doc.calendar!.byMonth = byMonth;
+      const view = book(doc);
+      return [view.month, view.twitchNote];
+    };
+    // October is the busiest month, so a start in September, in October, or on the last day of October counts.
+    expect(sentences("2026-09-01")).toEqual(["10 月開得最多，有 22 場。", "Twitch 從 9/1 起才算進來。"]);
+    expect(sentences("2026-10-01")).toEqual(["10 月開得最多，有 22 場。", "Twitch 從 10/1 起才算進來。"]);
+    expect(sentences("2026-10-31")).toEqual(["10 月開得最多，有 22 場。", "Twitch 從 10/31 起才算進來。"]);
+    // A start in November is after the busiest month, and one on 1/1 or none at all leaves nothing out.
+    expect(sentences("2026-11-01")).toEqual(["10 月開得最多，有 22 場。", null]);
+    expect(sentences("2026-01-01")).toEqual(["10 月開得最多，有 22 場。", null]);
+    expect(sentences(null)).toEqual(["10 月開得最多，有 22 場。", null]);
+    const sessions = [12, 13, 15, 14, 16, 15, 14, 17, 16, 22, 14, 14].map((count): [number, number] => [count, 1000]);
+    // The busiest month is August, which is before October: no note, though Twitch starts late.
+    const august = [...sessions]; august[7] = [22, 1000]; august[9] = [20, 1000];
+    expect(sentences("2026-10-01", august)).toEqual(["8 月開得最多，有 22 場。", null]);
+    // The busiest month is December, after October: the note stays.
+    const december = [...sessions]; december[9] = [14, 1000]; december[11] = [23, 1000];
+    expect(sentences("2026-10-01", december)).toEqual(["12 月開得最多，有 23 場。", "Twitch 從 10/1 起才算進來。"]);
+  });
+
+  it("takes the earlier month when two months have the most sessions", () => {
+    const tied = yearDocument();
+    tied.calendar!.byMonth = [[12, 100], [13, 100], [15, 100], [14, 100], [16, 100], [15, 100], [14, 100], [22, 100], [16, 100], [22, 100], [14, 100], [14, 100]];
+    // August, so Twitch from October has nothing to do with it.
+    expect(book(tied)).toMatchObject({ month: "8 月開得最多，有 22 場。", twitchNote: null });
+  });
+
+  it("names no busiest month, and so no Twitch note, when no month has a stream", () => {
+    const doc = yearDocument(); doc.calendar!.byMonth = Array.from({ length: 12 }, (): [number, number] => [0, 0]);
+    expect(book(doc)).toMatchObject({ month: null, twitchNote: null, busiest: "8/15 播最久，2 場加起來 13.2 小時" });
+  });
+
+  // Review Focus 1: the busiest day is `records.busiestDay`, so a year whose VTuber hid the records card has no ring and no line for it. The rest
+  // of the book is there.
+  it("leaves out the ring and the busiest line when the records card is hidden", () => {
+    const view = book(yearEdgeDocument());
+    expect(view.busiest).toBeNull();
+    expect(marked(view, "busiest")).toEqual([]);
+    expect(view).toMatchObject({
+      headline: "2026 年有 157 天開台", days: "157", streak: "3/2 到 3/15 連開 14 天", month: "10 月開得最多，有 22 場。", twitchNote: "Twitch 從 10/1 起才算進來。",
+    });
+    expect(marked(view, "stamped")).toHaveLength(157);
+  });
+
+  // Review Focus 1: a day before `coverage.youtube.from` is not one without a stream, it is one that nobody counted. It keeps its place in its
+  // row, so that the days after it stand under their dates, and it is not covered: the card draws no dot for it.
+  it("draws no dot for a day before the channel's coverage starts", () => {
+    const edge = book(yearEdgeDocument());
+    const january = edge.rows[0]!;
+    expect(january.days).toHaveLength(31);
+    expect(january.days.filter((day) => day.covered)).toEqual([]);
+    expect(edge.rows[1]!.days[0]).toEqual({ date: "2026-02-01", stamped: false, streak: false, busiest: false, covered: true });
+    expect(marked(edge, "covered")).toHaveLength(365 - 31);
+    // Coverage that starts within a month: the day it starts is covered, and the day before it is not.
+    const doc = yearEdgeDocument(); doc.coverage.youtube.from = "2026-02-10";
+    doc.calendar!.dayMinutes.fill(0, 31, 40); // 2/1 to 2/9
+    const february = book(doc).rows[1]!;
+    expect(february.days.filter((day) => !day.covered).map((day) => day.date)).toEqual(range(1, 9).map((day) => on(2, day)));
+    expect(february.days[9]).toMatchObject({ date: "2026-02-10", covered: true });
+    // A year covered from 1/1 has every day covered.
+    expect(marked(book(), "covered")).toHaveLength(365);
+  });
+
+  it("lists every month in the table the screen reader gets, with its sessions and its hours", () => {
+    expect(book().table).toEqual([
+      { month: "1 月", sessions: "12 場", hours: "25 小時" }, { month: "2 月", sessions: "13 場", hours: "37 小時" },
+      { month: "3 月", sessions: "15 場", hours: "54 小時" }, { month: "4 月", sessions: "14 場", hours: "39 小時" },
+      { month: "5 月", sessions: "16 場", hours: "43 小時" }, { month: "6 月", sessions: "15 場", hours: "48 小時" },
+      { month: "7 月", sessions: "14 場", hours: "32 小時" }, { month: "8 月", sessions: "17 場", hours: "52 小時" },
+      { month: "9 月", sessions: "16 場", hours: "45 小時" }, { month: "10 月", sessions: "22 場", hours: "59 小時" },
+      { month: "11 月", sessions: "14 場", hours: "33 小時" }, { month: "12 月", sessions: "14 場", hours: "40 小時" },
+    ]);
+  });
+
+  it("writes the table's counts with a comma and its hours whole", () => {
+    const doc = yearDocument(); doc.calendar!.byMonth = [[1234, 66000], [1, 40], [0, 0], ...yearDocument().calendar!.byMonth!.slice(3)];
+    expect(book(doc).table.slice(0, 3)).toEqual([
+      { month: "1 月", sessions: "1,234 場", hours: "1,100 小時" },
+      { month: "2 月", sessions: "1 場", hours: "不到 1 小時" },
+      { month: "3 月", sessions: "0 場", hours: "0 小時" },
+    ]);
+  });
+
+  // The Worker writes the counts of the months for every year (metrics.ts calendarOf). A document without them is drawn all the same: the dots
+  // come from the days, and there is no busiest month to name and no month to list.
+  it("draws the days of a document without monthly counts, with no busiest month and an empty table", () => {
+    const doc = yearDocument(); doc.calendar!.byMonth = null;
+    const view = book(doc);
+    expect(view).toMatchObject({ month: null, twitchNote: null, table: [] });
+    expect(view.rows).toHaveLength(12);
+  });
+
+  it("has nothing to show without a calendar block", () => {
+    const none = yearDocument(); none.calendar = null;
+    expect(() => book(none)).toThrow("recap card calendar has no data");
   });
 });
 
@@ -714,7 +669,7 @@ describe("the longest stream's card", () => {
 });
 
 describe("the late night's card", () => {
-  // Task 10 (spec §7.7, P2, P4): the latest sign-off, in the sky, when it was past midnight. The pill is the part of the day and the big
+  // Task 10 (spec §7.7): the latest sign-off, in the sky, when it was past midnight. The pill is the part of the day and the big
   // figures are the clock, which are the two halves of what the headline and the share line speak.
   it("names the sign-off by its part of the day and its clock, with the stream it was", () => {
     expect(nightView(recapContext(monthDocument()))).toEqual({
@@ -791,7 +746,8 @@ describe("the context a view reads", () => {
       const ctx = recapContext(doc);
       const before = structuredClone(ctx);
       if (doc.rhythm) rhythmView(ctx);
-      calendarView(ctx);
+      stampBookView(ctx);
+      stampsView(ctx);
       longestView(ctx);
       nightView(ctx);
       expect(ctx).toEqual(before);
@@ -802,12 +758,11 @@ describe("the context a view reads", () => {
 describe("the views as one union", () => {
   // The typecheck is the assertion: each case reads a field only its own view has, with no cast, and that works only while
   // every view's `id` is its own literal. The values are there so the cases run and the test is not empty.
-  // The calendar card has two views, a year's calendar and a month's stamp card, which share the id and tell each other apart by `variant`,
-  // which only the stamp card has.
-  function ownField(view: RhythmView | CalendarView | StampsView | LongestView | NightView) {
+  // The calendar card has two views, a year's stamp book and a month's stamp card, which share the id and tell each other apart by `variant`.
+  function ownField(view: RhythmView | StampBookView | StampsView | LongestView | NightView) {
     switch (view.id) {
       case "rhythm": return view.peakHour;
-      case "calendar": return "variant" in view ? view.weeks.length : view.months.length;
+      case "calendar": return view.variant === "stamps" ? view.weeks.length : view.rows.length;
       case "longest": return view.ticket.no;
       case "night": return view.clock;
     }
@@ -816,7 +771,7 @@ describe("the views as one union", () => {
   it("is told apart by the id, so each case reads its own view's fields", () => {
     const ctx = recapContext();
     expect(ownField(rhythmView(ctx))).toBe(22);
-    expect(ownField(calendarView(ctx))).toBe(12);
+    expect(ownField(stampBookView(ctx))).toBe(12);
     expect(ownField(stampsView(recapContext(monthDocument())))).toBe(5);
     expect(ownField(longestView(ctx))).toBe("No.2026-08-15");
     expect(ownField(nightView(ctx)!)).toBe("6:20");
@@ -824,29 +779,28 @@ describe("the views as one union", () => {
 
   it("gives every view the id of its card", () => {
     const ctx = recapContext();
-    expect([rhythmView(ctx).id, calendarView(ctx).id, stampsView(recapContext(monthDocument())).id, longestView(ctx).id, nightView(ctx)!.id])
+    expect([rhythmView(ctx).id, stampBookView(ctx).id, stampsView(recapContext(monthDocument())).id, longestView(ctx).id, nightView(ctx)!.id])
       .toEqual(["rhythm", "calendar", "calendar", "longest", "night"]);
   });
 
-  it("tells the stamp card from the calendar of a year by its variant, which the calendar does not have", () => {
-    expect("variant" in calendarView(recapContext())).toBe(false);
-    expect("variant" in calendarView(recapContext(monthDocument()))).toBe(false);
+  it("tells the stamp card of a month from the stamp book of a year by its variant", () => {
     expect(stampsView(recapContext(monthDocument())).variant).toBe("stamps");
+    expect(stampBookView(recapContext()).variant).toBe("book");
   });
 });
 
 describe("the words on these cards", () => {
   it("keep to the third person and to words that are fair to the VTuber in a year", () => {
     const ctx = recapContext();
-    const words = [rhythmView(ctx), calendarView(ctx), longestView(ctx), nightView(ctx)!].flatMap(wordsOf);
+    const words = [rhythmView(ctx), stampBookView(ctx), longestView(ctx), nightView(ctx)!].flatMap(wordsOf);
     expect(words.length).toBeGreaterThan(300);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
   it("keep to the third person and to words that are fair to the VTuber in a month", () => {
     const ctx = recapContext(monthDocument());
-    const words = [calendarView(ctx), stampsView(ctx), longestView(ctx), nightView(ctx)!].flatMap(wordsOf);
-    expect(words.length).toBeGreaterThan(150);
+    const words = [stampsView(ctx), longestView(ctx), nightView(ctx)!].flatMap(wordsOf);
+    expect(words.length).toBeGreaterThan(80);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 
@@ -854,7 +808,7 @@ describe("the words on these cards", () => {
     const brief = yearDocument(); brief.calendar!.streak = { days: 2, from: "2026-04-01", to: "2026-04-02" };
     const loose = yearDocument(); loose.rhythm!.typicalStart.share = 0.1; loose.rhythm!.byWeekday = [33, 22, 25, 33, 28, 33, 8];
     const choppy = monthDocument(); choppy.calendar!.streak = { days: 2, from: "2026-11-03", to: "2026-11-04" };
-    const words = [calendarView(recapContext(brief)), rhythmView(recapContext(loose)), calendarView(recapContext(choppy)), stampsView(recapContext(choppy))].flatMap(wordsOf);
+    const words = [stampBookView(recapContext(brief)), stampBookView(recapContext(yearEdgeDocument())), rhythmView(recapContext(loose)), stampsView(recapContext(choppy))].flatMap(wordsOf);
     for (const word of BANNED_WORDS) expect(words.filter((text) => text.includes(word))).toEqual([]);
   });
 });

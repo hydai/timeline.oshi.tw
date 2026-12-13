@@ -5,9 +5,10 @@ import { BookendsCard } from "@/app/components/recap/cards/BookendsCard";
 import { CardBody, type CardMode } from "@/app/components/recap/cards/CardBody";
 import { CoverCard } from "@/app/components/recap/cards/CoverCard";
 import { HEADLINE } from "@/app/components/recap/cards/headline";
+import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
 import { HighlightCard } from "@/app/components/recap/cards/HighlightCard";
 import { Medal } from "@/app/components/recap/cards/Medal";
-import { FULL_SIZE_UNITS, LONGEST_UNITS, nameTier, nameUnits } from "@/app/components/recap/cards/nameWidth";
+import { ASCII_ADVANCES, FULL_SIZE_UNITS, LONGEST_UNITS, advanceOf, heldName, nameTier, nameUnits, widthEm } from "@/app/components/recap/cards/nameWidth";
 import { PaletteAvatar } from "@/app/components/recap/cards/PaletteAvatar";
 import { SummaryCard } from "@/app/components/recap/cards/SummaryCard";
 import { TeaseCard } from "@/app/components/recap/cards/TeaseCard";
@@ -19,20 +20,17 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { bookendsView, coverView, teaseView, totalsView } from "@/lib/recap/views/basics";
 import { highlightView } from "@/lib/recap/views/highlight";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser, styleSizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
-import { byWholeText, textsOf } from "./text-queries";
+import { breaksBeforeHeld, byWholeText, textsOf } from "./text-queries";
 
 // The cover, tease, total hours, first and last streams and highlight cards (UI §6.1, §6.2, spec §7.2 to §7.4, §7.8, §7.9), each in
 // the three modes of UI §7.4: the page, and the story and post images, which show plain text where the page has links. Every expected string
 // is written out by hand from the spec and the fixture, 汐月ミナ's 2026 and her 2026-11. jsdom lays nothing out, so what a
 // browser does with these classes (the balanced lines, the glued numbers) is shown in the task's screenshots, not here. The summary, which is the
-// collector's card (spec §7.10), has its own tests in cards-more.test.tsx, and is drawn here only with the rest, in the tests of the cards together.
+// collector's card (spec §7.10), has its own tests in cards-summary.test.tsx, and is drawn here only with the rest, in the tests of the cards together.
 
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
-/** Beyond the longest name that is published (NAME_22 is of its shape): 4 kana and 36 other characters, 23.8 full-width characters wide. */
-const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 const MODES: CardMode[] = ["page", "story", "post"];
 /** U+2060 WORD JOINER: what `glueUnits` writes between two characters that a line does not break between. */
 const WJ = "\u2060";
@@ -69,6 +67,15 @@ const CARDS: Record<string, (ctx: RecapContext, mode: CardMode) => ReactElement>
   highlight: (ctx, mode) => <HighlightCard view={highlightView(ctx) ?? highlightView(recapContext(monthDocument()))!} mode={mode} />,
   summary: (ctx, mode) => <SummaryCard view={summaryView(ctx)} mode={mode} />,
 };
+
+/**
+ * What an inline `calc()` of the photo card comes to, in px, on a screen `height` px high. jsdom lays nothing out, but it keeps the sum, and the
+ * sum is all numbers, `100dvh` for the screen's height, and the four operations.
+ */
+function calcAt(width: string, height: number): number {
+  expect(width, "an inline calc").toMatch(/^calc\([\d.+\-*/() dvhpx]+\)$/);
+  return new Function(`return ${width.replace(/^calc/, "").replaceAll("100dvh", String(height)).replaceAll("px", "")}`)() as number;
+}
 
 describe("the cover card", () => {
   it("shows the title, the coverage, the other recaps of the channel and the hint on the page", () => {
@@ -153,7 +160,7 @@ describe("the cover card", () => {
     expect(name.childElementCount).toBe(0);
   });
 
-  // R19 (fix round 1). The published names run to 22 characters of CJK and Latin, 14.4 full-width characters wide (NAME_22 is of that shape),
+  // The published names run to 22 characters of CJK and Latin, 14.4 full-width characters wide (NAME_22 is of that shape),
   // the next to 8.6, and the cover must hold every one of them between the bars at 360 x 640, 375 x 667 and 390 x 660 with the whole name and no
   // ellipsis, in the images as well. jsdom lays nothing out, so these tests pin what it can see: how a name is measured, the tier that its width
   // picks, the size and the room that the tier gives the name, and where the clamp starts. The fit itself is measured in a browser, in the report.
@@ -170,7 +177,7 @@ describe("the cover card", () => {
       const doc = monthDocument();
       doc.channel.displayName = name;
       const { unmount } = render(<CoverCard view={coverView(recapContext(doc))} mode={mode} />);
-      return { name: screen.getByTitle(name), photo: screen.getByTestId("cover-photo").className, number: screen.getByText("No.2026-11"), unmount };
+      return { name: screen.getByTitle(name), photo: screen.getByTestId("cover-photo"), number: screen.getByText("No.2026-11"), unmount };
     }
 
     it("measures a name in full-width characters: a Latin letter, a digit, a space or a mark is 0.55 of one", () => {
@@ -183,10 +190,26 @@ describe("the cover card", () => {
       expect(nameUnits("ミナ・ミナ！")).toBe(6);
       expect(nameUnits("ﾐﾅ")).toBeCloseTo(1.1);
       expect(nameUnits("🌙ミ")).toBe(2);
-      // The shape of the longest that is published: 5 kana and 17 other characters, and the one beyond it.
+      // The shape of the longest that is published: two Han characters, three kana and 17 other characters, and the one beyond it.
       expect(Array.from(NAME_22)).toHaveLength(22);
       expect(nameUnits(NAME_22)).toBeCloseTo(14.35);
       expect(nameUnits(NAME_BEYOND)).toBeCloseTo(23.8);
+    });
+
+    // A name's count is no measure of it. Huninn draws its digits 0.613 em wide and its capitals 0.678 on average, M 0.943 and W
+    // 0.987, so the count's 0.55 under-reads them, and 「MONSTER HUNTER」 counts 7.7 but is 9.5 em. A card that fits text to a line or a spine
+    // measures it in Huninn's own advances instead (widthEm), and the tiers keep the count, which the names that are published calibrate.
+    it("measures text in Huninn's own advances, which a name's count under-reads in capitals and digits", () => {
+      expect(ASCII_ADVANCES).toHaveLength(95);
+      expect(["M", "W", "0", "a", "i", " "].map(advanceOf)).toEqual([0.943, 0.987, 0.613, 0.549, 0.243, 0.293]);
+      expect(widthEm("")).toBe(0);
+      expect(widthEm("MONSTER HUNTER")).toBeCloseTo(9.502, 3);
+      expect(nameUnits("MONSTER HUNTER")).toBeCloseTo(7.7);
+      expect(widthEm("2026")).toBeCloseTo(2.452, 3);
+      expect(nameUnits("2026")).toBeCloseTo(2.2);
+      // An em for a full-width character and for 「…」, which Huninn draws an em long, and 1.2 em for any other, which a fallback font may draw.
+      expect(widthEm("〈深夜〉…")).toBe(5);
+      expect(advanceOf("♪")).toBe(1.2);
     });
 
     it("decides the tier by the width of the name: full up to 7, long up to 15, beyond that longer than any that is published", () => {
@@ -200,6 +223,37 @@ describe("the cover card", () => {
       expect(nameTier("ミ".repeat(15))).toBe("long");
       expect(nameTier("ミ".repeat(16))).toBe("beyond");
       expect(nameTier(NAME_BEYOND)).toBe("beyond");
+    });
+
+    // A lead holds the name whole (NoBreakUnits' `whole`) in a span that does not wrap, which would run out of the card where it is wider than its line. So
+    // a lead holds a name only where each spelling that the hold makes fits the narrowest line that a lead is set on, 280 px at 18 px, with room for each
+    // two printable ASCII characters side by side that kerning may draw 0.049 em apart; and a name beyond the longest that is published, never.
+    it("holds a name in a lead only where each of its spellings fits the narrowest line of a lead, and never one beyond the longest", () => {
+      // 27 capitals count 14.85, a long name, and are about 18 em wide: no line of 15.56 em holds them.
+      const capitals = "HOSHINOMINATOSHIOZUKIRUNARU";
+      expect(nameTier(capitals)).toBe("long");
+      expect(widthEm(capitals)).toBeCloseTo(17.934, 3);
+      expect(heldName(capitals)).toBeUndefined();
+      // Each spelling of NAME_22 fits, 「愛海ヒソラ /」 at 5.7 em and 「Manaumi Hisora」 at 7.6, and so does a name with a separator dot that counts 8.65.
+      expect(heldName(NAME_22)).toBe(NAME_22);
+      expect(nameUnits("星野ミナ · 月夜ユ")).toBeCloseTo(8.65);
+      expect(heldName("星野ミナ · 月夜ユ")).toBe("星野ミナ · 月夜ユ");
+      expect(heldName("汐月ミナ")).toBe("汐月ミナ");
+      expect(heldName("ミ".repeat(15))).toBe("ミ".repeat(15));
+      expect(heldName(NAME_BEYOND)).toBeUndefined();
+      expect(heldName("ミ".repeat(16))).toBeUndefined();
+      // At the edge: 27 small letters are 14.21 em, and 15.49 with 0.049 em for each of their 26 pairs, which the line holds; with an 「m」 for the last
+      // 「a」 they are 14.56 em, and 15.83 with their pairs, which it may not.
+      expect(widthEm("abcdefghijklmnopqrstuvwxyza")).toBeCloseTo(14.211, 3);
+      expect(heldName("abcdefghijklmnopqrstuvwxyza")).toBe("abcdefghijklmnopqrstuvwxyza");
+      expect(widthEm("abcdefghijklmnopqrstuvwxyzm")).toBeCloseTo(14.558, 3);
+      expect(heldName("abcdefghijklmnopqrstuvwxyzm")).toBeUndefined();
+      // A name of two spellings is measured a spelling at a time, the slash with the first: 16.8 em in all, held, since it breaks after its slash, and
+      // not held where one spelling alone is wider than the line.
+      expect(widthEm("WWWWWWWW / WWWWWWWW")).toBeCloseTo(16.811, 3);
+      expect(heldName("WWWWWWWW / WWWWWWWW")).toBe("WWWWWWWW / WWWWWWWW");
+      expect(heldName(`ミ / ${"W".repeat(15)}`)).toBe(`ミ / ${"W".repeat(15)}`);
+      expect(heldName(`ミ / ${"W".repeat(16)}`)).toBeUndefined();
     });
 
     it.each(MODES)("sets a name up to 7 wide at the size of the mockup in the %s, and a wider one at the smaller size", (mode) => {
@@ -222,15 +276,16 @@ describe("the cover card", () => {
     // tall as the height of the screen leaves, so a wider name asks the screen's height for more (the number that it settles on is measured in a
     // browser); a post has 19 px over under a name of one line and a story 130, and a post gives up some of its card, a story none.
     it("leaves a wider name the room of a second line: a photo card that is less tall on the page, narrower in a post, and as it is in a story", () => {
-      const reserved = (classes: string) => Number(/calc\(\(100dvh-(\d+)px\)/.exec(classes)![1]);
+      const reserved = (inline: string) => Number(/\(100dvh - (\d+)px\)/.exec(inline)![1]);
       const width = (classes: string) => Number(/w-\[(\d+)px\]/.exec(classes)![1]);
+      /** The photo card's width, which is inline on the page, and its classes, which hold it in a story and in a post. */
       const photo = (name: string, mode: CardMode) => {
         const view = drawn(name, mode);
-        const classes = view.photo;
+        const drawing = { classes: view.photo.className, inline: view.photo.style.width };
         view.unmount();
-        return classes;
+        return drawing;
       };
-      const room = (name: string) => reserved(photo(name, "page"));
+      const room = (name: string) => reserved(photo(name, "page").inline);
       expect(room("汐月ミナ")).toBe(room("ミ".repeat(7)));
       expect(room("汐月ミナ")).toBeGreaterThanOrEqual(450);
       for (const name of ["汐月ミナ Shiozuki", NAME_22, NAME_BEYOND]) {
@@ -241,14 +296,14 @@ describe("the cover card", () => {
         expect(room(name) - room("汐月ミナ"), name).toBeLessThanOrEqual(40);
       }
 
-      const post = (name: string) => width(photo(name, "post"));
+      const post = (name: string) => width(photo(name, "post").classes);
       expect(post("ミ".repeat(7))).toBe(post("汐月ミナ"));
       for (const name of ["汐月ミナ Shiozuki", NAME_22, NAME_BEYOND]) {
         expect(post(name), name).toBe(post(NAME_22));
         expect(post(name), name).toBeLessThan(post("汐月ミナ"));
         expect(post(name), name).toBeGreaterThanOrEqual(150);
       }
-      for (const name of ["汐月ミナ", NAME_22, NAME_BEYOND]) expect(width(photo(name, "story")), name).toBe(232);
+      for (const name of ["汐月ミナ", NAME_22, NAME_BEYOND]) expect(width(photo(name, "story").classes), name).toBe(232);
     });
 
     // The number is a line of its own, at the right, when the name leaves it no room: a name of two lines, or of one that is too wide to share it.
@@ -284,7 +339,7 @@ describe("the cover card", () => {
     });
   });
 
-  // R25: a name breaks as a headline does (HEADLINE), only at its own spaces, so that no line splits one of its runs (spec §12: 只在詞和詞之間
+  // A name breaks as a headline does (HEADLINE), only at its own spaces, so that no line splits one of its runs (spec §12: 只在詞和詞之間
   // 換行). A run with no space that cannot fit its line is cut where the line ends (`wrap-anywhere`), which is the price: it can leave a
   // character or two alone on the last line.
   it("breaks a name only at its own spaces, balanced, and a run with no space only where it cannot fit a line", () => {
@@ -356,40 +411,63 @@ describe("the cover card", () => {
       </ShareFrame>,
     );
     expect(container.textContent!.split("YouTube 和 Twitch 全月")).toHaveLength(2);
-    expect(within(screen.getByTestId("share-footer")).getByText(/YouTube 和 Twitch 全月/)).toHaveTextContent("非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    // The note is held phrase by phrase, each ending with its dot, so its words are in more than one element: the one that has them all is the note.
+    const note = within(screen.getByTestId("share-footer")).getByText((_, element) => element?.textContent === "非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月");
+    expect(note.tagName).toBe("P");
   });
 
   // The photo card is 232 px wide in the mockup. A story keeps that, and a post, which has 450 px and not 640 to put it in, takes a smaller
   // one (spec §11). The page's shrinks with the height of the screen, so that the note, the links and the hint that it adds still fit between
   // the bars on a screen as short as 640 px; its class is the one that says so, and the number it settles on is measured in a browser.
   it("sizes the photo card by where it is drawn: shrinking on the page, 232 px in a story, and smaller in a post", () => {
-    const width = (mode: CardMode) => {
-      const { unmount } = render(<CoverCard view={coverView(recapContext())} mode={mode} />);
-      const classes = screen.getByTestId("cover-photo").className;
+    const drawing = (mode: CardMode, name = "汐月ミナ") => {
+      const doc = monthDocument();
+      doc.channel.displayName = name;
+      const { unmount } = render(<CoverCard view={coverView(recapContext(doc))} mode={mode} />);
+      const photo = screen.getByTestId("cover-photo");
+      const result = { classes: photo.className, inline: photo.style.width };
       unmount();
-      return classes;
+      return result;
     };
-    expect(width("page")).toMatch(/w-\[min\(232px,.*dvh.*\)\]/);
-    expect(width("story")).toContain("w-[232px]");
-    const post = /w-\[(\d+)px\]/.exec(width("post"));
+    const page = drawing("page");
+    expect(page.classes).toContain("min-w-[150px]");
+    expect(page.classes).toContain("max-w-[232px]");
+    expect(page.classes).not.toMatch(/(^|\s)w-\[/);
+    // The width is the screen's height less what the rest of the cover takes (452 px: the bars, the paddings, the title, the note, the links
+    // and the hint), over the picture's height-to-width ratio (1.1776), and the frame's 18 px. A screen of 360 x 640 leaves (640 - 452) / 1.1776 + 18.
+    expect(calcAt(page.inline, 640)).toBeCloseTo(177.65, 1);
+    expect(calcAt(page.inline, 667)).toBeCloseTo(200.57, 1);
+    expect(calcAt(page.inline, 660)).toBeCloseTo(194.63, 1);
+    // Higher than the mockup's 232 px it does not grow (the class that holds it), and the shortest screens take no less than 150 px.
+    expect(calcAt(page.inline, 900)).toBeGreaterThan(232);
+    expect(calcAt(page.inline, 500)).toBeLessThan(150);
+    // A name of two lines asks for 16 px more of the screen's height, and gives the card that much less width.
+    expect(calcAt(drawing("page", NAME_22).inline, 640)).toBeCloseTo((640 - 468) / 1.1776 + 18, 1);
+    expect(drawing("story").classes).toContain("w-[232px]");
+    expect(drawing("story").inline).toBe("");
+    const post = /w-\[(\d+)px\]/.exec(drawing("post").classes);
     expect(post).not.toBeNull();
     expect(Number(post![1])).toBeLessThan(232);
     expect(Number(post![1])).toBeGreaterThanOrEqual(150);
+    expect(drawing("post").inline).toBe("");
   });
 
-  // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the frame of the
+  // The review of Task 15: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the frame of the
   // photo is a gradient of its own with a plate of the base colour behind it, which is solid, and the card has no shadow at all.
   it.each(MODES)("draws the %s photo card with a plate behind it and a gradient frame, and no shadow", (mode) => {
     const { container } = render(<CoverCard view={coverView(recapContext())} mode={mode} />);
     const photo = screen.getByTestId("cover-photo");
     expect(photo).toHaveClass("-rotate-4");
     expect(photo.querySelector("[data-testid='cover-plate']")).toHaveClass("bg-recap-base");
-    expect(photo.querySelector("[data-testid='cover-frame']")?.className).toMatch(/bg-\[linear-gradient\(.*var\(--recap-line\).*var\(--recap-accent\).*var\(--recap-light\).*#FDE68A/);
+    // The frame is the one that the collector's card has too (HOLOGRAPHIC_FRAME), made of the palette's roles and the sticker yellow.
+    const frame = photo.querySelector("[data-testid='cover-frame']");
+    expect(frame).toHaveClass(HOLOGRAPHIC_FRAME);
+    expect(HOLOGRAPHIC_FRAME).toMatch(/^bg-\[linear-gradient\(.*var\(--recap-line\).*var\(--recap-accent\).*var\(--recap-light\).*#FDE68A/);
     expect(container.innerHTML).not.toMatch(/shadow/i);
   });
 
   // The review of Task 8, fix round 1: 「直播回顧」 is the cover's headline, and a headline is 30 to 40 px (spec §12, the global constraints' table).
-  // The mockup draws it at about 45 px, and P16 puts the spec's sizes over the mockups': the top of the range on the page and in a story, and a
+  // The mockup draws it at about 45 px, and the spec's sizes win over the mockups': the top of the range on the page and in a story, and a
   // post, which has less room and keeps both of the title's lines, smaller, and still in the range.
   it("draws the title as a headline of 30 to 40 px: 40 px on the page and in a story, and smaller in a post", () => {
     const title = (mode: CardMode) => {
@@ -405,6 +483,14 @@ describe("the cover card", () => {
     for (const mode of MODES) {
       expect(title(mode), mode).toBeGreaterThanOrEqual(30);
       expect(title(mode), mode).toBeLessThanOrEqual(40);
+    }
+  });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { container, unmount } = render(<CoverCard view={coverView(ctx)} mode={mode} />);
+      expectOnlyRolesAndFixedColours(container, { where: `${mode}, ${ctx.doc.period.id}` });
+      unmount();
     }
   });
 });
@@ -436,6 +522,22 @@ describe("the tease card", () => {
     // The sticker's border is white and 5 px, the bubble is the accent.
     expect(picture.parentElement).toHaveClass("border-[5px]", "border-white");
     expect(mark.closest("[data-testid='tease-bubble']")).toHaveClass("bg-recap-accent", "text-recap-ink");
+  });
+
+  // A name beyond the longest that is published makes the question long enough for the card to be taller than its area at 360 x 640, and the area then
+  // scrolls from the card's top, which the 「?」 bubble and the gold star rise 16 and 20 px over. On the page the card keeps 20 px of room over the sticker
+  // for such a name at any width, as it does for any name under 360 px. A frame is a picture of a fixed size, and keeps none.
+  it("keeps room over the sticker on the page, at any width for a name beyond the longest that is published", () => {
+    for (const [name, room] of [["汐月ミナ", "max-[359px]:pt-5"], [NAME_22, "max-[359px]:pt-5"], [NAME_BEYOND, "pt-5"]] as const) {
+      const doc = monthDocument();
+      doc.channel.displayName = name;
+      for (const mode of MODES) {
+        const { unmount } = render(<TeaseCard view={teaseView(recapContext(doc))} mode={mode} />);
+        const padding = screen.getByTestId("tease").className.split(/\s+/).filter((token) => /(?:^|:)pt-/.test(token));
+        expect(padding, `${name}, ${mode}`).toEqual(mode === "page" ? [room] : []);
+        unmount();
+      }
+    }
   });
 
   // hydai (2026-12-11, the release check): the images that are shared carry no explanatory text. The hint to guess is the page's, and is drawn in
@@ -474,7 +576,7 @@ describe("the tease card", () => {
     expect(title.children[1]!.textContent).toBe("一共播了多久？");
   });
 
-  // R25: the name breaks as the rest of its phrase does, as a headline (HEADLINE): only at its own spaces, so that no line splits one of its
+  // The name breaks as the rest of its phrase does, as a headline (HEADLINE): only at its own spaces, so that no line splits one of its
   // runs. A run with no space that cannot fit its line, as this name of thirty kana, is cut where the line ends, which is the price: it can
   // leave a character or two alone on the last line.
   it("breaks the name in the first phrase as a headline, only at its own spaces, and sets none of it apart", () => {
@@ -489,7 +591,7 @@ describe("the tease card", () => {
   });
 
   // 「每張卡都要能分享」, and this one posts as a teaser: the image is the question and nothing else, with no hint to guess at and nothing that
-  // gives the answer away. The stars are not the sticker or the hint: they are the card's decoration (R21), and spec §6 gives every card one to three.
+  // gives the answer away. The stars are not the sticker or the hint: they are the card's decoration, and spec §6 gives every card one to three.
   it("draws the post image with the question only, and one or two of the tease's stars", () => {
     const { container } = render(<TeaseCard view={teaseView(recapContext(monthDocument()))} mode="post" />);
     expect(screen.getByRole("heading", { name: "11 月，汐月ミナ 一共播了多久？" })).toBeInTheDocument();
@@ -510,7 +612,7 @@ describe("the tease card", () => {
     expect(container.querySelectorAll("a, button")).toHaveLength(0);
   });
 
-  // R21 (fix round 1): every mode draws one to three, a post fewer because it has less to put them round.
+  // Every mode draws one to three, a post fewer because it has less to put them round.
   it.each(MODES)("draws one to three sparkles in the %s", (mode) => {
     const { container } = render(<TeaseCard view={teaseView(recapContext(monthDocument()))} mode={mode} />);
     const sparkles = container.querySelectorAll("[data-sparkle]").length;
@@ -529,6 +631,14 @@ describe("the tease card", () => {
     const post = starsOf("post");
     expect(post.length).toBeGreaterThanOrEqual(1);
     for (const star of post) expect(page, star).toContain(star);
+  });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { container, unmount } = render(<TeaseCard view={teaseView(ctx)} mode={mode} />);
+      expectOnlyRolesAndFixedColours(container, { where: `${mode}, ${ctx.doc.period.id}` });
+      unmount();
+    }
   });
 });
 
@@ -624,6 +734,59 @@ describe("the total hours card", () => {
     expect(screen.getByText("天有開台")).toBeInTheDocument();
   });
 
+  /**
+   * The lead of the totals card for a VTuber named `name`, in a year or a month, the runs that it holds in spans that do not wrap, and its places to break
+   * with what is on each side of them (breaksBeforeHeld).
+   */
+  function totalsLead(name: string, doc: RecapDocument) {
+    doc.channel.displayName = name;
+    const view = totalsView(recapContext(doc));
+    const { container } = render(<TotalsCard view={view} mode="page" />);
+    const lead = container.querySelector("p")!;
+    expect(lead.textContent, name).toBe(view.lead);
+    return { lead, held: [...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), breaks: breaksBeforeHeld(lead) };
+  }
+
+  // On real data the lead split a name with a separator dot at 320 px, in Chromium and in WebKit. The lead holds the name whole, as a NameLead does:
+  // where the name does not fit on the line, the whole of it goes to the next. A month's card is the same card. A place to break (`<wbr>`) right before
+  // the name lets WebKit break after the 「，」, which it does not do before a held name under `keep-all`: it drew 「…<name>一共」 over 「播了」 at 320 px.
+  it.each([
+    ["a year", yearDocument, "2026 年"],
+    ["a month", monthDocument, "11 月"],
+  ] as const)("holds a name with a separator dot whole in the lead, in %s, with a place to break before it, and its text is the lead's", (_, make, when) => {
+    const { lead, held, breaks } = totalsLead("星野 · ルナ", make());
+    expect(lead.textContent).toBe(`${when}，星野 · ルナ一共播了`);
+    expect(held).toEqual([when, "星野 · ルナ"]);
+    expect(breaks).toEqual([["，", "星野 · ルナ"]]);
+  });
+
+  // A name of two spellings is two names, each held whole, and the plain space after its slash is the one place where it breaks.
+  it.each([
+    ["a year", yearDocument, "2026 年"],
+    ["a month", monthDocument, "11 月"],
+  ] as const)("holds each spelling of a name of two spellings whole in the lead, in %s, with a plain space after the slash", (_, make, when) => {
+    const { lead, held, breaks } = totalsLead(NAME_22, make());
+    expect(held).toEqual([when, "愛海ヒソラ /", "Manaumi Hisora"]);
+    expect(breaks).toEqual([["，", "愛海ヒソラ /"]]);
+    const [, first, second] = lead.querySelectorAll("span.whitespace-pre");
+    expect(first!.nextSibling).toBe(second!.previousSibling);
+    expect(first!.nextSibling!.nodeType).toBe(Node.TEXT_NODE);
+    expect(first!.nextSibling!.textContent).toBe(" ");
+  });
+
+  // The lead holds the name that heldName says, as a NameLead does: not one beyond the longest that is published, and not one with a spelling wider than
+  // the narrowest line of a lead, such as 27 capitals, about 18 em, which a span that does not wrap would run out of the card with. Such a lead holds what
+  // it held before, the numbers with their units and the slash with the character before it, and has no place to break of its own.
+  it.each([
+    ["a name beyond the longest that is published", NAME_BEYOND, ["2026 年", "ナ /"]],
+    ["a name wider than the narrowest line of a lead", "HOSHINOMINATOSHIOZUKIRUNARU", ["2026 年"]],
+  ])("leaves %s as the lead had it", (_, name, runs) => {
+    const { lead, held, breaks } = totalsLead(name, yearDocument());
+    expect(held).toEqual(runs);
+    expect(breaks).toEqual([]);
+    expect(lead.textContent).toBe(`2026 年，${name}一共播了`);
+  });
+
   it("sets the hours in the number font, 120 px, with digits of one width, and the unit on a pill in the accent", () => {
     render(<TotalsCard view={totalsView(recapContext())} mode="page" />);
     const number = screen.getByText("512");
@@ -640,7 +803,7 @@ describe("the total hours card", () => {
     expect(screen.getByText("小時")).toHaveClass("whitespace-nowrap");
   });
 
-  // R20 (fix round 1): the card lies on the base surface, and the base of a bright palette is yellow (#EAC93E in the bright palette of Task 2),
+  // The card lies on the base surface, and the base of a bright palette is yellow (#EAC93E in the bright palette of Task 2),
   // where the sticker yellow and the gold of a star vanish. A star on the base is the VTuber's own accent (gold on the violet palette, so the
   // look of the mockup stays) or white, whatever the palette. The light and the soft cards keep the yellows their mockups draw.
   it.each(MODES)("draws its stars in the accent or in white, and not in a yellow that the base colour of a palette can swallow, in the %s", (mode) => {
@@ -660,6 +823,24 @@ describe("the total hours card", () => {
     render(<TotalsCard view={totalsView(recapContext(doc))} mode="page" />);
     expect(screen.getByText("2,000")).toHaveClass("recap-num", "tabular-nums");
     expect(screen.getByText("2,000").className).toMatch(/text-\[(?:7\d|8\d|9\d)px\]/);
+  });
+
+  // At 320 px, 「1,620」 at 88 px left its pill's turned corner 1.35 px past the card's area, which cut it. A page under 360 px sets a number of
+  // four characters or more a step smaller, 84 px, which leaves that corner 8.5 px inside the area. A story and a post are pictures of a fixed
+  // size, whatever the screen, and keep their sizes.
+  it("steps a four-digit year total down below 360 px", () => {
+    const doc = yearDocument();
+    doc.totals.minutes = 1620 * 60;
+    for (const mode of MODES) {
+      const { unmount } = render(<TotalsCard view={totalsView(recapContext(doc))} mode={mode} />);
+      const number = screen.getByText("1,620");
+      if (mode === "page") expect(number).toHaveClass("text-[88px]", "max-[359px]:text-[84px]");
+      else expect(number.className, mode).not.toMatch(/max-\[/);
+      unmount();
+    }
+    // A number of three characters keeps its size: 「512」 at 120 px leaves its pill whole at 320.
+    render(<TotalsCard view={totalsView(recapContext())} mode="page" />);
+    expect(screen.getByText("512").className).not.toMatch(/max-\[/);
   });
 
   // The conversion is two lines, and the break is after the comma, always.
@@ -707,11 +888,11 @@ describe("the total hours card", () => {
 
   it("balances the lead, and keeps every number with its unit", () => {
     render(<TotalsCard view={totalsView(recapContext(monthDocument()))} mode="page" />);
-    const lead = screen.getByText("，汐月ミナ一共播了", { exact: false });
-    // R25: the lead carries the VTuber's name, so it breaks as a headline does (HEADLINE), only at its spaces and after its punctuation, never
-    // inside one of the name's runs; a run with no space is cut only where it cannot fit its line, which can leave 「播了」 alone: the price.
+    const lead = byWholeText("11 月，汐月ミナ一共播了");
+    // The lead carries the VTuber's name and breaks as a headline does (HEADLINE), only at its spaces and after its punctuation, and never inside
+    // the name, which it holds whole; a run with no space is cut only where it cannot fit its line, which can leave 「播了」 alone: the price.
     expect(lead).toHaveClass("text-balance", "break-keep", "wrap-anywhere");
-    expect([...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11 月"]);
+    expect([...lead.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["11 月", "汐月ミナ"]);
     // The label of a box is not broken: 「天有開台」 is 60 px wide, and beside a number of three digits in a box of 126 px (360 px of width,
     // a story image) it would have left 「天有」 over 「開台」. The box wraps its row instead, and the label moves under the number whole.
     for (const label of ["場直播", "天有開台"]) {
@@ -761,6 +942,14 @@ describe("the total hours card", () => {
     cleanup();
     expect(size("182", "post")).toBeLessThan(size("182", "story"));
     expect(size("512", "post")).toBeLessThan(size("512", "story"));
+  });
+
+  it.each(MODES)("is made of the palette's roles and the four fixed colours alone, with no bold, shadow, backdrop, blend or clipped gradient, in the %s", (mode) => {
+    for (const ctx of [recapContext(), recapContext(monthDocument())]) {
+      const { container, unmount } = render(<TotalsCard view={totalsView(ctx)} mode={mode} />);
+      expectOnlyRolesAndFixedColours(container, { where: `${mode}, ${ctx.doc.period.id}` });
+      unmount();
+    }
   });
 });
 
@@ -867,7 +1056,7 @@ describe("the hours that count up", () => {
     expect(container.querySelector("h2 [aria-hidden='true']")!.textContent).toBe("0");
   });
 
-  // M1 (ledger L203): the pill 「小時」 is tucked under the number's corner and follows its width, which grows a digit at a time as it counts. An
+  // The pill 「小時」 is tucked under the number's corner and follows its width, which grows a digit at a time as it counts. An
   // invisible copy of the final number holds the number's cell at its final width from the first draw, the digits stand at its right, and the
   // pill does not move. A still number is its final text alone and needs none.
   it("holds the number at its final width while it counts, so that the pill stays where the count ends", () => {
@@ -900,7 +1089,7 @@ describe("the hours that count up", () => {
     expect(container.querySelector(".recap-num")!.childNodes).toHaveLength(1);
   });
 
-  // R34: a month of one stream of 354 minutes is 5 h 54 min, and that stream is its longest, which the collector's card prints as 5.9 beside the
+  // A month of one stream of 354 minutes is 5 h 54 min, and that stream is its longest, which the collector's card prints as 5.9 beside the
   // total. Whole hours would print 5, less than it, so the total has one decimal: the count writes every step in that form, never past the total,
   // and ends on it, and a reader, a still card and a share image have the total from the first frame. A month under an hour has one decimal too,
   // where whole hours would print 0. A month with neither keeps whole hours, as the tests above count them.
@@ -969,12 +1158,13 @@ describe("the hours that count up", () => {
   });
 
   // A decimal is a character more, and the card's two sizes are for its characters: 「5.9」 keeps the big size, and 「23.9」, or the 「120.3」 of a
-  // marathon month, is set at the size of 「1,620」, which fits the narrowest screen with its pill.
+  // marathon month, is set at the size of 「1,620」, with its step on a page under 360 px, which keeps the pill whole at 320.
   it.each(MODES)("sets a total of one decimal at the size that its characters take, as a whole number is set, in the %s", (mode) => {
-    const [big, long] = mode === "post" ? ["text-[84px]", "text-[64px]"] : ["text-[120px]", "text-[88px]"];
+    const [big, long] = mode === "post" ? [["text-[84px]"], ["text-[64px]"]] : [["text-[120px]"], ["text-[88px]"]];
+    if (mode === "page") long.push("max-[359px]:text-[84px]");
     for (const [minutes, text, size] of [[354, "5.9", big], [1434, "23.9", long], [7218, "120.3", long]] as const) {
       const { unmount } = render(<TotalsCard view={totalsView(oneStream(minutes))} mode={mode} />);
-      expect(screen.getByText(text)).toHaveClass("recap-num", size);
+      expect(screen.getByText(text)).toHaveClass("recap-num", ...size);
       unmount();
     }
   });
@@ -1035,6 +1225,22 @@ describe("the first and last streams card", () => {
     expect(within(polaroids()[0]!).getByText("11/1（日）09:00")).toBeInTheDocument();
     expect(byWholeText("【早安】十一月第一場", polaroids()[0]!)).toBeInTheDocument();
     expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  // Two streams are a first and a last with none between them: each is a polaroid, there is no line to join them and no count to put in its bend, and
+  // the gold star by the second polaroid is drawn all the same.
+  it.each(MODES)("shows two polaroids for a month of two streams, with no line and no count between them, and the gold star by the second, in the %s", (mode) => {
+    const doc = monthDocument();
+    doc.totals.sessions = 2;
+    const { container } = render(bookends(mode, recapContext(doc)));
+    expect(screen.getByRole("heading", { name: "從 11/1 一路播到 11/30" })).toBeInTheDocument();
+    expect(polaroids()).toHaveLength(2);
+    expect(screen.queryByTestId("bookends-line")).toBeNull();
+    expect(screen.queryByTestId("bookends-between")).toBeNull();
+    expect(screen.queryByText(/中間還有/)).toBeNull();
+    const stars = [...container.querySelectorAll<SVGElement>("[data-sparkle]")];
+    expect(stars).toHaveLength(2);
+    expect(stars[1]!.getAttribute("style")).toMatch(/fill:\s*(?:#FBBF24|rgb\(251,\s*191,\s*36\))/i);
   });
 
   it("says a year of one stream the same way", () => {
@@ -1208,7 +1414,7 @@ describe("the first and last streams card", () => {
     expect(within(polaroids()[1]!).getByText("跨年倒數")).toBeInTheDocument();
   });
 
-  // A title is clamped, so it holds nothing but text (Ruling R39), each number held to the character after it by glueUnits; it is the VTuber's
+  // A title is clamped, so it holds nothing but text, each number held to the character after it by glueUnits; it is the VTuber's
   // own words, so it is not balanced but kept from a last line of a character or two, and a run that cannot fit its line breaks where it must.
   // It has one line, as the mockup's has, since two polaroids with the link to each stream and two lines of title would not fit the 488 px that the
   // narrowest screen leaves a card; a card of one stream has the room for two.
@@ -1443,6 +1649,22 @@ describe("the highlight card", () => {
     expect(within(medal()).getByTestId("medal-face")).toHaveClass("bg-recap-light", "border-dashed", "border-recap-line");
   });
 
+  // A heading holds phrasing content only, so the medal in it is spans throughout, each set out as a block (the face as a grid), as divs would
+  // be. Every kind of medal: the words it has are spans as well.
+  it("holds no block element in the highlight's heading", () => {
+    for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {
+      render(cardOf(highlight));
+      const heading = screen.getByRole("heading", { level: 2 });
+      expect(heading).toContainElement(medal());
+      const inside = [...heading.querySelectorAll("*")];
+      expect(inside.filter((element) => element.tagName !== "SPAN").map((element) => element.tagName)).toEqual([]);
+      expect(medal()).toHaveClass("block");
+      expect(within(medal()).getByTestId("medal-ring")).toHaveClass("block");
+      expect(within(medal()).getByTestId("medal-face")).toHaveClass("grid");
+      cleanup();
+    }
+  });
+
   it("pops the medal on the page and draws it whole in a share image", () => {
     const browser = stubBrowser();
     const ctx = month();
@@ -1453,7 +1675,7 @@ describe("the highlight card", () => {
     expect(root).toHaveAttribute("data-motion", "pending");
     expect(within(page.container).getByTestId("medal")).toHaveClass("recap-pop");
     // The image of the same view is its own card, with its own root and its own phase, and not inside the page's: a pending page card hides every
-    // `.recap-pop` below it, and the image's medal must not be one of them (Ruling R12).
+    // `.recap-pop` below it, and the image's medal must not be one of them.
     const frame = render(
       <ShareFrame ctx={ctx} size="story" view={view}>
         <CardBody view={view} mode="story" ctx={ctx} />
@@ -1515,17 +1737,65 @@ describe("the highlight card", () => {
     expect(lead().textContent).toBe("11/24 這場直播，是汐月ミナ在 timeline 上的");
   });
 
-  // R25: the lead carries the VTuber's name, so it breaks by the headline's rule, which breaks a name at its own spaces, with nothing around the
-  // name that lets a browser cut it between characters.
-  it("keeps the name in the lead as plain text of the headline's rule, with no word-break of its own around it", () => {
-    for (const highlight of [SESSIONS, HOURS, ANNIVERSARY, DEBUT]) {
-      render(cardOf(highlight, "page", (doc) => { doc.channel.displayName = NAME_22; }));
-      const named = [...lead().children].find((line) => line.textContent!.includes(NAME_22))!;
-      expect(named).toBeTruthy();
-      expect(lead().innerHTML).not.toMatch(/word-break|break-normal/);
-      expect(lead()).toHaveClass(...HEADLINE.split(" "));
-      cleanup();
-    }
+  /**
+   * The lead of `highlight`'s card for a VTuber named `name`, whose lines are the view's: the runs that it holds in spans that do not wrap, and its places
+   * to break with what is on each side of them (breaksBeforeHeld).
+   */
+  function highlightLead(highlight: Highlight, name: string) {
+    const doc = monthDocument();
+    doc.summary.highlight = highlight;
+    doc.channel.displayName = name;
+    const view = highlightView(recapContext(doc))!;
+    render(<HighlightCard view={view} mode="page" />);
+    expect([...lead().children].map((line) => line.textContent), name).toEqual(view.lead);
+    return { held: [...lead().querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), breaks: breaksBeforeHeld(lead()) };
+  }
+
+  /**
+   * Each kind's lead: the run that it holds of the day, and what stands right before the place to break before the name, where the lead has one. The two
+   * crossed leads put the name right after a 「是」 or a 「讓」, and have none.
+   */
+  const LEAD_KINDS = [
+    ["crossed sessions", SESSIONS, ["11/24 這"], null],
+    ["crossed hours", HOURS, ["8/3 這"], null],
+    ["anniversary", ANNIVERSARY, [], "11/20，"],
+    ["debut", DEBUT, [], "11/8，"],
+  ] as const;
+
+  /** The places to break that a lead has before its held name, `name`, given what stands before the first of them (LEAD_KINDS). */
+  const breaksBefore = (before: string | null, name: string) => (before === null ? [] : [[before, name]]);
+
+  // The lead holds the name whole, as a NameLead does (heldName): where the name does not fit on the line, the whole of it goes to the next, after the
+  // 「，」 before it, where a place to break (`<wbr>`) lets WebKit break as well, which it does not do before a held name under `keep-all`. After a 「是」 or a
+  // 「讓」 there is none: neither engine breaks between it and the name under `keep-all`, and a place to break could leave the 「是」 alone on its line.
+  it.each(LEAD_KINDS)("holds a name with a separator dot whole in the lead of the %s, with a place to break right before it only after a 「，」", (_kind, highlight, day, before) => {
+    const { held, breaks } = highlightLead(highlight, "星野 · ルナ");
+    expect(held).toEqual([...day, "星野 · ルナ"]);
+    expect(breaks).toEqual(breaksBefore(before, "星野 · ルナ"));
+  });
+
+  // A name of two spellings is held a spelling at a time and breaks after its slash, at a plain space, with no place to break before its second spelling.
+  // Nothing around the name sets a word-break of its own: the lead breaks by the headline's rule.
+  it.each(LEAD_KINDS)("holds each spelling of a name of two spellings whole in the lead of the %s", (_kind, highlight, day, before) => {
+    const { held, breaks } = highlightLead(highlight, NAME_22);
+    expect(held).toEqual([...day, "愛海ヒソラ /", "Manaumi Hisora"]);
+    expect(breaks).toEqual(breaksBefore(before, "愛海ヒソラ /"));
+    const [first, second] = [...lead().querySelectorAll("span.whitespace-pre")].slice(-2);
+    expect(first!.nextSibling).toBe(second!.previousSibling);
+    expect(first!.nextSibling!.textContent).toBe(" ");
+    expect(lead().innerHTML).not.toMatch(/word-break|break-normal/);
+    expect(lead()).toHaveClass(...HEADLINE.split(" "));
+  });
+
+  // Not one beyond the longest that is published, and not one with a spelling wider than the narrowest line of a lead, 27 capitals of about 18 em: such
+  // a lead holds what it held before, and has no place to break of its own.
+  it.each([
+    ["a name beyond the longest that is published", NAME_BEYOND, ["11/24 這", "ナ /"]],
+    ["a name wider than the narrowest line of a lead", "HOSHINOMINATOSHIOZUKIRUNARU", ["11/24 這"]],
+  ])("leaves %s as the lead had it", (_, name, runs) => {
+    const { held, breaks } = highlightLead(SESSIONS, name);
+    expect(held).toEqual(runs);
+    expect(breaks).toEqual([]);
   });
 
   it("sizes the medal by the words it has: 230 px for a number of three characters, and larger for a thousand", () => {
@@ -1870,11 +2140,12 @@ describe("the cards together", () => {
   });
 
   // The rule for line breaks: every headline and short line is balanced, so that none ends on a character or two. A line that cannot
-  // wrap is one line already, the title of a stream is clamped and is the VTuber's own words, and the address breaks where it must.
-  // What a browser then makes of the lines is measured in the task's report, which jsdom cannot do.
+  // wrap is one line already, the title of a stream is clamped and is the VTuber's own words, and the address breaks after its slashes (BreakAfterSlashes).
+  // What a browser then makes of the lines is measured in the task's report, which jsdom cannot do. Plain text may hold the glued numbers
+  // and a place to break (`<wbr>`) that a card writes.
   it.each(Object.keys(CARDS))("balances every headline and short line of the %s card", (id) => {
     const isPlainText = (element: Element) =>
-      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre") && child.children.length === 0);
+      Boolean(element.textContent?.trim()) && [...element.children].every((child) => child.matches("span.whitespace-pre, wbr") && child.children.length === 0);
     for (const [, ctx] of contexts()) {
       for (const mode of MODES) {
         const { container, unmount } = render(CARDS[id]!(ctx, mode));
@@ -1915,6 +2186,55 @@ describe("the cards together", () => {
       );
       expect(heavy).toEqual([]);
       unmount();
+    }
+  });
+
+  // A page under 360 px is 280 px across at 320, and the decorations that stand out past a card's parts reached past its sides there, where the card's
+  // area cut them: the tease's stars by 5 and 7 px (and, when a long name makes the card scroll, its 「?」 bubble and its gold star by 12 and 16 px past
+  // the top), the line between the first and the last stream by 14 px, the highlight's stars by up to 15 and 13 px (a medal of 250 px), and the
+  // collector's plate and star by 4 and 11 px. The page draws them inside there (`max-[359px]:`), and never moves them at 360 px and above. A story and a
+  // post are pictures of a fixed size whatever the screen, and hold no step of the screen's width.
+  it("insets the decorations below 360 px", () => {
+    const ctx = recapContext(monthDocument());
+    const starsIn = (container: HTMLElement) =>
+      [...container.querySelectorAll("[data-sparkle]")].filter((star) => !star.closest("[data-testid='summary-pill']"));
+
+    const tease = render(CARDS.tease!(ctx, "page"));
+    expect(screen.getByTestId("tease")).toHaveClass("max-[359px]:pt-5");
+    const [gold, white] = starsIn(tease.container);
+    expect(gold).toHaveClass("left-[-84px]", "max-[359px]:left-[-74px]");
+    expect(white).toHaveClass("left-[198px]", "max-[359px]:left-[186px]");
+    tease.unmount();
+
+    render(CARDS.bookends!(ctx, "page"));
+    expect(screen.getByTestId("bookends-line").querySelector("svg")).toHaveClass("max-[359px]:origin-right", "max-[359px]:scale-x-80");
+    expect(screen.getByTestId("bookends-between")).toHaveClass("left-[44px]", "max-[359px]:left-[52px]");
+    cleanup();
+
+    const highlight = render(CARDS.highlight!(ctx, "page"));
+    const [accent, light] = starsIn(highlight.container);
+    expect(accent).toHaveClass("-left-[34px]", "max-[359px]:-left-[14px]");
+    expect(light).toHaveClass("left-[calc(100%+16px)]", "max-[359px]:left-[calc(100%-2px)]");
+    highlight.unmount();
+
+    const summary = render(CARDS.summary!(ctx, "page"));
+    expect(screen.getByTestId("summary-plate")).toHaveClass("inset-[8px_-8px_-8px_8px]", "max-[359px]:inset-[8px_-3px_-8px_3px]");
+    expect(starsIn(summary.container)).toHaveLength(1);
+    expect(starsIn(summary.container)[0]).toHaveClass("-left-[14px]", "max-[359px]:-left-[3px]");
+    summary.unmount();
+    // From 360 px up the star stands 14 px left of the card, on the edge of the card's area at 360, and a frame, which is the page at 360, stands it there too.
+    for (const mode of ["story", "post"] as const) {
+      const { container, unmount } = render(CARDS.summary!(ctx, mode));
+      expect(starsIn(container)[0], mode).toHaveClass("-left-[14px]");
+      unmount();
+    }
+
+    for (const id of ["tease", "bookends", "highlight", "summary"]) {
+      for (const mode of ["story", "post"] as const) {
+        const { container, unmount } = render(CARDS[id]!(ctx, mode));
+        expect(container.innerHTML, `${id} ${mode}`).not.toMatch(/max-\[|min-\[|max-(?:sm|md|lg):|(?:^|[\s"])(?:sm|md|lg):/);
+        unmount();
+      }
     }
   });
 });

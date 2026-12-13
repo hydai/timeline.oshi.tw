@@ -6,6 +6,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { channelProfiles } from "../channel-aliases";
 import type { RecapBuildData } from "./build-data";
 import { findPeriod, listsChannel } from "./data";
+import { PALETTE_ROLES, type Palette } from "./palette";
 import type { RecapContext } from "./views/context";
 import { summaryView } from "./views/labels";
 
@@ -61,38 +62,46 @@ export function buildContext(data: RecapBuildData, periodId: string, channelId: 
  * shows. The summary view says what the numbers and the words are, and says nothing of the layout, so an image drawn another way after
  * some were published would have kept its name, and a platform that keeps a preview a long time would have kept showing the old one
  * (the review of the whole branch). Raise it with any change to how the images look, once images are published: every name then moves.
+ * 2: the year's image is its collector's card, in the channel's palette, Huninn and Nunito (release 2).
  */
-export const OG_LAYOUT_VERSION = 1;
+export const OG_LAYOUT_VERSION = 2;
 
 /**
- * The name of a channel's image: the channel and a hash of what the image shows, which is the summary view, and of the version of the
- * layouts, so that a new number or a new layout makes a new name (data §6.9). Platforms keep a preview for a long time, and a name that
- * stays the same while the image changes would show the old one. What does not show, such as when the document was generated, is not in
- * the view, and the name stays.
+ * The name of a channel's image: the channel and a hash of what the image shows, which is the summary view and the palette it is drawn in,
+ * and of the version of the layouts, so that a new number, a new colour (an override) or a new layout makes a new name (data §6.9).
+ * Platforms keep a preview for a long time, and a name that stays the same while the image changes would show the old one. What does not
+ * show, such as when the document was generated, is not in the view, and the name stays. The palette is hashed with its keys in one order,
+ * the route and then the roles, whatever order palettes.json gave them in.
  */
-export function ogFileFor(ctx: RecapContext, layoutVersion: number = OG_LAYOUT_VERSION): string {
-  const hash = createHash("sha256").update(`${layoutVersion}:${JSON.stringify(summaryView(ctx))}`).digest("hex").slice(0, 10);
+export function ogFileFor(ctx: RecapContext, palette: Palette, layoutVersion: number = OG_LAYOUT_VERSION): string {
+  const colours = JSON.stringify(palette, ["route", ...PALETTE_ROLES]);
+  const hash = createHash("sha256").update(`${layoutVersion}:${JSON.stringify(summaryView(ctx))}:${colours}`).digest("hex").slice(0, 10);
   return `${ctx.doc.channel.id}-${hash}.png`;
 }
 
+/** One channel's image of a year: its file, the recap it is drawn from, and the palette the build computed for the channel. */
+export interface PersonalOgFile { file: string; ctx: RecapContext; palette: Palette }
+
 /** The images a year has besides the generic one: one for every channel its period lists that has a recap to draw, in the order of the index. */
-export function personalOgFiles(data: RecapBuildData, year: number): { file: string; ctx: RecapContext }[] {
+export function personalOgFiles(data: RecapBuildData, year: number): PersonalOgFile[] {
   const period = findPeriod(data.index, String(year));
   if (!period) return [];
   return period.channels.flatMap(({ id }) => {
     const ctx = buildContext(data, period.id, id);
-    return ctx ? [{ file: ogFileFor(ctx), ctx }] : [];
+    if (!ctx) return [];
+    const palette = data.palette(ctx.doc.channel.id);
+    return [{ file: ogFileFor(ctx, palette), ctx, palette }];
   });
 }
 
 /**
  * `personalOgFiles` for the build, which stops when a year's index lists two or more channels and none of them gets an image of its own
- * (the final review, Ruling R49). One recap that cannot be drawn is warned of, and the other channels keep their previews. All of them
+ * (the final review). One recap that cannot be drawn is warned of, and the other channels keep their previews. All of them
  * at once is no odd document but a regression in what draws the summary, and a green build would ship the generic image for every
  * channel of the year without anybody noticing. A year the index does not list, or lists with one channel or none, does not stop it:
  * one channel that cannot be drawn is the odd document the warning is for, and a year with no channel has nothing to draw.
  */
-export function requirePersonalOgFiles(data: RecapBuildData, year: number): { file: string; ctx: RecapContext }[] {
+export function requirePersonalOgFiles(data: RecapBuildData, year: number): PersonalOgFile[] {
   const files = personalOgFiles(data, year);
   const listed = findPeriod(data.index, String(year))?.channels.length ?? 0;
   if (listed >= 2 && files.length === 0) {
@@ -104,8 +113,11 @@ export function requirePersonalOgFiles(data: RecapBuildData, year: number): { fi
   return files;
 }
 
-const FONT_WEIGHTS = [400, 700, 900] as const;
-export interface OgFont { name: string; data: ArrayBuffer; weight: (typeof FONT_WEIGHTS)[number]; style: "normal" }
+type FontWeight = 400 | 700 | 800 | 900;
+export interface OgFont { name: string; data: ArrayBuffer; weight: FontWeight; style: "normal" }
+
+/** The weights of the generic image's families. */
+const GENERIC_WEIGHTS = [400, 700, 900] as const;
 
 /**
  * DM Sans comes whole and draws the Latin letters and digits (UI §7.5, §11.4). The Noto families are cut down by `text=` to the characters
@@ -146,11 +158,12 @@ function fontFiles(css: string): Map<number, string> {
   return files;
 }
 
-async function loadFamily(family: string, characters: string | null, fetchImpl: typeof fetch): Promise<OgFont[]> {
+/** `family` in each of `weights`, cut down to `characters`, or whole when that is null. */
+async function loadFamily(family: string, weights: readonly FontWeight[], characters: string | null, fetchImpl: typeof fetch): Promise<OgFont[]> {
   const subset = characters === null ? "" : `&text=${encodeURIComponent(characters)}`;
-  const css = await (await okResponse(`https://fonts.googleapis.com/css2?family=${family.replace(/ /g, "+")}:wght@${FONT_WEIGHTS.join(";")}${subset}`, fetchImpl)).text();
+  const css = await (await okResponse(`https://fonts.googleapis.com/css2?family=${family.replace(/ /g, "+")}:wght@${weights.join(";")}${subset}`, fetchImpl)).text();
   const files = fontFiles(css);
-  return Promise.all(FONT_WEIGHTS.map(async (weight): Promise<OgFont> => {
+  return Promise.all(weights.map(async (weight): Promise<OgFont> => {
     const url = files.get(weight);
     if (!url) throw new Error(`Google Fonts sent no ${weight} file for ${family}`);
     return { name: family, data: await (await okResponse(url, fetchImpl)).arrayBuffer(), weight, style: "normal" };
@@ -158,16 +171,51 @@ async function loadFamily(family: string, characters: string | null, fetchImpl: 
 }
 
 /**
- * The fonts of an image (UI §7.5): DM Sans for Latin letters and digits, then the Chinese and Japanese Noto Sans, each in 400, 700 and
- * 900, as TrueType files from Google Fonts. `text` is every character the image shows: DM Sans comes whole, and the two Noto families
+ * The fonts of the generic image (UI §7.5): DM Sans for Latin letters and digits, then the Chinese and Japanese Noto Sans, each in 400, 700
+ * and 900, as TrueType files from Google Fonts. `text` is every character the image shows: DM Sans comes whole, and the two Noto families
  * are cut down to its distinct characters that are not ASCII. The API answers a client it does not know, such as Node's `fetch`, with
  * TrueType, which `next/og` can read; it answers a browser with WOFF2, which it cannot. Any request that is not OK rejects: an image
  * drawn without its fonts would show empty boxes for every Chinese character, and that must stop the build, not ship.
  */
 export async function ogFonts(text: string, fetchImpl: typeof fetch = fetch): Promise<OgFont[]> {
   const characters = [...new Set(text)].filter((character) => !isAscii(character)).join("") || UNDRAWN_CHARACTER;
-  const families = await Promise.all(FONT_FAMILIES.map(({ name, subset }) => loadFamily(name, subset ? characters : null, fetchImpl)));
+  const families = await Promise.all(FONT_FAMILIES.map(({ name, subset }) => loadFamily(name, GENERIC_WEIGHTS, subset ? characters : null, fetchImpl)));
   return families.flat();
+}
+
+/** What satori ends a text with that it cuts off after its last line (a name beyond the longest that is published): no image's text holds it. */
+const CLAMP_ELLIPSIS = "…";
+
+/**
+ * The zero width no-break space with which a channel's image holds a word whole and a number to its unit (OgImages.tsx: NoBreakUnits'
+ * ZERO_WIDTH_NO_BREAK_SPACE). None of the four families has it, and Noto Sans has.
+ */
+const ZERO_WIDTH_NO_BREAK_SPACE = "\ufeff";
+
+/**
+ * The fonts of a channel's image, which is its collector's card, set as the card is: its words in Huninn, which has one weight, its numbers in
+ * Nunito 800 and 900, and the Chinese and Japanese Noto Sans at 400 for a character Huninn lacks, as TrueType files from Google Fonts, as `ogFonts`
+ * asks for them. Each family is cut down to the distinct characters of `text`, every character the image shows, that it draws: Huninn to all of
+ * them and the 「…」 of a clamp, Nunito to the ASCII, since only numbers are set in it, and the Noto families to the rest. A Latin letter or a space
+ * in a Noto file would be measured in Huninn and drawn in Noto (`FONT_FAMILIES` says why). A family left with no character is not asked for,
+ * since the API answers an empty `text=` with the whole font. Any request that is not OK rejects, as `ogFonts`'s do.
+ *
+ * Noto Sans 400 comes too, cut down to the zero width no-break space alone, for an image whose text holds one. Satori has next/og fetch a
+ * font for a character that none of its fonts has, and next/og, when that fails, says nothing, and the image draws a box for every one of them:
+ * the image's own request rejects instead, and stops the build.
+ */
+export async function recapOgFonts(text: string, fetchImpl: typeof fetch = fetch): Promise<OgFont[]> {
+  const shown = [...new Set(text)];
+  const beyondAscii = shown.filter((character) => !isAscii(character)).join("");
+  const families: [string, readonly FontWeight[], string][] = [
+    ["Huninn", [400], [...new Set([...shown, CLAMP_ELLIPSIS])].join("")],
+    ["Nunito", [800, 900], shown.filter(isAscii).join("")],
+    ["Noto Sans TC", [400], beyondAscii],
+    ["Noto Sans JP", [400], beyondAscii],
+    ["Noto Sans", [400], shown.includes(ZERO_WIDTH_NO_BREAK_SPACE) ? ZERO_WIDTH_NO_BREAK_SPACE : ""],
+  ];
+  const loaded = await Promise.all(families.flatMap(([name, weights, characters]) => (characters ? [loadFamily(name, weights, characters, fetchImpl)] : [])));
+  return loaded.flat();
 }
 
 /**

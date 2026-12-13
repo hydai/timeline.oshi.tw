@@ -3,84 +3,110 @@
 // the share images and the share text cannot disagree. Each view narrows `id` to its own card, so `CardView` is a union that
 // narrows on `view.id`, and `cardViews` builds it without a cast.
 import { recapHashtag } from "../config";
-import { coverageText, displayUrl, formatCount, formatHours1, largestRemainder, monthDay, totalHours, wholeHours } from "../format";
-import type { Archetype, Badge, BadgeId, Cadence, CardId, RecapRulesSnapshot, TimeAxis } from "../types";
+import { coverageText, displayUrl, formatCount, formatHours1, monthDay, oneDecimal, totalHours } from "../format";
+import type { Archetype, Badge, BadgeId, CardId, RecapRulesSnapshot } from "../types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "./basics";
 import { milestonesView, platformsView, seriesView, type MilestonesView, type PlatformsView, type SeriesView } from "./content";
 import { periodWords, recapPath, type Box, type CardBase, type PeriodWords, type RecapContext } from "./context";
 import { crossedOn, highlightView, type HighlightView } from "./highlight";
 import {
-  calendarView, longestView, nightView, rhythmView, stampsView,
-  type CalendarView, type LongestView, type NightView, type RhythmView, type StampsView,
+  longestView, nightView, rhythmView, stampBookView, stampsView,
+  type LongestView, type NightView, type RhythmView, type StampBookView, type StampsView,
 } from "./time";
-import { titleOf, type RecapTitle } from "./title";
+import { archetypeName, bandPercents, bandsStreamed, CADENCE_NAMES, TIME_AXIS_NAMES, titleOf, type RecapTitle } from "./title";
 
-/** The names of the time axis. They are what the archetype is called, with no nickname added (UI §6.12). */
-export const TIME_AXIS_NAMES: Record<TimeAxis, string> = {
-  morning: "晨間", afternoon: "午後", prime: "黃金時段", night: "深夜", allday: "全天候",
-};
-
-/** The names of the cadence axis. */
-export const CADENCE_NAMES: Record<Cadence, string> = { casual: "隨性", steady: "穩定", high: "高頻" };
-
-/** 「黃金時段 × 穩定」: the two axes, which is all the archetype is called. */
-export function archetypeName(archetype: Archetype): string {
-  return `${TIME_AXIS_NAMES[archetype.time]} × ${CADENCE_NAMES[archetype.cadence]}`;
-}
+/** One band of the day on the archetype's member card: its name, 「黃金時段」, its whole percent, 「57%」, and whether it decided the archetype. */
+export interface BandCell { name: string; percent: string; own: boolean }
 
 /**
- * A share as a whole percent, a half going up: 0.57 → 57. The Worker writes shares in thousandths, so they are counted in
- * thousandths here: 0.575 * 100 comes out 57.49999999999999, and 0.575 is 58%.
+ * One of the three zones of the cadence track: its name, and where it lies on the track, `start` to `end`, as fractions from 0 at the
+ * left end to 1 at the right.
  */
-const percentOf = (share: number): number => Math.round(Math.round(share * 1000) / 10);
-
-/** 4.1 → "4.1", 4 → "4.0", a half going up. `toFixed` would say 4.0 for the 4.05 the Worker writes, which is stored a hair under itself. */
-function oneDecimal(value: number): string {
-  const tenths = Math.round(Math.round(value * 100) / 10);
-  return `${Math.floor(tenths / 10)}.${tenths % 10}`;
-}
-
-export type TimePanel =
-  | { kind: "band"; name: string; percent: number; threshold: number; note: string }
-  | { kind: "allday"; shares: { name: string; percent: number }[]; note: string };
+export interface CadenceZone { name: string; start: number; end: number }
 
 /**
- * One of the three zones of the cadence track: its name, the weekly average it starts at (the number the axis prints under its
- * start), and where it lies on the track, `start` to `end`, as fractions from 0 at the left end to 1 at the right.
+ * The weekly average on a track: `position` of the marker on the track, from 0 to 1, and the three zones that cut the track (UI §6.12).
+ * The card draws what it is given and no more: the member card (spec §8.7) draws the zones with their names and the marker, and has the
+ * weekly average in its field over the track and the thresholds on the about page that it links to.
  */
-export interface CadenceZone { name: string; from: number; start: number; end: number }
+export interface CadencePanel { position: number; zones: CadenceZone[] }
 
 /**
- * The weekly average on a track: the sentence that says it, `position` of the marker on the track, from 0 to 1, the three zones
- * that cut the track, and the label of the track's right end (UI §6.12). The card draws what it is given and no more.
+ * The archetype as a member card (spec §8.7): the lead into it and the headline, the archetype by its two axes, 「黃金時段 × 穩定」, and the card, dated
+ * as the period is, with the VTuber's name and avatar, its two fields, the four bands of the day and the cadence's track. Under the card the page says
+ * which stretch was looked at and links to how the archetype is told; a share image carries the facts alone.
  */
-export interface CadencePanel { label: string; position: number; endLabel: string; zones: CadenceZone[] }
-
 export interface ArchetypeView extends CardBase {
-  id: "archetype"; flavor: "歌回系" | null; window: string; time: TimePanel; cadence: CadencePanel; footer: string; aboutHref: string;
+  id: "archetype";
+  /** The lead into the headline: 「2026 年，汐月ミナ的直播型態是」. */
+  lead: string;
+  /** The card's title bar, 「汐月ミナ 型態卡」, and its date, 「2026」. */
+  title: string;
+  stamp: string;
+  /** The VTuber's display name, whose width sets the lead's size and the title's (nameTier), and the avatar, or null for a channel that has none. */
+  name: string;
+  avatar: string | null;
+  /** The card's two fields: the band of the day, 「黃金時段」 or 「全天候」, and the cadence with the weekly average, 「穩定 · 每週 4.1 場」. */
+  time: string;
+  cadence: string;
+  /** The four bands in the order of the day, 晨間, 午後, 黃金時段 and 深夜, with whole percents that add up to 100. */
+  bands: BandCell[];
+  /**
+   * What the card says under the bands of a channel that no band decided, 全天候, which marks none of them: the bands that have streams, and that none
+   * stands out (「午後、黃金時段和深夜都有播，沒有特別集中在哪一段」), or only 「只在深夜播」 for one band that has all of the day; null for any other.
+   * The clause 「沒有特別集中在哪一段」 claims that no band reached its threshold, which is what 全天候 means by the rule. A note of several bands from an
+   * archetype that is not overridden always has it, as the rule judged so on the shares before they were rounded. An overridden archetype has it only when no
+   * band's written share reaches its threshold, and names the bands alone otherwise (「黃金時段和深夜都有播」), so that no overridden card says that none
+   * stands out beside a band that is at its threshold or over it.
+   */
+  alldayNote: string | null;
+  /** The cadence's track, cut at the document's own thresholds. */
+  track: CadencePanel;
+  /** The sticker of a channel that sings in most of its streams, or null. */
+  flavor: "歌回系" | null;
+  /** Which stretch was looked at, and the link to how the archetype is told: the page's alone. */
+  window: string;
+  footer: string;
+  aboutHref: string;
 }
-
-/** The four bands in the order of the day, which is how the stacked bar of a channel that streams around the clock draws them. */
-const DAY_BANDS = ["morning", "afternoon", "prime", "night"] as const;
 
 /**
- * The band that decided the archetype, with its share and its threshold (UI §6.12). A channel with no such band, 全天候, draws
- * all four as a stack instead: whole percents that add up to 100, the way the platform bar's do, from the thousandths the Worker wrote.
+ * All four bands of the day, in the order that the member card lays them out, two by two: whole percents that add up to 100, the way the platform
+ * bar's do, from the thousandths the Worker wrote (`bandPercents`, which the note under them reads as well), and the band that decided the archetype
+ * marked as its own. A channel that no band decided, 全天候, has no such band, so none is marked.
  */
-function timePanel({ time, evidence, rules }: Archetype): TimePanel {
-  if (time === "allday") {
-    const percents = largestRemainder(DAY_BANDS.map((band) => Math.round(evidence.shares[band] * 1000)));
-    return {
-      kind: "allday", note: "每個時段都有播，沒有特別集中在哪一段",
-      shares: DAY_BANDS.map((band, index) => ({ name: TIME_AXIS_NAMES[band], percent: percents[index] ?? 0 })),
-    };
-  }
-  const name = TIME_AXIS_NAMES[time];
-  const threshold = percentOf(rules.time[time]);
-  return { kind: "band", name, percent: percentOf(evidence.shares[time]), threshold, note: `${threshold}% 以上就算${name}` };
+function bandCells(archetype: Archetype): BandCell[] {
+  return bandPercents(archetype).map(({ band, percent }) => ({ name: TIME_AXIS_NAMES[band], percent: `${percent}%`, own: band === archetype.time }));
 }
 
-/** The track of the cadence panel runs from no sessions a week to this many; a channel past it sits at its end. */
+/**
+ * Whether some band's share, as the Worker wrote it (`evidence.shares`), reaches that band's threshold in the rules the archetype was judged under
+ * (`rules.time`): it is at the threshold or over it, which is what the rule counts as reaching it.
+ */
+function someBandReachesItsThreshold({ evidence, rules }: Archetype): boolean {
+  const { shares } = evidence;
+  const { morning, afternoon, prime, night } = rules.time;
+  return shares.morning >= morning || shares.afternoon >= afternoon || shares.prime >= prime || shares.night >= night;
+}
+
+/**
+ * The note under the bands of a channel that no band decided, 全天候, or null for any other: the bands that have streams (`bandsStreamed`), and that none
+ * stands out, 「午後、黃金時段和深夜都有播，沒有特別集中在哪一段」. One band that has all of the day is said alone, 「只在深夜播」: all of it is there.
+ *
+ * The clause 「沒有特別集中在哪一段」 claims that no band reached its threshold, which is what 全天候 means by the rule. A note of several bands from an archetype
+ * that is not overridden always has it: the rule judged so, on the shares before the Worker rounded them to thousandths, so a written share can be at its
+ * threshold where the share judged was a hair under it. An overridden archetype can be 全天候 whatever its shares are, so it has the clause only when no band's
+ * written share reaches its threshold (`someBandReachesItsThreshold`), and names the bands alone when one does (「黃金時段和深夜都有播」): no overridden card says
+ * that none stands out beside a band that is at its threshold or over it.
+ */
+function alldayNoteOf(archetype: Archetype): string | null {
+  if (archetype.time !== "allday") return null;
+  const { clause, several } = bandsStreamed(archetype);
+  const standsOut = archetype.overridden && someBandReachesItsThreshold(archetype);
+  return several && !standsOut ? `${clause}，沒有特別集中在哪一段` : clause;
+}
+
+/** The cadence's track runs from no sessions a week to this many; a channel past it sits at its end. */
 const TRACK_SESSIONS_PER_WEEK = 7;
 
 /** Where a weekly average lies on the track, from 0 at the left end to 1 at the right: one past either end is held to it. */
@@ -90,7 +116,7 @@ const alongTrack = (sessionsPerWeek: number): number =>
 /**
  * Three zones cut at the document's own thresholds: under `steady` is 隨性, from `steady` to `high` is 穩定, and from `high` on is
  * 高頻, which runs to the end of the track. The marker is where the weekly average is. Every place on the track is worked out here,
- * from the one length above, so that the card divides nothing and the zones, the marker and the end label cannot disagree.
+ * from the one length above, so that the card divides nothing and the zones and the marker cannot disagree.
  */
 function cadencePanel({ evidence, rules }: Archetype): CadencePanel {
   const { steady, high } = rules.cadence;
@@ -98,13 +124,11 @@ function cadencePanel({ evidence, rules }: Archetype): CadencePanel {
   // A rule whose `high` is under its `steady` would give a zone of negative length: it has none instead.
   const highAt = Math.max(alongTrack(high), steadyAt);
   return {
-    label: `平均每週 ${oneDecimal(evidence.sessionsPerWeek)} 場`,
     position: alongTrack(evidence.sessionsPerWeek),
-    endLabel: `${TRACK_SESSIONS_PER_WEEK} 場以上`,
     zones: [
-      { name: CADENCE_NAMES.casual, from: 0, start: 0, end: steadyAt },
-      { name: CADENCE_NAMES.steady, from: steady, start: steadyAt, end: highAt },
-      { name: CADENCE_NAMES.high, from: high, start: highAt, end: 1 },
+      { name: CADENCE_NAMES.casual, start: 0, end: steadyAt },
+      { name: CADENCE_NAMES.steady, start: steadyAt, end: highAt },
+      { name: CADENCE_NAMES.high, start: highAt, end: 1 },
     ],
   };
 }
@@ -122,22 +146,51 @@ function windowSentence({ window: stretch }: Archetype, ctx: RecapContext): stri
 }
 
 export function archetypeView(ctx: RecapContext): ArchetypeView {
-  const { archetype } = ctx.doc;
+  const { archetype, channel, period } = ctx.doc;
   if (!archetype) throw new Error("recap card archetype has no data");
   const headline = archetypeName(archetype);
+  const words = periodWords(period);
+  const name = channel.displayName;
   return {
     id: "archetype", label: "型態", headline, shareLine: headline,
+    lead: `${words.when}，${name}的直播型態是`,
+    title: `${name} 型態卡`, stamp: words.dotted, name, avatar: channel.avatar,
+    time: TIME_AXIS_NAMES[archetype.time],
+    // The name of the cadence is the archetype's own, which the Worker decided (the review of Task 14, I-2): the average only says how often.
+    cadence: `${CADENCE_NAMES[archetype.cadence]} · 每週 ${oneDecimal(archetype.evidence.sessionsPerWeek)} 場`,
+    bands: bandCells(archetype),
+    alldayNote: alldayNoteOf(archetype),
+    track: cadencePanel(archetype),
     flavor: archetype.flavor === "karaoke" ? "歌回系" : null,
     window: windowSentence(archetype, ctx),
-    time: timePanel(archetype),
-    cadence: cadencePanel(archetype),
     footer: "怎麼分的，統計方式裡有寫。",
     aboutHref: "/recap/about#archetype",
   };
 }
 
-export interface BadgeItem { id: BadgeId; name: string; description: string }
-export interface BadgesView extends CardBase { id: "badges"; columns: 2 | 3; items: BadgeItem[]; footer: string; aboutHref: string }
+/**
+ * What a badge's face says: the number of its name over its unit, 「500」「小時」, or for the three badges whose name has no number a word alone,
+ * 「雙平台」, 「跨年」 or 「出道」. A face has one or the other: the number and the unit, or the word.
+ */
+export interface BadgeFace { value: string | null; unit: string | null; word: string | null }
+
+/** A badge: its name, the sentence of what the channel did for it, and its face. The about page (RecapRules) reads its name and sentence alone. */
+export interface BadgeItem { id: BadgeId; name: string; description: string; face: BadgeFace }
+
+export interface BadgesView extends CardBase {
+  id: "badges";
+  /** Who the card is about, which the lead carries (NameLead). */
+  name: string;
+  /** When and who: 「2026 年，汐月ミナ」. The headline says how many: 「拿到 6 個成就」. */
+  lead: string;
+  /** How many badges a row has: three, or four from FOUR_COLUMNS_FROM badges on (spec §8.8). */
+  columns: 3 | 4;
+  /** Whether the card says what each badge was for under its name: a row of three does, and a row of four has the names alone, the page listing the rest. */
+  described: boolean;
+  items: BadgeItem[];
+  footer: string;
+  aboutHref: string;
+}
 
 /**
  * A badge's name and the sentence under it (UI §6.13). A badge earned by reaching a count is named by the threshold of its
@@ -148,7 +201,7 @@ export interface BadgesView extends CardBase { id: "badges"; columns: 2 | 3; ite
 function badgeText(badge: Badge, rules: RecapRulesSnapshot, words: PeriodWords): [name: string, description: string] {
   const value = badge.value ?? 0;
   const day = monthDay(badge.from ?? "");
-  const threshold = (thresholds: readonly number[]): string => formatCount(thresholds[badge.tier - 1] ?? value);
+  const threshold = (thresholds: readonly number[]): string => tierThreshold(badge, thresholds);
   switch (badge.id) {
     case "hours": return [`${threshold(rules.badges.hours)} 小時`, `${words.span}播了 ${formatCount(value)} 小時`];
     case "activeDays": return [`開台 ${threshold(rules.badges.activeDays)} 天`, `${words.span}有 ${formatCount(value)} 天開台`];
@@ -164,9 +217,39 @@ function badgeText(badge: Badge, rules: RecapRulesSnapshot, words: PeriodWords):
   }
 }
 
+/** The threshold of a badge's tier in `thresholds`, or what the channel did where the rules list no such tier: a name or a face never lacks its number. */
+function tierThreshold(badge: Badge, thresholds: readonly number[]): string {
+  return formatCount(thresholds[badge.tier - 1] ?? badge.value ?? 0);
+}
+
+const counted = (value: string, unit: string): BadgeFace => ({ value, unit, word: null });
+const worded = (word: string): BadgeFace => ({ value: null, unit: null, word });
+
+/**
+ * A badge's face: the number its name has, over the unit. A badge earned by reaching a count has its tier's threshold, as its name does, and the
+ * marathon the hours of the rules; the anniversary has its years, and the lifetime badges the threshold they crossed (`value`). The dual platform, the
+ * new year and the debut have no number, and their faces are a word.
+ */
+function badgeFace(badge: Badge, rules: RecapRulesSnapshot): BadgeFace {
+  const value = badge.value ?? 0;
+  switch (badge.id) {
+    case "hours": return counted(tierThreshold(badge, rules.badges.hours), "小時");
+    case "activeDays": return counted(tierThreshold(badge, rules.badges.activeDays), "天");
+    case "streak": return counted(tierThreshold(badge, rules.badges.streak), "天");
+    case "marathon": return counted(formatCount(rules.badges.marathonHours), "小時");
+    case "karaoke": return counted(tierThreshold(badge, rules.badges.karaoke), "場");
+    case "dualPlatform": return worded("雙平台");
+    case "anniversary": return counted(String(value), "週年");
+    case "newYear": return worded("跨年");
+    case "debut": return worded("出道");
+    case "lifetimeSessions": return counted(formatCount(value), "場");
+    case "lifetimeHours": return counted(formatCount(value), "小時");
+  }
+}
+
 export function badgeItem(badge: Badge, rules: RecapRulesSnapshot, words: PeriodWords): BadgeItem {
   const [name, description] = badgeText(badge, rules, words);
-  return { id: badge.id, name, description };
+  return { id: badge.id, name, description, face: badgeFace(badge, rules) };
 }
 
 /** The kinds of badge this page has words for. The compiler holds it to `BadgeId`, so a kind added there must be named in `badgeText` and listed here. */
@@ -191,16 +274,18 @@ function badgeItems({ doc, period }: RecapContext): BadgeItem[] {
   return (doc.badges ?? []).filter((badge) => KNOWN_BADGE_IDS.has(badge.id)).map((badge) => badgeItem(badge, period.rules, words));
 }
 
-/** From this many badges on, the grid has three columns (UI §6.13). */
-const THREE_COLUMNS_FROM = 7;
+/** From this many badges on, they are four to a row, with their names alone (spec §8.8). */
+const FOUR_COLUMNS_FROM = 7;
 
 export function badgesView(ctx: RecapContext): BadgesView {
   const items = badgeItems(ctx);
   if (items.length === 0) throw new Error("recap card badges has no data");
   const headline = `拿到 ${items.length} 個成就`;
+  const name = ctx.doc.channel.displayName;
+  const columns = items.length >= FOUR_COLUMNS_FROM ? 4 : 3;
   return {
-    id: "badges", label: "成就", headline, shareLine: headline,
-    columns: items.length >= THREE_COLUMNS_FROM ? 3 : 2, items,
+    id: "badges", label: "成就", headline, shareLine: headline, name, lead: `${periodWords(ctx.doc.period).when}，${name}`,
+    columns, described: columns === 3, items,
     footer: "每個成就怎麼拿，統計方式裡有寫。",
     aboutHref: "/recap/about#badges",
   };
@@ -208,12 +293,9 @@ export function badgesView(ctx: RecapContext): BadgesView {
 
 /**
  * The collector's card (spec §7.10), which closes the deck of a month and of a year, and is the share image of the period in three sizes (spec §11).
- * It has the number of the card and its period, the VTuber's name, the title that the month earned and what earned it, the three numbers, and the
- * address and the note on them. The photo is the avatar.
- *
- * `hours`, `boxes`, `archetype`, `coverage` and `footnote` are not the card's. They are what the link preview of the year reads (OgImages.tsx,
- * landscapePills, landscapeHeadline), and stay as they were until release 2 draws that image again (plan P11): og.test.ts holds the preview to
- * them, and the name of its file is a hash of this view.
+ * It has the number of the card and its period, the VTuber's name, the title of the period and what earned it, the three numbers, and the
+ * address and the note on them. The photo is the avatar. The link preview of the year draws it too (OgImages.tsx), and the name of its file is a
+ * hash of this view.
  */
 export interface SummaryView extends CardBase {
   id: "summary"; avatar: string | null; name: string;
@@ -226,45 +308,45 @@ export interface SummaryView extends CardBase {
   period: string;
   /** What the title is the title of, and so what leads into it: 「11 月的稱號」, 「2026 年的稱號」. A card with no title does not draw it. */
   titleLabel: string;
-  /** The title of the month and what earned it (spec §9.1), or null: a month that earns none, and a year, which has no title until release 2. */
+  /**
+   * The title of the period and what earned it (spec §9.1, §9.2), or null: a month that earns none, and a year with no archetype that is not
+   * the year of the debut.
+   */
   title: RecapTitle | null;
   /**
    * The numbers of the card, in the order it draws them: the hours, the streams, and the longest stream where there is one. The longest stream is
    * the summary's own block, which the Worker keeps for any month with a stream, with the records card shown or not: it is null only when the VTuber
-   * hid the records card (R16).
+   * hid the records card.
    */
   stats: Box[];
+  /**
+   * The streams and the longest stream on one line, as the landscape share image and the year's link preview write them under the hours:
+   * 「182 場直播 · 最長 11.6 小時」, and 「18 場直播」 alone where there is no longest stream.
+   */
+  more: string;
   url: string;
   /**
-   * The note at the foot of a share image, in one line (plan P6): the numbers are not the platforms' own, where they stop, and what they
+   * The note at the foot of a share image, in one line: the numbers are not the platforms' own, where they stop, and what they
    * cover, as the cover's pill says it: 「非官方統計 · 算到 11/30 · YouTube 和 Twitch 全月」. The title of the image has the year, so the
-   * day is the day alone; `footnote` keeps the full date for the link preview.
+   * day is the day alone.
    */
   note: string;
-  hours: string; boxes: Box[]; archetype: string | null; coverage: string; footnote: string;
 }
 
 /**
  * The period in one card, which is also the share image (UI §6.14, spec §7.10). The hours come first, then the streams and the longest of them,
- * and the card gives a month its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
+ * and the card gives the period its title (`titleOf`: the same rules as the about page, so that the card cannot name a title that they do not give).
  * The hours of the card and of its share line are the totals card's (`totalHours`): whole, or with one decimal where whole hours would print 0 or
- * less than the longest stream beside them. The link preview's fields are written as they were: the whole hours, two boxes under them and a third
- * for a year's longest stream, and the archetype.
+ * less than the longest stream beside them.
  */
 export function summaryView(ctx: RecapContext): SummaryView {
   const { doc, slug } = ctx;
   const words = periodWords(doc.period);
   const { longest } = doc.summary;
-  const hours = formatCount(wholeHours(doc.totals.minutes));
   const total = totalHours(doc.totals.minutes, longest?.minutes ?? null).text;
   const sessions = formatCount(doc.totals.sessions);
   const stats: Box[] = [{ value: total, label: "小時" }, { value: sessions, label: "場直播" }];
   if (longest) stats.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
-  const boxes: Box[] = [
-    { value: sessions, label: "場直播" },
-    { value: formatCount(doc.totals.activeDays), label: "天有開台" },
-  ];
-  if (!words.isMonth && longest) boxes.push({ value: formatHours1(longest.minutes), label: "小時的最長一場" });
   const coverage = coverageText(doc.coverage, doc.period);
   return {
     id: "summary", label: "收藏卡", headline: `${doc.channel.displayName}的 ${words.name}`,
@@ -276,17 +358,14 @@ export function summaryView(ctx: RecapContext): SummaryView {
     titleLabel: `${words.when}的稱號`,
     title: titleOf(ctx),
     stats,
+    more: longest ? `${sessions} 場直播 · 最長 ${formatHours1(longest.minutes)} 小時` : `${sessions} 場直播`,
     url: displayUrl(recapPath(slug, doc.period.id)),
     note: `非官方統計 · ${words.cutoffDay} · ${coverage}`,
-    hours, boxes,
-    archetype: doc.archetype ? archetypeName(doc.archetype) : null,
-    coverage,
-    footnote: `非官方統計 · ${words.cutoff}`,
   };
 }
 
 export type CardView =
-  | CoverView | TeaseView | TotalsView | RhythmView | CalendarView | StampsView | LongestView | NightView | BookendsView | HighlightView
+  | CoverView | TeaseView | TotalsView | RhythmView | StampBookView | StampsView | LongestView | NightView | BookendsView | HighlightView
   | SeriesView | PlatformsView | MilestonesView | ArchetypeView | BadgesView | SummaryView;
 
 /** A card of the document that the deck draws: all of them but the two of phase 2. */
@@ -317,14 +396,14 @@ function summaryViews(ctx: RecapContext): CardView[] {
 
 /**
  * What each card of the document's list becomes in the deck (spec §7.1): the views that stand where it is, in order. The cover brings the
- * tease right after it, the calendar of a month is its stamp card (a year keeps its calendar), the records card is the longest stream and
+ * tease right after it, the calendar is the stamp card of a month and the stamp book of a year, the records card is the longest stream and
  * perhaps the late night, the summary is the month's highlight, when it has one, and then the summary, and every other card is its own view.
  * The compiler refuses an id of the document that has no entry.
  */
 const EXPAND: { [Id in BuiltCardId]: (ctx: RecapContext) => CardView[] } = {
   cover: (ctx) => [coverView(ctx), teaseView(ctx)],
   totals: single(totalsView), rhythm: single(rhythmView), records: recordsViews,
-  calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : calendarView(ctx))),
+  calendar: single((ctx) => (periodWords(ctx.doc.period).isMonth ? stampsView(ctx) : stampBookView(ctx))),
   bookends: single(bookendsView), series: single(seriesView), platforms: single(platformsView), milestones: single(milestonesView),
   archetype: single(archetypeView), badges: single(badgesView), summary: summaryViews,
 };

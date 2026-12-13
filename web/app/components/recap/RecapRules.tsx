@@ -6,7 +6,8 @@ import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data
 import { formatCount, tenthsWords } from "@/lib/recap/format";
 import type { BadgeId, RecapPeriod, RecapRulesSnapshot } from "@/lib/recap/types";
 import { periodWords, type PeriodWords } from "@/lib/recap/views/context";
-import { badgeItem, CADENCE_NAMES, TIME_AXIS_NAMES } from "@/lib/recap/views/labels";
+import { badgeItem } from "@/lib/recap/views/labels";
+import { CADENCE_NAMES, TIME_AXIS_NAMES } from "@/lib/recap/views/title";
 
 // The two sections of /recap/about that carry thresholds (UI §9.4, data §6.4): 型態 and 成就. index.json records the rules each period was
 // computed under, so these sections state what the cards were judged by and follow a rule when it changes. They start from the periods the
@@ -14,7 +15,7 @@ import { badgeItem, CADENCE_NAMES, TIME_AXIS_NAMES } from "@/lib/recap/views/lab
 // and not on bars that the list then pushes down. After mount the browser asks the data host, since a recap may be published after the build.
 // The rest of the page is plain copy, and is in the exported HTML as well.
 
-// The text balances its lines, as the rest of the page does (spec §12, L340), so that none of them ends on one or two characters; a list hands
+// The text balances its lines, as the rest of the page does (spec §12), so that none of them ends on one or two characters; a list hands
 // `text-wrap` down to its items, and each line holds its numbers to their units (NoBreakUnits).
 const BODY = "text-[15px] leading-relaxed text-balance text-text-primary";
 // Chromium balances a block of six lines or fewer and leaves a longer one as it is. The first line of 型態 runs to 8 lines at 360 px (7 at 390), the

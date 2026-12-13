@@ -78,9 +78,9 @@ const SIZES: Record<CardMode, Sizes> = {
  * layer of the night's card does: it is positioned, so it paints over what is not, and the link is one of those.
  *
  * The title is the VTuber's own words: it breaks between any two characters like any text, balanced by `text-pretty`, and a run that cannot fit
- * its line breaks where it has to (`wrap-anywhere`), which is how a title that is one run with no space in it is held in the ticket (R25). It
+ * its line breaks where it has to (`wrap-anywhere`), which is how a title that is one run with no space in it is held in the ticket. It
  * is clamped, so it holds nothing but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on
- * such an element (glueUnits, Ruling R39), and the whole title is in `title`. The punches go past the ticket's sides, which the ticket cuts off.
+ * such an element (glueUnits), and the whole title is in `title`. The punches go past the ticket's sides, which the ticket cuts off.
  *
  * The colours are the palette's roles, through the surface's own tokens, so that a bright or a pastel palette reads as well as a vivid one;
  * a punch is the colour of the surface itself, and so it is a hole, whichever surface the frame lies on. Nothing on the card moves.

@@ -1,16 +1,14 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SharePanel from "@/app/components/recap/SharePanel";
-import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import { SHARE_SIZES } from "@/lib/recap/config";
 import { inlinePicture, loadShareFonts, renderToPng, warmShareEngine } from "@/lib/recap/share-image";
 import type { CardId } from "@/lib/recap/types";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, shareText } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
+import { monthDocument, recapContext } from "../fixtures/recap";
+import { GLOBALS_CSS, declarationsOf } from "./css";
 import { byWholeText } from "./text-queries";
 
 // The share panel (UI §7.1, §7.2): a sheet, or a dialog on a wide screen, that draws the card as a story, a post or (the summary) a
@@ -127,7 +125,7 @@ describe("the dialog", () => {
     expect(byWholeText("作息 · 第 3 張，共 12 張")).toBeInTheDocument();
   });
 
-  // The review of Task 15 (M1): the site loads DM Sans in 400, 500, 600, 700 and 900, and the UI design says to use 900 where the
+  // The review of Task 15: the site loads DM Sans in 400, 500, 600, 700 and 900, and the UI design says to use 900 where the
   // canvas has 800 (§11.4). The title is a heading of the night look, as the headline of a card is: 900.
   it("never sets a weight of 800, and its title is as heavy as the headlines of the cards", async () => {
     await renderPanel();
@@ -229,7 +227,7 @@ describe("the sizes", () => {
     await user.click(screen.getByRole("radio", { name: "貼文" }));
     expect(screen.getByText("1080 × 1350 · IG、Threads、X 的貼文")).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "橫式" }));
-    // R35: the landscape image is the collector's card's own design, and not the link preview's, so it says what it is and nothing more.
+    // The landscape image is the collector's card's own design, and not the link preview's, so it says what it is and nothing more.
     expect(screen.getByText("1200 × 630 · 橫式")).toBeInTheDocument();
     expect(screen.queryByText(/連結預覽/)).toBeNull();
   });
@@ -292,29 +290,25 @@ describe("the image", () => {
     expect(stage().querySelector<HTMLElement>("[data-share-size='post'] > *")).toHaveClass("h-[450px]", "w-[360px]");
   });
 
-  // Spec §11: a share image is the card itself, on the surface that the card lies on. Every card is still on the night in this release's
-  // first tasks, so the others are reached the way the deck's tests reach them: by taking the card off the list of the ones not redrawn.
-  it("is drawn on the night while the card is not redrawn, in each size", async () => {
+  // Spec §11: a share image is the card itself, on the surface that the card lies on, whichever size it is drawn in, with who it is on top. No card lies
+  // on the night.
+  it("is drawn on the surface of the card that is shared, in each size", async () => {
     const user = userEvent.setup();
-    await renderPanel();
-    await user.click(screen.getByRole("radio", { name: "貼文" }));
-    await drawn(2);
-    for (const frame of stage().querySelectorAll<HTMLElement>("[data-share-size] > *")) {
-      expect(frame).toHaveClass("recap-surface-night", "recap-night");
-    }
-  });
-
-  it("is drawn on the surface of the card that is shared, once the card is redrawn", async () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
     await renderPanel({ card: "totals" });
     const [node] = vi.mocked(renderToPng).mock.calls[0]!;
     expect(node).toHaveClass("recap-surface-base");
-    expect(node).not.toHaveClass("recap-night");
-    expect(within(stage()).getByTestId("share-identity")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "貼文" }));
+    await drawn(2);
+    const frames = [...stage().querySelectorAll<HTMLElement>("[data-share-size] > *")];
+    expect(frames).toHaveLength(2);
+    for (const frame of frames) {
+      expect(frame).toHaveClass("recap-surface-base");
+      expect(frame).not.toHaveClass("recap-night");
+      expect(within(frame).getByTestId("share-identity")).toBeInTheDocument();
+    }
   });
 
   it("is the summary on its own surface in the landscape too, with no identity row or foot", async () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
     const user = userEvent.setup();
     await renderPanel({ card: "summary" });
     await user.click(screen.getByRole("radio", { name: "橫式" }));
@@ -340,7 +334,9 @@ describe("the image", () => {
     await renderPanel();
     const [node, size] = vi.mocked(renderToPng).mock.calls[0]!;
     expect(size).toEqual({ width: 1080, height: 1920 });
-    expect(node).toHaveClass("recap-surface-night", "recap-night", "h-[640px]");
+    // The rhythm is redrawn (release 2's Task 4), and lies on the soft paper.
+    expect(node).toHaveClass("recap-surface-soft", "h-[640px]");
+    expect(node).not.toHaveClass("recap-night");
   });
 
   it("waits for the fonts of the stage's words, and then for each of its pictures, before it draws", async () => {
@@ -745,7 +741,7 @@ describe("the other ways out", () => {
     expect(screen.getByRole("dialog")).toContainElement(input);
     expect(input).toHaveValue(`${window.location.origin}/recap/2026/mina#rhythm`);
     const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
-    // The review of Task 15, M3: the night's stylesheet finds this button by its attribute, to keep the one ring of the night on it.
+    // The review of Task 15: the night's stylesheet finds this button by its attribute, to keep the one ring of the night on it.
     expect(dismiss).toHaveAttribute("data-share-dismiss");
     expect(screen.getByRole("dialog")).toContainElement(dismiss);
     dismiss.focus();
@@ -776,14 +772,12 @@ describe("the other ways out", () => {
 });
 
 describe("the sheet's motion", () => {
-  const css = readFileSync(join(import.meta.dirname, "../../app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
   it("fades and slides in over 150 ms", async () => {
-    expect(css).toMatch(/\.share-sheet\s*\{[^}]*animation:\s*share-sheet-in 150ms/);
-    expect(css).toMatch(/@keyframes share-sheet-in\s*\{[^}]*opacity:\s*0/);
+    expect(declarationsOf(".share-sheet")).toMatch(/animation:\s*share-sheet-in 150ms/);
+    expect(GLOBALS_CSS).toMatch(/@keyframes share-sheet-in\s*\{[^}]*opacity:\s*0/);
   });
 
   it("does neither when the reader asked for less motion", async () => {
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.share-sheet\s*\{[^}]*animation:\s*none/);
+    expect(GLOBALS_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.share-sheet\s*\{[^}]*animation:\s*none/);
   });
 });

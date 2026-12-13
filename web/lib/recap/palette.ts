@@ -177,8 +177,8 @@ export function sampleAvatar(rgb: Uint8Array): AvatarSample {
   };
 }
 
-/** §5.1 step 7. */
-function statusOf(main: Oklch | null, chromaShare: number): SampleStatus {
+/** §5.1 step 7. Exported for the tests, which try each rule at its edge: the sampling's pixel filter keeps a chroma under 0.045 from getting here. */
+export function statusOf(main: Oklch | null, chromaShare: number): SampleStatus {
   if (!main || chromaShare < 0.02 || main.C < 0.045) return "lowChroma";
   return main.C < 0.07 || chromaShare < 0.06 ? "weak" : "auto";
 }

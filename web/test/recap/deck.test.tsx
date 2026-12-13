@@ -4,11 +4,9 @@ import userEvent from "@testing-library/user-event";
 import CardContent from "@/app/components/recap/CardContent";
 import NightBackground from "@/app/components/recap/NightBackground";
 import RecapDeck from "@/app/components/recap/RecapDeck";
-import { LEGACY_CARDS } from "@/app/components/recap/surfaces";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
-import { GLOBALS_CSS, allDeclarationsOf, declarationsOf, selectorsContaining } from "./css";
+import { NAME_22, monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
 
 // The share panel draws an image when it opens, with an engine that needs a real browser: here it draws a blob at once.
 vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
@@ -29,16 +27,16 @@ const CARD = 660;
 // The year's twelve cards and the tease that follows the cover (spec §7.1), and the records card as two, the longest stream and the late night
 // (Task 10): 14 in all. The cover is the first, the totals the third, and the summary the last.
 const YEAR_LABELS = [
-  "封面", "猜猜看", "直播時數", "作息", "年曆", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
+  "封面", "猜猜看", "直播時數", "作息", "集點冊", "最長的一場", "深夜", "第一場和最後一場", "招牌節目", "YouTube 和 Twitch", "里程碑", "型態", "成就", "收藏卡",
 ];
 /** The month's: the cover, the tease, the totals, the stamp card (the calendar), the longest stream, the late night, the first and last streams, the highlight, and the summary. */
 const MONTH_LABELS = ["封面", "猜猜看", "直播時數", "集點卡", "最長的一場", "深夜", "第一場和最後一場", "紀念章", "收藏卡"];
 /** The index of the last card of the year's deck, and of the month's. */
 const YEAR_LAST = 13;
 const MONTH_LAST = 8;
-/** The cards that Tasks 8, 10, 11 and 12 redrew, which lie on their own surfaces whatever the night's list says. */
-const REDRAWN_LABELS = ["封面", "猜猜看", "直播時數", "最長的一場", "深夜", "第一場和最後一場", "收藏卡"];
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
+/** The surface of each card of the year's deck and of the month's, in order, written out by hand from spec §7.1 and §8.1. */
+const YEAR_SURFACES = ["light", "soft", "base", "soft", "light", "soft", "sky", "light", "base", "soft", "deep", "light", "base", "light"];
+const MONTH_SURFACES = ["light", "soft", "base", "light", "soft", "sky", "light", "base", "light"];
 
 /** A frame that comes at once, so that a test sees the card it has scrolled to without waiting for one. */
 const immediateFrames = (callback: FrameRequestCallback) => { callback(0); return 1; };
@@ -93,12 +91,6 @@ function sized(area: Element, { scrollHeight, clientHeight }: { scrollHeight: nu
 /** The surface that a card is painted on: the one that its section's paper names in a class. */
 const surfaceOfSection = (label: string) =>
   /(?:^|\s)recap-surface-(\w+)(?:\s|$)/.exec(screen.getByRole("region", { name: label }).firstElementChild!.className)?.[1];
-
-/**
- * Takes the cards off the list of those still drawn in the night (P15), so that each of them is on the surface of its own, as it will be
- * once its task has redrawn it. The year's calendar has no `variant` and stays in the night whatever the list says.
- */
-const redrawEveryCard = () => vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
 
 describe("the deck's cards", () => {
   it("is a section for each view, in order, named by the card's label", () => {
@@ -167,25 +159,22 @@ describe("the deck's surfaces", () => {
     expect(screen.getByRole("main").parentElement).toBe(deck);
   });
 
-  it("lays each card on a paper of its own, filling its section, and the night while the card has not been redrawn", () => {
-    renderDeck();
-    // The cover, the tease and the totals, which Task 8 redrew, are on the light, the soft and the base, the longest stream and the late
-    // night, which Task 10 did, on the soft and the sky, the first and last streams, which Task 11 did, on the light, and the collector's card,
-    // which Task 12 did, on the light: no night under them.
-    const own: Record<string, string> = {
-      封面: "light", 猜猜看: "soft", 直播時數: "base", 最長的一場: "soft", 深夜: "sky", 第一場和最後一場: "light", 收藏卡: "light",
-    };
-    expect(REDRAWN_LABELS).toEqual(Object.keys(own));
+  it.each([
+    ["a year", yearDocument, YEAR_LABELS, YEAR_SURFACES],
+    ["a month", monthDocument, MONTH_LABELS, MONTH_SURFACES],
+  ] as const)("lays each card of %s on a paper of its own, filling its section", (_name, makeDocument, labels, surfaces) => {
+    renderDeck({ ctx: recapContext(makeDocument()) });
+    expect(labels.map(surfaceOfSection)).toEqual(surfaces);
     for (const section of screen.getAllByRole("region")) {
       const label = section.getAttribute("aria-label")!;
       const paper = section.firstElementChild!;
-      expect(paper, label).toHaveClass(`recap-surface-${own[label] ?? "night"}`, "absolute", "inset-0");
-      expect(paper.classList.contains("recap-night"), label).toBe(own[label] === undefined);
-      expect(paper.querySelector("[data-overflow]")).not.toBeNull();
+      expect(paper, label).toHaveClass("absolute", "inset-0");
+      expect(paper, label).not.toHaveClass("recap-night");
+      expect(paper.querySelector("[data-overflow]"), label).not.toBeNull();
     }
   });
 
-  // R26: the sky paints a city on the bottom of its paper, and the late night's card stands on it, so it is given the whole of its area (CardContent
+  // The sky paints a city on the bottom of its paper, and the late night's card stands on it, so it is given the whole of its area (CardContent
   // `fill`) and puts its window on the bottom itself. Every other card stays in the middle of its area.
   it("gives the card on the sky the whole of its area, and every other card the middle of it", () => {
     renderDeck();
@@ -202,33 +191,10 @@ describe("the deck's surfaces", () => {
     }
   });
 
-  it("lays each card on the surface of its own once it is no longer one of the night's, and the year's calendar on the night still", () => {
-    redrawEveryCard();
-    renderDeck();
-    expect(YEAR_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "soft", "night", "soft", "sky", "light", "base", "soft", "deep", "light", "base", "light",
-    ]);
-    // Only the night's paper carries the night's own look.
-    for (const section of screen.getAllByRole("region")) {
-      expect(section.firstElementChild!.classList.contains("recap-night")).toBe(surfaceOfSection(section.getAttribute("aria-label")!) === "night");
-    }
-  });
-
-  it("lays a month's cards on their surfaces too", () => {
-    redrawEveryCard();
+  // A month's calendar is the stamp card, on the light paper (Task 9).
+  it("lays a month's calendar on the light paper as the stamp card", () => {
     renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual([
-      "light", "soft", "base", "light", "soft", "sky", "light", "base", "light",
-    ]);
-  });
-
-  // Task 9 redrew a month's calendar as the stamp card, Task 10 the records as the longest stream and the late night, Task 11 the first and last
-  // streams and added the highlight, and Task 12 the summary as the collector's card: each is on its own surface with no night under it, whatever
-  // the list of the night's says, and a month has no card left on the night.
-  it("lays each of a month's cards on its own surface, with no card of the month left on the night", () => {
-    renderDeck({ ctx: recapContext(monthDocument()) });
-    expect(MONTH_LABELS.map(surfaceOfSection)).toEqual(["light", "soft", "base", "light", "soft", "sky", "light", "base", "light"]);
-    expect(screen.getByRole("region", { name: "集點卡" }).firstElementChild!.classList.contains("recap-night")).toBe(false);
+    expect(surfaceOfSection("集點卡")).toBe("light");
     expect(within(screen.getByRole("region", { name: "集點卡" })).getByTestId("stamp-card")).toBeInTheDocument();
   });
 });
@@ -344,11 +310,12 @@ describe("the deck's bars", () => {
     expect(close).toHaveClass("text-surface-fg", "pointer-events-auto");
     // It has no button drawn around the X, but its focus ring is as round as the other buttons' are.
     expect(close).toHaveClass("rounded-full");
-    expect(close).not.toHaveClass("border", "bg-[rgba(255,255,255,0.10)]");
+    // Each class is ruled out on its own: `not.toHaveClass` with two names only fails for a button that has both.
+    expect(close).not.toHaveClass("border");
+    expect(close).not.toHaveClass("bg-[rgba(255,255,255,0.10)]");
   });
 
   it("themes the bars by the card in view: the column takes the surface's tokens, and follows the scroll", () => {
-    redrawEveryCard();
     const { scroller } = renderDeck();
     const column = screen.getByRole("main");
     expect(column).toHaveAttribute("data-surface", "light");
@@ -360,6 +327,10 @@ describe("the deck's bars", () => {
     expect(column).toHaveAttribute("data-surface", "base");
     expect(column).toHaveClass("recap-tokens-base");
     expect(column).not.toHaveClass("recap-tokens-light");
+    // The year's stamp book, which release 2's Task 5 redrew, is on the light.
+    scrollToCard(scroller, 4);
+    expect(column).toHaveAttribute("data-surface", "light");
+    expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
     scrollToCard(scroller, 10);
     expect(column).toHaveAttribute("data-surface", "deep");
     expect(column).toHaveClass("recap-tokens-deep");
@@ -367,22 +338,18 @@ describe("the deck's bars", () => {
     scrollToCard(scroller, 6);
     expect(column).toHaveAttribute("data-surface", "sky");
     expect(column).toHaveClass("recap-tokens-sky");
-    // The year's calendar is still in the night, which has the tokens of the deep surface.
-    scrollToCard(scroller, 4);
-    expect(column).toHaveAttribute("data-surface", "night");
-    expect(column).toHaveClass("recap-tokens-night");
     scrollToCard(scroller, 0);
     expect(column).toHaveAttribute("data-surface", "light");
     expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
   });
 
-  it("themes the bars as the night while the card in view is one of the night's", () => {
-    // The cover is redrawn (Task 8), so the deck opens on the light; the rhythm, the first card that is still the night's, is the fourth.
-    const { scroller } = renderDeck();
-    expect(screen.getByRole("main")).toHaveAttribute("data-surface", "light");
-    scrollToCard(scroller, 3);
-    expect(screen.getByRole("main")).toHaveAttribute("data-surface", "night");
-    expect(screen.getByRole("main")).toHaveClass("recap-tokens-night");
+  // A deck with no cards has none in view: its bars are the light that the page behind the cards is, and no card's surface is the night.
+  it("themes the bars in the light before any card is in view", () => {
+    render(<RecapDeck ctx={recapContext()} views={[]} />);
+    const column = screen.getByRole("main");
+    expect(column).toHaveAttribute("data-surface", "light");
+    expect(column).toHaveClass("recap-tokens-light");
+    expect(column.className.match(/recap-tokens-\w+/g)).toEqual(["recap-tokens-light"]);
   });
 
   it("lets a swipe through the bars, so a card can be swiped from anywhere on it", () => {
@@ -731,7 +698,7 @@ describe("closing the recap", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  // R12: a recap opened in a new tab (a middle click on a link of this site) has this site as its referrer and a history of one
+  // A recap opened in a new tab (a middle click on a link of this site) has this site as its referrer and a history of one
   // page, where going back would do nothing.
   it("goes to the list of recaps when the reader came from this site but the tab has no page to go back to", async () => {
     vi.spyOn(window.history, "length", "get").mockReturnValue(1);
@@ -864,7 +831,7 @@ describe("a card's content area", () => {
     expect(within(area).getByText("內容")).toBeInTheDocument();
   });
 
-  // R26: a card that stands on something at the bottom of its paper has the whole of the area, and puts its parts at the top and the bottom of it
+  // A card that stands on something at the bottom of its paper has the whole of the area, and puts its parts at the top and the bottom of it
   // itself. The area scrolls for it as for any card when it is taller, and is flagged as running on in the same way.
   it("gives a card that asks for it the whole of the area, a column that stretches, with its parts at the top and the bottom", () => {
     const { container } = render(<CardContent fill><p>內容</p></CardContent>);
@@ -919,71 +886,6 @@ describe("a card's content area", () => {
     const clearance = 4 * Number(/(?:^|\s)scroll-pb-(\d+)(?:\s|$)/.exec(area.className)?.[1]);
     // What a ring reaches out to is 4 px, so a link that sits `clearance` up from the bottom keeps its ring out of the fade.
     expect(clearance).toBeGreaterThanOrEqual(fade + 4);
-  });
-
-  // jsdom reads no stylesheet, so the rules that put the ring on screen are read as text.
-  it("draws the ring of what is in the night 2 px wide and 2 px out, in #F9A8D4", () => {
-    expect(declarationsOf(".recap-night :focus-visible")).toBe("outline: 2px solid #F9A8D4; outline-offset: 2px;");
-  });
-
-  // Spec §6: 2 px wide and 2 px out, in the colour that the surface it is on gives it (ink on the light ones, white on the dark ones).
-  it("draws the ring of what is on a surface 2 px wide and 2 px out, in the surface's own colour", () => {
-    expect(declarationsOf(".recap-type :focus-visible")).toBe("outline: 2px solid var(--surface-focus); outline-offset: 2px;");
-  });
-
-  // Both rules are as specific as each other and neither is in a layer, so the one that comes later in the file is the one that wins where
-  // they meet: in the night, which is inside the page's own `.recap-type`, and has no surface tokens of its own to take a colour from.
-  it("lets the night's ring win where the night is inside a surface's, by coming after it in the file", () => {
-    const surfaces = GLOBALS_CSS.search(/\.recap-type :focus-visible\s*\{/);
-    const night = GLOBALS_CSS.search(/\.recap-night :focus-visible\s*\{/);
-    expect(surfaces).toBeGreaterThan(-1);
-    expect(night).toBeGreaterThan(surfaces);
-  });
-
-  it("draws its own ring 2 px inside its edge, where the fade at the bottom does not cut it off, on every surface", () => {
-    // `mask-image` clips an element's outline to its border box, so a ring that is 2 px out never shows while the fade is on.
-    expect(declarationsOf(".recap-night [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
-    expect(declarationsOf(".recap-type [data-overflow]:focus-visible")).toBe("outline-offset: -2px;");
-  });
-
-  // The review of Task 15, M3: the dismiss button of a share link (useShareLink) is the site's, and it draws a ring of its own, a box-shadow,
-  // when the keyboard focuses it. Inside the night the outline above comes with it, which made two rings. A utility in a layer cannot undo the
-  // outline, since the rule above is in none, so the button's own ring goes by its attribute, and the night's outline is the ring that stays.
-  // The toast is now outside the night, in its scope, which has the same ring.
-  it("draws one ring on the dismiss button of a share link: the night's outline, with none of the button's own", () => {
-    expect(declarationsOf(".recap-night [data-share-dismiss]:focus-visible")).toBe("box-shadow: none;");
-    expect(declarationsOf(".recap-night-scope [data-share-dismiss]:focus-visible")).toBe("box-shadow: none;");
-  });
-
-  it("leaves the rest of the site its ring: nothing outside the night and its scope is told to take one off", () => {
-    expect(selectorsContaining("data-share-dismiss")).toEqual([
-      ".recap-night [data-share-dismiss]:focus-visible",
-      ".recap-night-scope [data-share-dismiss]:focus-visible",
-    ]);
-  });
-
-  it("draws no ring on the share panel's sheet itself, in the night or in its scope: its buttons and links have theirs", () => {
-    expect(declarationsOf(".recap-night .share-sheet:focus-visible")).toBe("outline: none;");
-    expect(declarationsOf(".recap-night-scope .share-sheet:focus-visible")).toBe("outline: none;");
-    expect(selectorsContaining(".share-sheet:focus-visible")).toEqual([
-      ".recap-night .share-sheet:focus-visible",
-      ".recap-night-scope .share-sheet:focus-visible",
-    ]);
-  });
-
-  // The share panel and the copy toast are the site's own, in its dark theme, and sit in the deck's light page: the scope gives them the
-  // night's tokens, its type and its colour of text and its ring, and paints nothing.
-  it("is the night without its paint, for what the night's tokens and ring are wanted: the share panel and the copy toast", () => {
-    const scope = allDeclarationsOf(".recap-night-scope").join(" ");
-    expect(scope).toContain("color-scheme: dark;");
-    expect(scope).toContain("color: #F8FAFC;");
-    expect(scope).toContain("--surface-focus: #F9A8D4;");
-    expect(scope).toMatch(/font-family: var\(--font-dm-sans\), "DM Sans", "PingFang TC"/);
-    expect(scope).not.toMatch(/background/);
-    // The tokens of the dark theme, which the rule of `html.dark` and the night has, are the scope's as well.
-    expect(selectorsContaining("recap-night-scope")).toContain(".recap-night-scope");
-    expect(allDeclarationsOf(".recap-night-scope").join(" ")).toContain("--bg-surface: #1A1B2E;");
-    expect(allDeclarationsOf(".recap-night-scope").join(" ")).toContain("--text-primary: #E8EAF0;");
   });
 
   it("is in every card, and only one in each", () => {
@@ -1127,8 +1029,8 @@ describe("sharing from the deck", () => {
     const { scroller } = renderDeck();
     scrollToCard(scroller, 4);
     await user.click(screen.getByRole("button", { name: "分享這張" }));
-    expect(within(screen.getByRole("dialog")).getByText("年曆 · 第 5 張，共 14 張")).toBeInTheDocument();
-    await screen.findByRole("img", { name: "年曆的分享圖" });
+    expect(within(screen.getByRole("dialog")).getByText("集點冊 · 第 5 張，共 14 張")).toBeInTheDocument();
+    await screen.findByRole("img", { name: "集點冊的分享圖" });
   });
 
   it("opens it in the night's scope, as a sibling of the column, so that the focus ring and the colours are the night's and the column can be left as it is", async () => {

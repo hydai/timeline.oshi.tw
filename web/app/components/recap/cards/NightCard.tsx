@@ -93,7 +93,7 @@ function WatchLink({ link }: { link: NonNullable<NightView["link"]> }) {
 
 /**
  * The late night (spec §5.6, §7.7): the latest sign-off of the period, in the sky. A moon, stars and a few sparkles of the palette's accent,
- * the lead, the part of the day on a pill in the sticker yellow's outline and under it the clock in big figures (P4, P16), and under them the
+ * the lead, the part of the day on a pill in the sticker yellow's outline and under it the clock in big figures, and under them the
  * stream in the one lit window of a city: the title in the ink on a panel of the sticker yellow, which gives a glow, then when it began, and
  * when it is also the longest stream of the period, a word that says so. Two of the city's ten windows are lit and the rest only show; the
  * glow, the windows and the sky are for the eye, and a reader of the screen has the heading, the title and the rest. On the page, and not in an
@@ -101,7 +101,7 @@ function WatchLink({ link }: { link: NonNullable<NightView["link"]> }) {
  * sparkles, the glow) lets a click through (`pointer-events-none`): it is positioned, so it paints over what is not, which is the link, and
  * would take the click that is meant for it.
  *
- * The city itself is the sky's paper (globals.css, `.recap-surface-sky`, R26): two blocks that stand on the bottom edge of the page or the
+ * The city itself is the sky's paper (globals.css, `.recap-surface-sky`): two blocks that stand on the bottom edge of the page or the
  * image and run to its sides, behind the bar and the foot. A card cannot draw that: its content is cut off at the edge of its area. The card is
  * what stands on it. It takes the whole of its area (CardContent `fill`; the body of a frame is one that the card fills as it is) and puts
  * the sky at the top, the lead, the pill and the clock, and the window with its windows at the bottom, so that the window is the same height
@@ -109,8 +109,8 @@ function WatchLink({ link }: { link: NonNullable<NightView["link"]> }) {
  * between them is sky.
  *
  * The title is the VTuber's own words, so it breaks between any two characters like any text, balanced by `text-pretty` and where it has to
- * (`wrap-anywhere`) for a run that cannot fit (R25); it is clamped, so it holds nothing but text, its numbers held to their units by no-break
- * spaces (glueUnits, Ruling R39), and the whole title is in `title`. The colours are the palette's roles and the fixed ones, and what is
+ * (`wrap-anywhere`) for a run that cannot fit; it is clamped, so it holds nothing but text, its numbers held to their units by no-break
+ * spaces (glueUnits), and the whole title is in `title`. The colours are the palette's roles and the fixed ones, and what is
  * shaded is white or the sticker yellow at a reduced opacity. Nothing on the card moves.
  */
 export function NightCard({ view, mode }: { view: NightView; mode: CardMode }) {

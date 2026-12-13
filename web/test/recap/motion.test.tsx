@@ -1,19 +1,21 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { CountUp } from "@/app/components/recap/CountUp";
 import {
+  BOOK_ROW_MS,
   COUNT_UP_MS,
   POP_MS,
   POP_STAGGER_MS,
   STAMP_MS,
+  bookRowDelays,
   easeOutCubic,
+  popDelays,
   stampDelays,
   useMotionAllowed,
   useMotionPhase,
 } from "@/app/components/recap/motion";
+import { GLOBALS_CSS, declarationsOf } from "./css";
 
 // The three motions of the redrawn cards (spec §10): a number that counts up, stamps and a pop. A motion plays on a page, once, when
 // 60% of its card is in view, and never under reduced motion; these are the pieces that make that possible. jsdom has no matchMedia,
@@ -211,7 +213,7 @@ describe("useMotionPhase", () => {
     expect(observers).toHaveLength(1);
   });
 
-  // Ruling R10. A card whose body is taller than the area that clips it (CardContent's scroll area) shows less than 60% of itself even
+  // A card whose body is taller than the area that clips it (CardContent's scroll area) shows less than 60% of itself even
   // when the whole card is on the screen, and waiting for 60% of it would leave its stamps and its medal at opacity 0 for good.
   describe("with a card that is taller than the part of it that can show", () => {
     function watchedCard() {
@@ -387,6 +389,29 @@ describe("stampDelays", () => {
   });
 });
 
+// Spec §10: the year's stamp book stamps a row at a time, a month to a row, 60 ms after the row before, and has stamped them all within 900 ms.
+describe("bookRowDelays", () => {
+  it("starts each row 60 ms after the one before, so that the 12th starts at 660 ms and has landed by 840", () => {
+    expect(BOOK_ROW_MS).toBe(60);
+    expect(bookRowDelays(0)).toEqual([]);
+    expect(bookRowDelays(1)).toEqual([0]);
+    expect(bookRowDelays(12)).toEqual([0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660]);
+    expect(bookRowDelays(12).at(-1)! + STAMP_MS).toBe(840);
+    expect(bookRowDelays(12).at(-1)! + STAMP_MS).toBeLessThanOrEqual(900);
+  });
+});
+
+// Spec §10: the year's medals pop one after another, each 80 ms after the one before (POP_STAGGER_MS), so that the third of a row has popped by 560 ms.
+describe("popDelays", () => {
+  it("starts each medal 80 ms after the one before", () => {
+    expect(popDelays(0)).toEqual([]);
+    expect(popDelays(1)).toEqual([0]);
+    expect(popDelays(2)).toEqual([0, 80]);
+    expect(popDelays(3)).toEqual([0, 80, 160]);
+    expect(popDelays(3).at(-1)! + POP_MS).toBe(560);
+  });
+});
+
 describe("easeOutCubic", () => {
   it("starts fast and slows down: 0 at the start, 1 at the end, and each quarter gives less than the one before", () => {
     expect(easeOutCubic(0)).toBe(0);
@@ -514,7 +539,7 @@ describe("CountUp", () => {
     expect(digits(container)?.textContent).toBe("11.6");
   });
 
-  // Ledger L129, which R34 needs: a total can be a fraction now (「5.9」, 「0.7」), and the whole steps rounded past it near the end. 11.6 at 640
+  // A total can be a fraction now (「5.9」, 「0.7」), and the whole steps rounded past it near the end. 11.6 at 640
   // ms is 11.6 × (1 − 0.2³) = 11.51, which rounds to 12: the count read 「12.0」 and then fell back to 「11.6」. No step is more than the value.
   it("never counts past a fraction on its way to it", () => {
     const frames = stubFrames();
@@ -556,18 +581,7 @@ describe("CountUp", () => {
   });
 });
 
-/** The stylesheet of the site, without its comments. */
-const GLOBALS_CSS = readFileSync(join(import.meta.dirname, "../../app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** What the rule written with exactly `selector` declares, on one line. A missing rule fails the test that asks for it. */
-function declarationsOf(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = new RegExp(`(?:^|[}\\s])${escaped}\\s*\\{([^}]*)\\}`).exec(GLOBALS_CSS)?.[1];
-  if (body === undefined) throw new Error(`No rule for ${selector} in globals.css`);
-  return oneLine(body);
-}
 
 /** What is between the braces of each block that starts with `header`, with the braces inside it balanced. */
 function blocksOf(header: string): string[] {

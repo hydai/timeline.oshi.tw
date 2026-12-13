@@ -8,6 +8,7 @@ import { NoBreakUnits } from "../NoBreakUnits";
 import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
+import { heldName } from "./nameWidth";
 
 interface Sizes {
   lead: string;
@@ -26,12 +27,16 @@ interface Sizes {
 /**
  * Spec §12 sets the sizes: a lead at 18 px, the number at about 120 px (the mockup's 270 px could not hold a number of three digits). The
  * story is the page's card as it is, for 360 px of width and 640 of height hold it; a post has 450 px, so the same parts are smaller.
- * A frame is a picture of fixed size, and its sizes are pixels in the classes as well as on the page (Ruling R44 is about rem and viewport
- * units, which these are not).
+ * A frame is a picture of fixed size, and its sizes are pixels in the classes as well as on the page (what a frame may not hold is rem and
+ * viewport units, which these are not).
+ *
+ * A page under 360 px sets a number of four characters or more a step smaller: at 320 px, 「1,620」 (and 「120.3」, as wide) at 88 px left the
+ * turned corner of its pill 1.35 px past the card's area, which cut it, and at 84 px the corner is 8.5 px inside. A frame is 360 px wide
+ * whatever the screen and takes no step.
  */
 const SIZES: Record<CardMode, Sizes> = {
   page: {
-    lead: "text-[18px]", hours: "text-[120px]", hoursLong: "text-[88px]", unit: "text-[26px]", conversion: "text-[18px]",
+    lead: "text-[18px]", hours: "text-[120px]", hoursLong: "text-[88px] max-[359px]:text-[84px]", unit: "text-[26px]", conversion: "text-[18px]",
     boxValue: "text-[34px]", boxLabel: "text-[15px]", box: "px-3 py-3", gap: "gap-4",
   },
   story: {
@@ -53,17 +58,23 @@ const SIZES: Record<CardMode, Sizes> = {
  * writes every step in their form, 「0.0」 to 「5.9」, and a decimal has the size that its characters take, as a whole number has.
  *
  * The motion is the card's: its root holds the ref that watches it and the phase in `data-motion` (motion.ts), and a share frame draws its
- * own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12). CountUp's digits take their look from the
+ * own copy of the card, with its own `still` phase, outside this one's subtree. CountUp's digits take their look from the
  * element around them, since a still number is a bare text node (the ruling of Task 4), so the number's element is the one that is styled.
  * While the number counts, it is a grid of one cell that an invisible copy of the final number (the sizer) holds at the final width, with
  * the digits at its right: the pill under the number's corner follows its width, and would otherwise slide a digit's width each time the
  * count adds one. A still number is its final text alone and needs no sizer.
  *
- * The lead carries the VTuber's name, so it breaks as a headline does (HEADLINE): only at a space or after a punctuation mark, balanced, so
- * that no line splits one of the name's runs. The price is a run with no space that is wider than its line, which a long kana name and the
- * 「一共播了」 after it can make: it is cut where the line ends (`wrap-anywhere`, without which forty letters with no space ran 71 px out of
- * the card), and that can leave 「播了」 alone. The colours are the palette's roles, through the surface's own tokens, so that a bright or a
- * pastel palette reads as well as a vivid one.
+ * The lead carries the VTuber's name and breaks as a headline does (HEADLINE): only at a space or after a punctuation mark, balanced. It holds
+ * the name whole, as a NameLead does (NoBreakUnits' `whole`): on real data a name with a separator dot was split at its dot at 320 px, and now,
+ * where the name does not fit on the line, the whole of it goes to the next. A name of two spellings is held a spelling at a time and breaks
+ * after its slash. A line may break right before the name, after the 「，」, where NoBreakUnits writes a `<wbr>`: under `keep-all` WebKit does not
+ * break between the 「，」 and the held name, and drew 「…<name>一共」 over 「播了」 at 320 px, where Chromium draws 「2026 年，」 over 「<name>一共播了」.
+ * Which name the lead holds is heldName's to say, as for a NameLead: not one with a spelling wider than the narrowest line that a lead is set on,
+ * which would run out of the card in a span that does not wrap, and not one beyond the longest that is published, whatever its spellings. The
+ * price is a run with no space that is wider than its line, which a long kana name and the 「一共播了」 after it can make: it is cut where the line
+ * ends (`wrap-anywhere`, without which forty letters with no space ran 71 px out of the card), never inside a name that is held, and that can
+ * leave 「播了」 alone. The colours are the palette's roles, through the surface's own tokens, so that a bright or a pastel palette reads as well
+ * as a vivid one.
  */
 export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode }) {
   const [ref, phase] = useMotionPhase<HTMLDivElement>(mode === "page");
@@ -71,7 +82,7 @@ export function TotalsCard({ view, mode }: { view: TotalsView; mode: CardMode })
   const format = (value: number) => formatTotalHours(value, view.hoursTenths);
   return (
     <div ref={ref} data-testid="totals" data-motion={phase} className={`relative flex flex-col text-surface-fg ${sizes.gap}`}>
-      <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} /></p>
+      <p className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}><NoBreakUnits text={view.lead} whole={heldName(view.name)} /></p>
       <h2 aria-label={view.headline} className="relative flex items-end">
         <span className={`recap-num ${view.hours.length > 3 ? sizes.hoursLong : sizes.hours} leading-[0.92] tracking-[-0.04em] tabular-nums`}>
           {phase === "still" ? (

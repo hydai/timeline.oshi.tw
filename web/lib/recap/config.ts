@@ -18,11 +18,23 @@ export const SITE_HOST = "timeline.oshi.tw";
  */
 export const TYPICAL_START_MIN_SHARE = 0.2;
 
-/** The calendar card (UI §6.4) puts the streak in its headline from this many days on; a shorter one gives way to the busiest month. */
+/**
+ * The series card (spec §8.4) stands each book as tall as its number against the tallest's, but never under this share of it, so that
+ * its spine has room for a few characters. The number over the book is still its own.
+ */
+export const BOOK_MIN_HEIGHT = 0.35;
+
+/** The calendar card, the stamp card of a month and the stamp book of a year (spec §7.5, §8.3), names the longest streak on a pill from this many days on. */
 export const STREAK_HEADLINE_MIN_DAYS = 3;
 
 /** The platform card (UI §6.9) adds a segment for time live on both platforms when it is at least this share of the minutes. */
 export const BOTH_SEGMENT_MIN_SHARE = 0.01;
+
+/**
+ * The platform card's bar (spec §8.5) prints a segment's percent inside it from this many percent on. A narrower segment prints nothing,
+ * and the bar's name and the table keep its number: 12% of the narrowest bar, a 320 px page's, is 28.8 px, which holds 「12%」 (28 px at 13 px).
+ */
+export const SEGMENT_LABEL_MIN_PERCENT = 12;
 
 /** The share image sizes in pixels (UI §7.1): a story, a feed post, and the 1200×630 landscape, which is the link preview's size as well. */
 export const SHARE_SIZES = {
@@ -53,9 +65,10 @@ export const SITE_MONTH_COVERAGE = "YouTube 和 Twitch 全月";
 
 /**
  * What a month's title asks for (spec §9.1). The title is picked from these (`monthTitle`) and the about page's list of the titles is
- * written from them (`MONTH_TITLES`), so a threshold is changed here and nowhere else. A lateness is hours after noon on the day the
- * stream began (`signOffLateness`): 12 is midnight, 14 is 2 at night, 18 is 6 in the morning. `midnightLateness` is also where the
- * night card begins (spec §7.7).
+ * written from them (`MONTH_TITLES`), so a threshold is changed here and nowhere else, but for the part of the day that the rules write
+ * beside a lateness: 「半夜」 and 「早上」 are literals in title.ts (see its `clockHour`), and a lateness that moved into another part of
+ * the day would need its word changed there. A lateness is hours after noon on the day the stream began (`signOffLateness`): 12 is
+ * midnight, 14 is 2 at night, 18 is 6 in the morning. `midnightLateness` is also where the night card begins (spec §7.7).
  */
 export const TITLE_RULES = {
   streakDays: 14, bothMinutes: 60, ironmanMinutes: 720, weekendShare: 0.6, karaokeShare: 0.4, dawnLateness: 18,

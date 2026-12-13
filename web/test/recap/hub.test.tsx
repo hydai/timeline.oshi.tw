@@ -13,8 +13,9 @@ import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
-import { MINA_ID, recapIndex } from "../fixtures/recap";
+import { MINA_ID, NAME_22, recapIndex } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
+import { byWholeText } from "./text-queries";
 
 // The /recap hub (UI §9.3): the page that finds a VTuber's recap by period. It reads the published index and the timeline's
 // snapshot in the browser, so the exported page holds only its skeleton. Fetch answers by URL, as test/recap/viewer.test.tsx does.
@@ -38,7 +39,6 @@ vi.mock("next/link", async () => {
 const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 const NOT_READABLE = "回顧暫時讀不到，請稍後再試";
 const NO_MATCH = "找不到符合的 VTuber";
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
 const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
 const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
 const YEAR_PILL = "YouTube 全年 · Twitch 10/1 起";
@@ -98,7 +98,7 @@ function snapshot(): Snapshot {
       [GALAXY]: channel("銀河 Galaxy", "靛堂", "@galaxy_vt", "https://yt3.ggpht.com/galaxy-test=s800"),
       [VASWAWA]: channel("瓦西瓦瓦 Vaswawa", "預見娛樂", "@vaswawa", "https://yt3.ggpht.com/vaswawa-test=s800"),
       [OTOWA]: channel("音羽米奈 / OtowaMina", null, null, "https://yt3.ggpht.com/otowa-test=s800"),
-      [HIBIKU]: channel("音魂ヒビクHibiku Otodama", null, null, null),
+      [HIBIKU]: channel("愛海ヒソラHisora Manaumi", null, null, null),
     },
     groups: ["子午計畫", "靛堂", "預見娛樂"],
     live: [], upcoming: [], recent: [], milestones: [],
@@ -166,7 +166,7 @@ describe("the hub of a year", () => {
     await openHub();
     expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
     expect(screen.getByText("直播回顧", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByText(YEAR_DESCRIPTION)).toBeInTheDocument();
+    expect(byWholeText(YEAR_DESCRIPTION)).toBeInTheDocument();
     expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
     const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button");
     expect(chips.map((button) => button.textContent)).toEqual(["2026 年度", "12 月", "11 月", "10 月"]);
@@ -252,8 +252,8 @@ describe("choosing a period", () => {
     expect(replace).toHaveBeenCalledWith("/recap?period=2026-11");
     expect(window.location.search).toBe("?period=2026-11");
     expect(screen.getByRole("heading", { level: 1, name: "2026 年 11 月直播回顧" })).toBeInTheDocument();
-    expect(screen.getByText(MONTH_DESCRIPTION)).toBeInTheDocument();
-    expect(screen.queryByText(YEAR_DESCRIPTION)).toBeNull();
+    expect(byWholeText(MONTH_DESCRIPTION)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(YEAR_DESCRIPTION);
     expect(chip("11 月", true)).toBeInTheDocument();
     expect(chip("2026 年度", false)).toBeInTheDocument();
     expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi?month=11");
@@ -322,7 +322,7 @@ describe("choosing a period", () => {
     vi.setSystemTime(taipei("2027-03-02T12:00:00"));
     await openHub();
     expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
-    expect(screen.getByText(MONTH_DESCRIPTION)).toBeInTheDocument();
+    expect(byWholeText(MONTH_DESCRIPTION)).toBeInTheDocument();
     expect(chip("12 月", true)).toBeInTheDocument();
   });
 
@@ -351,7 +351,7 @@ describe("choosing a period", () => {
     vi.setSystemTime(taipei("2028-01-10T12:00:00"));
     await openHub(published({ [INDEX_URL]: json(index) }));
     expect(screen.getByRole("heading", { level: 1, name: "2027 直播回顧" })).toBeInTheDocument();
-    expect(screen.getByText(YEAR_DESCRIPTION)).toBeInTheDocument();
+    expect(byWholeText(YEAR_DESCRIPTION)).toBeInTheDocument();
     expect(screen.queryByText(/YouTube/)).toBeNull();
   });
 
@@ -553,9 +553,26 @@ describe("where its lines break", () => {
   it("balances the description of a year and of a month", async () => {
     const user = userEvent.setup();
     await openHub();
-    expect(screen.getByText(YEAR_DESCRIPTION)).toHaveClass("text-balance");
+    expect(byWholeText(YEAR_DESCRIPTION)).toHaveClass("text-balance");
     await user.click(chip("11 月"));
-    expect(screen.getByText(MONTH_DESCRIPTION)).toHaveClass("text-balance");
+    expect(byWholeText(MONTH_DESCRIPTION)).toHaveClass("text-balance");
+  });
+
+  // Spec §12: a description breaks between its phrases, after a 「，」 or a 「、」, and never inside one: at 320 to 390 px the month's broke inside
+  // 「幾個小時」, as 「找到你推，看看這個月播了幾」 and 「個小時、最長連續開了幾天。」. Its element keeps a phrase's characters together (`break-keep`),
+  // and a line still breaks after the marks, as CSS has it (keep-all holds letters, and not punctuation); NoBreakUnits holds the 「一年」 of the
+  // year's. jsdom lays out no lines, so what is pinned is the classes.
+  it("breaks the hub's descriptions only after 「，」 and 「、」", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    const year = byWholeText(YEAR_DESCRIPTION);
+    expect(year).toHaveClass("text-balance", "break-keep");
+    expect([...year.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["一年"]);
+    expect(year.querySelectorAll("wbr")).toHaveLength(0);
+    await user.click(chip("11 月"));
+    const month = byWholeText(MONTH_DESCRIPTION);
+    expect(month).toHaveClass("text-balance", "break-keep");
+    expect(month.querySelectorAll("wbr")).toHaveLength(0);
   });
 
   it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {

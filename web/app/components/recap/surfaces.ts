@@ -6,12 +6,12 @@ import type { CardView } from "@/lib/recap/views/labels";
 
 /**
  * The paper a card is painted on, and what its bars take their colours from. `light`, `soft`, `base` and `deep` are the VTuber's own; `sky`
- * is the late-night card's (spec §5.6); `night` is the old look, which every card has until its task redraws it (P15).
+ * is the late-night card's (spec §5.6).
  */
-export type Surface = "light" | "soft" | "base" | "deep" | "sky" | "night";
+export type Surface = "light" | "soft" | "base" | "deep" | "sky";
 
 /** The surface of each card of the deck, from the tables of spec §7.1 and §8.1. */
-export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
+export const SURFACE_OF: Record<DeckCardId, Surface> = {
   cover: "light",
   tease: "soft",
   totals: "base",
@@ -29,26 +29,8 @@ export const SURFACE_OF: Record<DeckCardId, Exclude<Surface, "night">> = {
   summary: "light",
 };
 
-/**
- * The cards that are still drawn the way the night drew them (P15): every card that had a component before the redesign, but for the ones
- * that a task has redrawn since: the cover and the totals (Task 8; the tease, which is new, was never on the list), the calendar, which
- * a month draws as the stamp card (Task 9), the records, which is the longest stream and the late night now (Task 10; the two never were
- * on the list), the first and last streams (Task 11; the highlight, which is new, was never on the list either) and the summary, which is the
- * collector's card (Task 12, the last card that release 1 redraws). A card lies on the night, inside the light deck, until its task has redrawn it
- * and taken its id off this list: the six that are left are the ones that release 2 redraws.
- */
-export const LEGACY_CARDS: ReadonlySet<DeckCardId> = new Set<DeckCardId>([
-  "rhythm", "series", "platforms", "milestones", "archetype", "badges",
-]);
-
-/**
- * The surface a card lies on: the night while its card is one of the legacy ones, and its own once it is not. The calendar is not on the list,
- * for the stamp card of a month is redrawn; the calendar of a year has no `variant`, as the stamp card has, and it is drawn the old way in
- * every release of the redesign that has a month alone, so it stays on the night.
- */
+/** The surface a card lies on: its own, which its id says (spec §7.1 and §8.1). */
 export function surfaceOf(view: CardView): Surface {
-  if (LEGACY_CARDS.has(view.id)) return "night";
-  if (view.id === "calendar" && !("variant" in view)) return "night";
   return SURFACE_OF[view.id];
 }
 
@@ -80,9 +62,9 @@ const WHITE = "#FFFFFF";
  * dots are white, which lightens it under dark text. A vivid base's are its ink at 13%, which keeps white text at 4.5:1 or more on every
  * palette whose checks pass: a dot is no lighter than the lighter of the base and the ink (the blend of two colours is no lighter than
  * the lighter one), white is 4.5:1 on the base (onBase/base), and it is 7:1 on the ink (ink/light, and light is no lighter than white).
- * White dots at 13% took that text down to 3.65:1 (PR #8).
+ * White dots at 13% took that text down to 3.65:1 (PR #8). The object names each property, so a reader of one of them gets a string.
  */
-export function paletteVars(palette: Palette): Record<string, string> {
+export function paletteVars(palette: Palette) {
   const vivid = palette.route === "vivid";
   return {
     "--recap-base": palette.base,

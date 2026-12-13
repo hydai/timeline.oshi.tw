@@ -61,7 +61,7 @@ function keyMove(event: KeyboardEvent, last: number): { to: (from: number) => nu
 
 /**
  * 「關閉回顧」: back to where the reader came from if that was this site and the tab has a page to go back to, else to the list of
- * recaps (UI §5.2, with the second condition added by ruling R12). A recap opened in a new tab, with a middle click on a link of
+ * recaps (UI §5.2 has the first condition alone). A recap opened in a new tab, with a middle click on a link of
  * this site, has this site as its referrer and a history of one page, where going back would do nothing.
  */
 function closeRecap() {
@@ -193,8 +193,8 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
   const sharingView = sharing === null ? undefined : views[sharing];
   const inView = views[current];
   const onSummary = inView?.id === "summary";
-  // What the bars are drawn in: the surface of the card in view. A card in the night has the night's tokens, which are the deep ones.
-  const surface = inView ? surfaceOf(inView) : "night";
+  // What the bars are drawn in: the surface of the card in view, and the light that the page behind the cards is before any card is.
+  const surface = inView ? surfaceOf(inView) : "light";
 
   return (
     <Paper surface="light" className="fixed inset-0 flex items-center justify-center" testId="recap-deck">

@@ -5,22 +5,27 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { createElement, Fragment } from "react";
+import { ImageResponse } from "next/og";
+import { createElement, Fragment, isValidElement, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ShareFrame } from "@/app/components/recap/ShareFrame";
+import { paletteVars } from "@/app/components/recap/surfaces";
 import { generateMetadata } from "@/app/recap/[year]/[slug]/page";
 import { GET, dynamic, dynamicParams, generateStaticParams } from "@/app/recap/og/[year]/[file]/route";
 import { OgGeneric, OgSummary } from "@/app/recap/og/OgImages";
 import { channelAliases, channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { genericRecapMetadata, recapMetadata } from "@/lib/recap/metadata";
-import { DEFAULT_PALETTE } from "@/lib/recap/palette";
+import { DEFAULT_PALETTE, PALETTE_ROLES, oklchOfHex, paletteOf, type Palette } from "@/lib/recap/palette";
 import {
-  GENERIC_OG_FILE, OG_LAYOUT_VERSION, avatarDataUrl, buildContext, ogFileFor, ogFonts, ogImagePath, personalOgFiles, textOf,
+  GENERIC_OG_FILE, OG_LAYOUT_VERSION, avatarDataUrl, buildContext, ogFileFor, ogFonts, ogImagePath, personalOgFiles, recapOgFonts, textOf,
 } from "@/lib/recap/og";
 import type { RecapDocument } from "@/lib/recap/types";
-import { summaryView } from "@/lib/recap/views/labels";
-import { MINA_ID, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { summaryView, type SummaryView } from "@/lib/recap/views/labels";
+import { MINA_ID, NAME_22, NAME_BEYOND, recapContext, recapIndex, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { NOT_IN_AN_IMAGE } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 
 // The link previews of the recap pages (UI §8, data §6.9): the file names of the images, their fonts, their two layouts, the
@@ -68,6 +73,17 @@ function buildOf(documents: RecapDocument[], listed: string[] = documents.map((d
 /** What the build read while nothing is published. */
 const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
 
+/**
+ * The palettes the link preview is looked at in: the violet of the mockups, the default pink, and a base of each other route (Review Focus 5),
+ * a bright one with dark text on it and a pastel one.
+ */
+const PALETTES = {
+  violet: paletteOf(oklchOfHex("#6A58E0"), null),
+  default: DEFAULT_PALETTE,
+  bright: paletteOf({ L: 0.86, C: 0.16, h: 95 }, null),
+  pastel: paletteOf({ L: 0.82, C: 0.06, h: 340 }, null),
+} satisfies Record<string, Palette>;
+
 /** The first 24 bytes of a PNG that is `width` × `height`: its signature and the start of its IHDR chunk, which is all that tells the size. */
 function pngHeader(width: number, height: number): Buffer {
   const header = Buffer.alloc(24);
@@ -108,39 +124,60 @@ describe("the names of the preview images", () => {
   });
 
   it("names a channel's image after the channel and a hash of what the image shows, and keeps the name while that stays the same", () => {
-    const a = ogFileFor(recapContext());
+    const a = ogFileFor(recapContext(), DEFAULT_PALETTE);
     expect(a).toMatch(new RegExp(`^${MINA_ID}-[0-9a-f]{10}\\.png$`));
-    expect(ogFileFor(recapContext())).toBe(a);
+    expect(ogFileFor(recapContext(), DEFAULT_PALETTE)).toBe(a);
     const later = yearDocument();
     later.generated_at = "2027-02-01T00:00:00Z";
-    expect(ogFileFor(recapContext(later))).toBe(a); // the same image keeps the same name
+    expect(ogFileFor(recapContext(later), DEFAULT_PALETTE)).toBe(a); // the same image keeps the same name
     const changed = yearDocument();
     changed.totals.minutes += 60;
-    expect(ogFileFor(recapContext(changed))).not.toBe(a); // a new number gets a new name (data §6.9)
+    expect(ogFileFor(recapContext(changed), DEFAULT_PALETTE)).not.toBe(a); // a new number gets a new name (data §6.9)
   });
 
-  it("is the first ten digits of the SHA-256 of the layout's version and the summary's view, so the name moves with anything the image shows", () => {
+  it("is the first ten digits of the SHA-256 of the layout's version, the summary's view and the palette, so the name moves with anything the image shows", () => {
     const ctx = recapContext();
-    const hash = createHash("sha256").update(`${OG_LAYOUT_VERSION}:${JSON.stringify(summaryView(ctx))}`).digest("hex").slice(0, 10);
-    expect(ogFileFor(ctx)).toBe(`${MINA_ID}-${hash}.png`);
+    const hash = createHash("sha256")
+      .update(`${OG_LAYOUT_VERSION}:${JSON.stringify(summaryView(ctx))}:${JSON.stringify(DEFAULT_PALETTE)}`)
+      .digest("hex").slice(0, 10);
+    expect(ogFileFor(ctx, DEFAULT_PALETTE)).toBe(`${MINA_ID}-${hash}.png`);
     const renamed = yearDocument();
     renamed.channel.displayName = "汐月ミナ（改名）";
-    expect(ogFileFor(recapContext(renamed))).not.toBe(ogFileFor(ctx));
+    expect(ogFileFor(recapContext(renamed), DEFAULT_PALETTE)).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
     const newAvatar = yearDocument();
     newAvatar.channel.avatar = "https://yt3.ggpht.com/mina-fictional-2=s800";
-    expect(ogFileFor(recapContext(newAvatar))).not.toBe(ogFileFor(ctx));
+    expect(ogFileFor(recapContext(newAvatar), DEFAULT_PALETTE)).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
+  });
+
+  // The image is drawn in the channel's palette, so a colour that changes (an override, or a new avatar sampled again) has to give the image
+  // another name, or a platform that keeps a preview would go on showing the old colours.
+  it("names a channel's image after its palette too, so that a new colour makes a new name", () => {
+    const ctx = recapContext();
+    const names = Object.values(PALETTES).map((palette) => ogFileFor(ctx, palette));
+    expect(new Set(names).size).toBe(Object.keys(PALETTES).length);
+    for (const name of names) expect(name).toMatch(new RegExp(`^${MINA_ID}-[0-9a-f]{10}\\.png$`));
+    expect(ogFileFor(ctx, { ...PALETTES.violet })).toBe(ogFileFor(ctx, PALETTES.violet)); // the same colours keep the name
+    // Any one role, and the route, which decides the tokens of the base, is enough.
+    for (const role of PALETTE_ROLES) {
+      expect(ogFileFor(ctx, { ...DEFAULT_PALETTE, [role]: "#123456" }), role).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
+    }
+    expect(ogFileFor(ctx, { ...DEFAULT_PALETTE, route: "pastel" })).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
+    // A palette read back from palettes.json is the same palette whatever order its keys come in.
+    const reordered = Object.fromEntries(Object.entries(DEFAULT_PALETTE).reverse()) as Palette;
+    expect(ogFileFor(ctx, reordered)).toBe(ogFileFor(ctx, DEFAULT_PALETTE));
   });
 
   // The review of the whole branch: a platform keeps a preview for a long time, and an image drawn another way under the name of the old
   // one would be shown as the old one. The name hashes the version of the layouts as well, so that a change to how the images are drawn,
-  // made after some were published, gives every one of them a new name.
-  it("moves with the version of the layouts, so that an image drawn another way after it was published has another name", () => {
+  // made after some were published, gives every one of them a new name. Release 2 drew the year's image again.
+  it("moves every name with layout version 2", () => {
+    expect(OG_LAYOUT_VERSION).toBe(2);
     const ctx = recapContext();
-    const names = [1, 2, 3].map((version) => ogFileFor(ctx, version));
+    const names = [1, 2, 3].map((version) => ogFileFor(ctx, DEFAULT_PALETTE, version));
     expect(new Set(names).size).toBe(3);
     for (const name of names) expect(name).toMatch(new RegExp(`^${MINA_ID}-[0-9a-f]{10}\\.png$`));
-    expect(ogFileFor(ctx)).toBe(ogFileFor(ctx, OG_LAYOUT_VERSION));
-    expect(Number.isInteger(OG_LAYOUT_VERSION) && OG_LAYOUT_VERSION >= 1).toBe(true);
+    expect(ogFileFor(ctx, DEFAULT_PALETTE)).toBe(ogFileFor(ctx, DEFAULT_PALETTE, 2));
+    expect(ogFileFor(ctx, DEFAULT_PALETTE)).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE, 1));
   });
 });
 
@@ -211,14 +248,14 @@ describe("a recap whose summary cannot be built", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T12:00:00+08:00") });
     expect(generateStaticParams()).toEqual([
       { year: "2026", file: "generic.png" },
-      { year: "2026", file: ogFileFor(buildContext(data, "2026", HITOMI_ID)!) },
+      { year: "2026", file: ogFileFor(buildContext(data, "2026", HITOMI_ID)!, DEFAULT_PALETTE) },
     ]);
   });
 
   // The final review (S3): one document that cannot be drawn is no reason to keep the others from their previews, and the build only
   // warns. A regression in what draws the summary would be every document at once, and a green build would ship the generic image for
   // every channel of the year. So a year whose index lists two or more channels, and in which none of them gets an image of its own, stops
-  // the build. A year that lists a single channel only warns: one odd document is what the warning is for (Ruling R49).
+  // the build. A year that lists a single channel only warns: one odd document is what the warning is for.
   describe("in a year where none of the listed channels gets an image of its own", () => {
     const nowIn2026 = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T12:00:00+08:00") });
 
@@ -285,8 +322,17 @@ describe("personalOgFiles", () => {
     const data = buildOf([yearOf(), yearOf(other), yearDocument()], [HITOMI_ID, other, MINA_ID, "UCwithdrawn0000000000000"]);
     const files = personalOgFiles(data, 2026);
     expect(files.map(({ ctx }) => ctx.doc.channel.id)).toEqual([HITOMI_ID, other]);
-    expect(files.map(({ file }) => file)).toEqual(files.map(({ ctx }) => ogFileFor(ctx)));
+    expect(files.map(({ file }) => file)).toEqual(files.map(({ ctx }) => ogFileFor(ctx, DEFAULT_PALETTE)));
     expect(files.map(({ ctx }) => ctx.slug)).toEqual(["hitomi", channelProfiles[other]!.slug]);
+  });
+
+  // Each channel's image is drawn in the palette the build computed for it, and named after it.
+  it("gives each file the palette the build has for its channel, and names the file after it", () => {
+    const other = Object.keys(channelProfiles).find((id) => id !== HITOMI_ID)!;
+    const data: RecapBuildData = { ...buildOf([yearOf(), yearOf(other)]), palette: (id) => (id === HITOMI_ID ? PALETTES.violet : PALETTES.pastel) };
+    const files = personalOgFiles(data, 2026);
+    expect(files.map(({ palette }) => palette)).toEqual([PALETTES.violet, PALETTES.pastel]);
+    expect(files.map(({ file }) => file)).toEqual(files.map(({ ctx, palette }) => ogFileFor(ctx, palette)));
   });
 
   it("lists nothing for a year the index does not list", () => {
@@ -304,7 +350,7 @@ describe("the route's static params", () => {
   it("is a generic image for every year of the build and a personal one for every published channel", () => {
     build.data = buildOf([yearOf()]);
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!);
+    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
     expect(generateStaticParams()).toEqual([
       { year: "2026", file: "generic.png" },
       { year: "2026", file },
@@ -319,8 +365,13 @@ describe("the route's static params", () => {
   });
 });
 
-/** What Google Fonts answers a client it does not know, such as Node's fetch: one stylesheet per family, with a TrueType file for each weight. */
-function fontsNetwork(fail: (url: string) => number | null = () => null, omit: (url: string) => boolean = () => false) {
+/**
+ * What Google Fonts answers a client it does not know, such as Node's fetch: one stylesheet per family, with a TrueType file for each weight
+ * it was asked for, or for 400 when it was asked for none, but those that `omit` leaves out. A request with no weight is next/og's own, for a
+ * character that no font it was given has: the tests' fonts have none of the Chinese and Japanese ones. The stylesheet has no `unicode-range`,
+ * so next/og finds no font in it for them, and goes on with the fonts it has.
+ */
+function fontsNetwork(fail: (url: string) => number | null = () => null, omit: (url: string, weight: number) => boolean = () => false) {
   const requested: string[] = [];
   const fetchImpl = async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
@@ -329,7 +380,8 @@ function fontsNetwork(fail: (url: string) => number | null = () => null, omit: (
     if (status !== null) return new Response("failed", { status });
     if (url.startsWith("https://fonts.googleapis.com/css2?")) {
       const family = /family=([^:&]+)/.exec(url)![1]!.toLowerCase().replace(/\+/g, "-");
-      const weights = [400, 700, 900].filter((weight) => !(weight === 700 && omit(url)));
+      const asked = /:wght@([\d;]+)/.exec(url)?.[1]?.split(";").map(Number) ?? [400];
+      const weights = asked.filter((weight) => !omit(url, weight));
       const faces = weights.map((weight) => (
         `@font-face {\n  font-family: '${family}';\n  font-style: normal;\n  font-weight: ${weight};\n`
         + `  src: url(https://fonts.gstatic.test/${family}-${weight}.ttf) format('truetype');\n}`
@@ -408,7 +460,82 @@ describe("ogFonts", () => {
   });
 
   it("rejects when a stylesheet has no file for a weight, since a missing weight would be drawn in another one", async () => {
-    await expect(ogFonts("汐", fontsNetwork(() => null, (url) => url.includes("DM+Sans")))).rejects.toThrow(/700.*DM Sans/);
+    await expect(ogFonts("汐", fontsNetwork(() => null, (url, weight) => url.includes("DM+Sans") && weight === 700))).rejects.toThrow(/700.*DM Sans/);
+  });
+});
+
+// The year's link preview is the collector's card, set as the card is: its words in Huninn, which has one weight, and its numbers in
+// Nunito 800 and 900, with Noto Sans TC and JP after Huninn for a character it does not have. Each is cut down by Google Fonts' `text=` to the
+// characters of the image: Huninn to all of them, Nunito to the ASCII, since only numbers are set in it, and Noto to what is beyond ASCII. A
+// Latin letter or a space in a Noto file would be measured in Huninn and drawn in Noto (the comment on ogFonts says why).
+describe("recapOgFonts", () => {
+  const CSS = "https://fonts.googleapis.com/css2?family=";
+
+  it("asks for Huninn 400, Nunito 800 and 900 and the Noto fallbacks, each cut to the image's characters", async () => {
+    const network = fontsNetwork();
+    const fonts = await recapOgFonts("汐月ミナ 2026 年 512 小時 · 汐月", network);
+    expect(network.requested.filter((url) => url.startsWith(CSS))).toEqual([
+      `${CSS}Huninn:wght@400&text=${encodeURIComponent("汐月ミナ 206年51小時·…")}`,
+      `${CSS}Nunito:wght@800;900&text=${encodeURIComponent(" 20651")}`,
+      `${CSS}Noto+Sans+TC:wght@400&text=${encodeURIComponent("汐月ミナ年小時·")}`,
+      `${CSS}Noto+Sans+JP:wght@400&text=${encodeURIComponent("汐月ミナ年小時·")}`,
+    ]);
+    expect(fonts.map(({ name, weight, style }) => [name, weight, style])).toEqual([
+      ["Huninn", 400, "normal"], ["Nunito", 800, "normal"], ["Nunito", 900, "normal"], ["Noto Sans TC", 400, "normal"], ["Noto Sans JP", 400, "normal"],
+    ]);
+    const files = fonts.map(({ data }) => new TextDecoder().decode(data));
+    expect(files).toEqual([
+      "https://fonts.gstatic.test/huninn-400.ttf", "https://fonts.gstatic.test/nunito-800.ttf", "https://fonts.gstatic.test/nunito-900.ttf",
+      "https://fonts.gstatic.test/noto-sans-tc-400.ttf", "https://fonts.gstatic.test/noto-sans-jp-400.ttf",
+    ]);
+  });
+
+  // Satori ends a name that it cuts off after two lines (a name beyond the longest that is published) with 「…」, which no text of the image holds.
+  it("asks Huninn for the 「…」 that satori ends a clamped name with, once, and Noto for no ASCII at all", async () => {
+    const network = fontsNetwork();
+    await recapOgFonts("汐月ミナ / Shiozuki Mina 2nd Season Official…", network);
+    expect(requestedText(network.requested, "Huninn")).toBe("汐月ミナ /ShiozukMna2desOfcl…");
+    for (const family of ["Noto+Sans+TC", "Noto+Sans+JP"]) expect(requestedText(network.requested, family)).toBe("汐月ミナ…");
+  });
+
+  // An empty `text=` is answered with the whole family, split into slices of which the first is not the one the image needs.
+  it("asks no family for nothing: a text with no ASCII has no Nunito, and one with nothing beyond ASCII no Noto", async () => {
+    const network = fontsNetwork();
+    expect((await recapOgFonts("汐月", network)).map(({ name }) => name)).toEqual(["Huninn", "Noto Sans TC", "Noto Sans JP"]);
+    expect((await recapOgFonts("2026", network)).map(({ name }) => name)).toEqual(["Huninn", "Nunito", "Nunito"]);
+  });
+
+  it("rejects when a stylesheet or a font file is not OK, or a stylesheet has no file for a weight", async () => {
+    await expect(recapOgFonts("汐 2026", fontsNetwork((url) => (url.includes("family=Huninn") ? 500 : null)))).rejects.toThrow(/500.*Huninn/);
+    await expect(recapOgFonts("汐 2026", fontsNetwork((url) => (url.endsWith("nunito-900.ttf") ? 503 : null)))).rejects.toThrow(/503.*nunito-900\.ttf/);
+    await expect(recapOgFonts("汐 2026", fontsNetwork(() => null, (url, weight) => url.includes("Nunito") && weight === 800))).rejects.toThrow(/800.*Nunito/);
+  });
+
+  // The image holds a word whole and a number to its unit with U+FEFF, the zero width no-break space (OgImages.tsx), which none of the four
+  // families has. Satori has next/og fetch a font for a character that no font it was given has, and next/og, when that fails, says nothing and
+  // the image draws a box for every one of them. So the image's own fonts hold it: Noto Sans 400, which has it, cut down to it alone, and only for
+  // a text that holds one, as every other family's request does; and a request for it that is not OK rejects, as theirs do.
+  it("asks Noto Sans 400 for the zero width no-break space alone, when the text holds one", async () => {
+    const network = fontsNetwork();
+    const fonts = await recapOgFonts("汐\ufeff月 2026", network);
+    expect(network.requested).toContain(`${CSS}Noto+Sans:wght@400&text=${encodeURIComponent("\ufeff")}`);
+    expect(requestedText(network.requested, "Noto+Sans")).toBe("\ufeff");
+    const noto = fonts.filter(({ name }) => name === "Noto Sans");
+    expect(noto.map(({ weight, style, data }) => [weight, style, new TextDecoder().decode(data)])).toEqual([
+      [400, "normal", "https://fonts.gstatic.test/noto-sans-400.ttf"],
+    ]);
+  });
+
+  it("asks no Noto Sans for a text without the zero width no-break space", async () => {
+    const network = fontsNetwork();
+    const fonts = await recapOgFonts("汐月ミナ 2026 年 512 小時", network);
+    expect(network.requested.filter((url) => url.includes("family=Noto+Sans:"))).toEqual([]);
+    expect(fonts.map(({ name }) => name)).not.toContain("Noto Sans");
+  });
+
+  it("rejects when Noto Sans's stylesheet or file is not OK", async () => {
+    await expect(recapOgFonts("汐\ufeff月", fontsNetwork((url) => (url.includes("family=Noto+Sans:") ? 500 : null)))).rejects.toThrow(/500.*Noto\+Sans:/);
+    await expect(recapOgFonts("汐\ufeff月", fontsNetwork((url) => (url.endsWith("/noto-sans-400.ttf") ? 503 : null)))).rejects.toThrow(/503.*noto-sans-400\.ttf/);
   });
 });
 
@@ -529,133 +656,339 @@ describe("avatarDataUrl", () => {
   });
 });
 
+/**
+ * An element of an image as satori reads it: its tag, its style, its other props and what it holds. A function component is called, as satori calls
+ * it, and a fragment, an array, null, false and undefined hold nothing of their own.
+ */
+interface Drawn { type: string; style: CSSProperties; props: Record<string, unknown>; children: (Drawn | string)[] }
+
+function drawnOf(node: ReactNode): (Drawn | string)[] {
+  if (node === null || node === undefined || typeof node === "boolean") return [];
+  if (typeof node === "string" || typeof node === "number") return [String(node)];
+  if (Array.isArray(node)) return node.flatMap(drawnOf);
+  if (!isValidElement(node)) return [];
+  const { type, props } = node as ReactElement<{ children?: ReactNode; style?: CSSProperties }>;
+  if ((type as unknown) === Fragment) return drawnOf(props.children);
+  if (typeof type === "function") return drawnOf((type as (props: unknown) => ReactNode)(props));
+  const { children, style, ...rest } = props;
+  return [{ type: type as string, style: style ?? {}, props: rest, children: drawnOf(children) }];
+}
+
+/** The one element an image is drawn from. */
+const rootOf = (node: ReactNode): Drawn => drawnOf(node)[0] as Drawn;
+
+/** `drawn` and every element inside it, in the order of the document. */
+const allOf = (drawn: Drawn): Drawn[] => [drawn, ...drawn.children.flatMap((child) => (typeof child === "string" ? [] : allOf(child)))];
+
+/** The text an element holds itself, and not in an element inside it. */
+const ownText = (drawn: Drawn): string => drawn.children.filter((child) => typeof child === "string").join("");
+
+/** A text as a reader takes it: the zero width no-break space and the word joiner are nothing, and a no-break space is a space. */
+const plain = (text: string): string => text.replace(/[\ufeff\u2060]/g, "").replaceAll("\u00a0", " ");
+
+/** The element of a drawing that holds `text` itself, as a reader takes it. */
+function holding(drawn: Drawn, text: string): Drawn {
+  const found = allOf(drawn).filter((element) => plain(ownText(element)) === text);
+  expect(found, text).toHaveLength(1);
+  return found[0]!;
+}
+
+/**
+ * The <div>s below `node` that satori refuses to draw, by what each holds: its source (next/dist/compiled/@vercel/og) throws on a <div> whose
+ * `children` are anything but one string, a number, an element or an array alike, unless the <div> says `display: flex`, `contents` or `none`.
+ */
+function refusedDivs(node: ReactNode): string[] {
+  if (Array.isArray(node)) return node.flatMap(refusedDivs);
+  if (!isValidElement(node)) return [];
+  const { type, props } = node as ReactElement<{ children?: ReactNode; style?: CSSProperties }>;
+  if (typeof type === "function") return refusedDivs((type as (props: unknown) => ReactNode)(props));
+  const refused = type === "div" && Boolean(props.children) && typeof props.children !== "string"
+    && !["flex", "contents", "none"].includes(String(props.style?.display));
+  return [...(refused ? [plain(textOf(node))] : []), ...refusedDivs(props.children)];
+}
+
+/** The styles that an element hands to what it holds, of those that the tests read: satori inherits them as a browser does. */
+const INHERITED = ["fontFamily", "fontWeight", "fontSize", "color"] as const;
+type Inherited = Pick<CSSProperties, (typeof INHERITED)[number]>;
+
+/** Each text of a drawing with the font, weight, size and colour it is drawn in: those of its element, or of the nearest element above it that sets them. */
+function textsOf(drawn: Drawn, inherited: Inherited = {}): { text: string; style: Inherited }[] {
+  const style: Inherited = { ...inherited };
+  for (const key of INHERITED) if (drawn.style[key] !== undefined) Object.assign(style, { [key]: drawn.style[key] });
+  return drawn.children.flatMap((child) => (typeof child === "string" ? [{ text: child, style }] : textsOf(child, style)));
+}
+
+/** The words of the collector's card, and its numbers: Huninn, then Nunito before it for a number, and the Noto families after both. */
+const TEXT_FONT = "Huninn, Noto Sans TC, Noto Sans JP";
+const NUMBER_FONT = "Nunito, Huninn, Noto Sans TC, Noto Sans JP";
+
+/** The site's icon, as the data URL of a picture satori can draw: the avatar of the tests, which have no picture of a VTuber. */
+const ICON = `data:image/png;base64,${readFileSync(join(import.meta.dirname, "..", "..", "app", "icon.png")).toString("base64")}`;
+
+/** The year's view with a name of the length a test needs. */
+function namedView(name: string): SummaryView {
+  const doc = yearDocument();
+  doc.channel.displayName = name;
+  return summaryView(recapContext(doc));
+}
+
+/** A year with no archetype, which is not the year of a debut: it has no title. */
+function untitledYear(): RecapDocument {
+  const doc = yearDocument();
+  doc.archetype = null;
+  return doc;
+}
+
+/**
+ * What the landscape share image of a view says, in its order (ShareFrame's Landscape): the frame is rendered with the avatar it has, so
+ * that it draws the picture and no initial, and its tags are taken off.
+ */
+function frameText(doc: RecapDocument): string {
+  const ctx = recapContext(doc);
+  return renderToStaticMarkup(createElement(ShareFrame, { ctx, size: "landscape", view: summaryView(ctx) })).replace(/<[^>]*>/g, "");
+}
+
+// The year's link preview is the landscape share image of the collector's card again (spec §11): ShareFrame's Landscape at 3×, through `u`, at
+// 1200 × 630, on the light paper of the channel's palette. Satori draws it at build time, so the palette comes as its values (paletteVars), and
+// not as CSS variables. Every expected string is written out: 汐月ミナ's year is 512 hours, 182 streams and a longest stream of 11.6 hours.
 describe("the summary image", () => {
   const view = summaryView(recapContext());
-  const AVATAR = "data:image/png;base64,AAAA";
-  const markup = (avatar: string | null, shown = view) => renderToStaticMarkup(createElement(OgSummary, { view: shown, avatar }));
-  const textOfSummary = (avatar: string | null, shown = view) => textOf(createElement(OgSummary, { view: shown, avatar }));
+  const image = (shown: SummaryView = view, avatar: string | null = ICON, palette: Palette = PALETTES.violet) =>
+    createElement(OgSummary, { view: shown, avatar, palette });
+  /** Each way a year's image can be drawn: each palette, a picture and the initial, a title, a sticker and none, and the names of each length. */
+  const VARIANTS: [string, SummaryView, string | null, Palette][] = [
+    ...Object.entries(PALETTES).flatMap(([name, palette]): [string, SummaryView, string | null, Palette][] => [
+      [`${name}, with the avatar`, view, ICON, palette],
+      [`${name}, with the initial`, view, null, palette],
+    ]),
+    ["the sticker", summaryView(recapContext(yearEdgeDocument())), ICON, PALETTES.violet],
+    ["the debut", summaryView(recapContext(yearDebutDocument())), null, PALETTES.bright],
+    ["no title", summaryView(recapContext(untitledYear())), ICON, PALETTES.pastel],
+    ["NAME_22", namedView(NAME_22), ICON, PALETTES.violet],
+    ["NAME_BEYOND", namedView(NAME_BEYOND), null, PALETTES.default],
+  ];
 
-  it("shows who and when, the coverage, the hours, the four pills, the address and the footnote", () => {
-    const text = textOfSummary(AVATAR);
-    for (const shown of [
-      "汐月ミナ的\u00a02026", "YouTube 全年 · Twitch 10/1 起", "512", "小時", "182 場", "168 天", "最長 11.6 小時", "黃金時段 × 穩定",
-      "timeline.oshi.tw/recap/2026/mina", "非官方統計 · 算到 2026/12/31",
-    ]) expect(text).toContain(shown);
-  });
-
-  it("is the summary view's own strings, the period of the headline held whole by no-break spaces: the pills are the shared ones, and nothing is counted again", () => {
-    const text = textOfSummary(AVATAR);
-    expect(text).toBe(
-      `汐月ミナ的\u00a02026${view.coverage}${view.hours}小時182 場168 天最長 11.6 小時黃金時段 × 穩定${view.url}${view.footnote}`,
+  it("says what the landscape share image says, in its order: the name, the title, the period, the hours, the other numbers, the address and the note", () => {
+    expect(plain(textOf(image()))).toBe(
+      "汐月ミナ黃金時段 × 穩定2026 年512小時182 場直播 · 最長 11.6 小時timeline.oshi.tw/recap/2026/mina非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
     );
-    expect(text.replaceAll("\u00a0", " ")).toBe(
-      `${view.headline}${view.coverage}${view.hours}小時182 場168 天最長 11.6 小時黃金時段 × 穩定${view.url}${view.footnote}`,
-    );
-  });
-
-  // Ruling R42: the landscape share image draws the same headline, and both break its lines the same way. Satori breaks a line by the
-  // Unicode line breaking rules, so the period stays whole at its no-break spaces and a number stays with its unit.
-  const headlineStyle = (name: string): string => {
-    const doc = yearDocument();
-    doc.channel.displayName = name;
-    return /style="([^"]*font-weight:900;line-height:1\.15[^"]*)"/.exec(markup(AVATAR, summaryView(recapContext(doc))))![1]!;
-  };
-
-  // Satori's balance measures a text in lines that its clamp has already cut off after two, so with a clamp it cannot tell two lines from
-  // more: it shrinks the width to half of the longest line, and cuts off the end of a headline that fits in two (the review of the whole
-  // branch: 「星野ユメカ 3 週年記念ライブ的 2026」 came out as 「星野ユメカ」 and 「3 週年記念ライ…」). So a headline that goes in two lines is
-  // balanced and has no clamp, and one that does not is clamped and not balanced.
-  it.each([
-    ["汐月ミナ", "a line"],
-    ["音魂ヒビク / Otodama Hibiku", "two lines"],
-    ["星野ユメカ 3 週年記念ライブ", "two lines, with a number in it"],
-  ])("balances the lines of a headline that goes in two, and gives it no clamp: %s (%s)", (name) => {
-    const style = headlineStyle(name);
-    expect(style).toContain("text-wrap:balance");
-    expect(style).not.toContain("line-clamp");
-  });
-
-  it("cuts off a headline that does not go in two lines at 14 px after two, and does not balance it", () => {
-    const style = headlineStyle("あ".repeat(40));
-    expect(style).toContain("line-clamp:2");
-    expect(style).not.toContain("text-wrap");
-    expect(style).toContain("font-size:42px");
-  });
-
-  it("never asks satori for a balance and a clamp together", () => {
-    for (const name of ["汐月ミナ", "音魂ヒビク / Otodama Hibiku", "あ".repeat(31), "あ".repeat(32), LONGEST_NAME, "あ".repeat(80)]) {
-      const style = headlineStyle(name);
-      expect(style.includes("text-wrap:balance") && style.includes("line-clamp"), name).toBe(false);
-      expect(style.includes("text-wrap:balance") || style.includes("line-clamp:2"), name).toBe(true);
+    for (const doc of [yearDocument(), yearEdgeDocument(), yearDebutDocument(), untitledYear()]) {
+      expect(plain(textOf(image(summaryView(recapContext(doc)))))).toBe(plain(frameText(doc)));
     }
   });
 
-  // Satori draws U+2060, the word joiner of the share image, as a gap as wide as a space, and U+FEFF, which breaks no line either, as
-  // nothing (Ruling R43, check (d)): the two characters of a unit are held by that one.
-  it("holds a number in a name to its unit, and the two characters of the unit to each other, with no word joiner in it", () => {
-    const named = (name: string) => {
-      const doc = yearDocument();
-      doc.channel.displayName = name;
-      return textOfSummary(AVATAR, summaryView(recapContext(doc)));
-    };
-    expect(named("星見ミナ 3 週年紀念")).toContain("星見ミナ 3\u00a0週\ufeff年紀念的\u00a02026");
-    expect(named("連續 8 小時的星見ミナ")).toContain("連續 8\u00a0小\ufeff時的星見ミナ的\u00a02026");
-    expect(named("星見ミナ 3 週年紀念")).not.toContain("\u2060");
+  it("is the landscape share image at 3×: the sizes of its type, its avatar, its column and its spacing are the frame's, tripled", () => {
+    const root = rootOf(image(summaryView(recapContext(yearEdgeDocument()))));
+    expect(root.style).toMatchObject({ display: "flex", alignItems: "center", width: "100%", height: "100%", padding: 42, gap: 48 });
+    const [identity, numbers] = root.children as Drawn[];
+    expect(identity!.style).toMatchObject({ display: "flex", flexDirection: "column", alignItems: "center", position: "relative", width: 372, gap: 18 });
+    expect(numbers!.style).toMatchObject({ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, gap: 18 });
+    const [avatar] = allOf(root).filter((element) => element.type === "img");
+    expect(avatar!.style).toMatchObject({ width: 288, height: 288 });
+    const sizes = (text: string) => holding(root, text).style.fontSize;
+    expect([
+      sizes("汐月ミナ"), sizes("全天候 × 高頻"), sizes("歌回系"), sizes("2026 年"), sizes("1,620"), sizes("小時"), sizes("400 場直播"),
+      sizes("timeline.oshi.tw/recap/2026/mina"), sizes("非官方統計 · 算到 12/31 · YouTube 2/1 起 · Twitch 10/1 起"),
+    ]).toEqual([42, 36, 33, 39, 132, 48, 39, 30, 30]);
   });
 
-  // hydai, 2026-12-11 (option A): a Chinese numeral in a name is held to its unit by the same joiner, and never by the word joiner that satori draws as a gap.
-  it("holds a Chinese numeral in a name to its unit with the zero width no-break space, and with no word joiner in it", () => {
-    const named = (name: string) => {
-      const doc = yearDocument();
-      doc.channel.displayName = name;
-      return textOfSummary(AVATAR, summaryView(recapContext(doc)));
-    };
-    expect(named("星見ミナ 二號機")).toContain("星見ミナ 二\ufeff號機的\u00a02026");
-    expect(named("十二月的星見ミナ")).toContain("十\ufeff二\ufeff月的星見ミナ的\u00a02026");
-    expect(named("星見ミナ 二號機")).not.toContain("\u2060");
+  // Satori gives a text no baseline of its own, so a row aligned on baselines lines up the bottoms of its texts, and the unit stood 17 px below the
+  // number's line. A line's box goes below its baseline by half of what its line height leaves of the font's ascent and descent (hhea, in ems:
+  // Nunito 1.011 and 0.353, Huninn 0.94 and 0.18); the unit is lifted by how much deeper the number's goes.
+  it("stands the hours' unit on the number's baseline, as the frame's `items-baseline` does", () => {
+    const root = rootOf(image());
+    const number = holding(root, "512");
+    const unit = holding(root, "小時");
+    const row = allOf(root).find((element) => element.children.includes(number))!;
+    expect(row.children).toEqual([number, unit]);
+    expect(row.style).toMatchObject({ display: "flex", alignItems: "flex-end" });
+    expect(number.style).toMatchObject({ fontSize: 132, lineHeight: 1 });
+    expect(unit.style).toMatchObject({ fontSize: 48, lineHeight: 1 });
+    const depth = (size: number, ascent: number, descent: number) => (size * (1 - ascent + descent)) / 2;
+    expect(Number(unit.style.marginBottom) + depth(48, 0.94, 0.18)).toBeCloseTo(depth(132, 1.011, 0.353), 6);
+    expect(unit.style.marginBottom).toBeCloseTo(16.81, 2);
   });
 
-  it("leaves out a pill whose value is missing", () => {
-    const doc = yearDocument();
-    doc.archetype = null;
-    doc.summary.longest = null;
-    const text = textOfSummary(AVATAR, summaryView(recapContext(doc)));
-    expect(text).toContain("182 場");
-    expect(text).toContain("168 天");
-    expect(text).not.toContain("最長");
-    expect(text).not.toContain("×");
+  it("draws the collector's card in the palette's roles: light paper, base title, strong numbers", () => {
+    for (const [name, palette] of Object.entries(PALETTES)) {
+      const vars = paletteVars(palette);
+      const dots = vars["--recap-light-dots"];
+      const root = rootOf(image(view, null, palette));
+      // The paper is the card's light surface, with its dots: one 9 px across every 54 px, a page's 3 px every 18 px (globals.css), in the
+      // colour between light and soft. Satori draws no dot from a stop in px, so the stops are shares of the dot's radius.
+      expect(root.style, name).toMatchObject({
+        backgroundColor: palette.light, color: palette.ink, backgroundSize: "54px 54px",
+        backgroundImage: `radial-gradient(circle 4.8px, ${dots} 93.75%, ${dots}00 100%)`,
+      });
+      expect(holding(root, "黃金時段 × 穩定").style, name).toMatchObject({ backgroundColor: palette.base, color: palette.onBase });
+      expect(holding(root, "2026 年").style.color, name).toBe(palette.strong);
+      expect(holding(root, "512").style.color, name).toBe(palette.strong);
+      // The rest is in the paper's ink, as the frame's `text-surface-fg` is.
+      for (const text of ["汐月ミナ", "小時", "182 場直播 · 最長 11.6 小時", "timeline.oshi.tw/recap/2026/mina"]) {
+        expect(holding(root, text).style.color, `${name}: ${text}`).toBeUndefined();
+      }
+      // The roles of the palette and the colours every palette shares, and nothing else: the dots' colour at no opacity is where a dot ends.
+      const written = JSON.stringify(allOf(root).map((element) => element.style));
+      const allowed = [...PALETTE_ROLES.map((role) => palette[role]), dots, `${dots}00`, "#FDE68A", "#FBBF24", "#F59E0B", "#FFFFFF"];
+      for (const [colour] of written.matchAll(/#[0-9a-f]{3,8}\b/gi)) expect(allowed, `${name}: ${colour}`).toContain(colour);
+      expect(written).not.toMatch(/rgba?\(|hsla?\(|transparent/i);
+    }
   });
 
-  it("draws the avatar when it has the picture, and the initial of the name on the brand's gradient when it does not", () => {
-    const GRADIENT = "linear-gradient(135deg, #F9A8D4, #93C5FD)"; // the pink and the blue of the night's accents, as the avatar of the pages has them
-    const count = (html: string) => html.split(GRADIENT).length - 1;
-    const withPicture = markup(AVATAR);
-    const fallback = markup(null);
-    expect(withPicture).toContain(`<img src="${AVATAR}"`);
-    expect(fallback).not.toContain("<img");
-    expect(textOfSummary(null)).toBe(`汐${textOfSummary(AVATAR)}`);
-    expect(count(fallback)).toBe(count(withPicture) + 1);
+  it("titles the image with the year's archetype and its sticker, and leaves the title out of a year without one", () => {
+    const titled = rootOf(image());
+    expect(holding(titled, "黃金時段 × 穩定").style).toMatchObject({ display: "flex", whiteSpace: "nowrap" });
+    expect(plain(textOf(image()))).not.toContain("歌回系");
+
+    // The karaoke flavour's sticker is the card's, tilted 6°, on the avatar's bottom-right: the column is what it is placed in, and the avatar
+    // is the column's first 288 px.
+    const edge = rootOf(image(summaryView(recapContext(yearEdgeDocument()))));
+    holding(edge, "全天候 × 高頻");
+    const identity = edge.children[0] as Drawn;
+    expect(identity.style.position).toBe("relative");
+    expect(identity.children.at(-1)).toBe(holding(edge, "歌回系"));
+    expect(holding(edge, "歌回系").style).toMatchObject({
+      position: "absolute", top: 210, right: 0, transform: "rotate(6deg)", backgroundColor: "#FDE68A", color: PALETTES.violet.ink, whiteSpace: "nowrap",
+    });
+
+    expect(plain(textOf(image(summaryView(recapContext(yearDebutDocument())))))).toContain("初登場");
+    const untitled = rootOf(image(summaryView(recapContext(untitledYear()))));
+    expect(allOf(untitled).filter((element) => element.style.backgroundColor === PALETTES.violet.base)).toEqual([]);
+    expect(plain(textOf(image(summaryView(recapContext(untitledYear())))))).toBe(
+      "汐月ミナ2026 年512小時182 場直播 · 最長 11.6 小時timeline.oshi.tw/recap/2026/mina非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起",
+    );
   });
 
-  it("takes the initial of a name that starts with a letter in capitals, as the avatar of the pages does, and V when there is no name", () => {
-    expect(textOfSummary(null, { ...view, name: "otodama" })).toMatch(/^O/);
-    expect(textOfSummary(null, { ...view, name: "  " })).toMatch(/^V/);
+  // Review Focus 5: avatarDataUrl gives null for a channel with no avatar, a host that does not give it, and a picture satori cannot draw, such
+  // as a WebP. The image then draws the initial as the cards do (PaletteAvatar): strong on soft, and not the site's gradient.
+  it("draws the initial where the avatar cannot be drawn", () => {
+    for (const [name, palette] of Object.entries(PALETTES)) {
+      const root = rootOf(image(view, null, palette));
+      expect(allOf(root).filter((element) => element.type === "img"), name).toEqual([]);
+      expect(holding(root, "汐").style, name).toMatchObject({
+        display: "flex", alignItems: "center", justifyContent: "center", width: 288, height: 288, borderRadius: 144,
+        backgroundColor: palette.soft, color: palette.strong, fontSize: 120,
+      });
+    }
+    expect(plain(textOf(image(view, null)))).toBe(`汐${plain(textOf(image(view, ICON)))}`);
+    expect(plain(textOf(image({ ...view, name: "otodama" }, null)))).toMatch(/^O/);
+    expect(plain(textOf(image({ ...view, name: "  " }, null)))).toMatch(/^V/);
+
+    // With the picture, the same circle holds it, cropped as the frame crops it.
+    const pictured = rootOf(image(view, ICON));
+    const circle = allOf(pictured).find((element) => element.children.some((child) => typeof child !== "string" && child.type === "img"))!;
+    expect(circle.style).toMatchObject({ width: 288, height: 288, borderRadius: 144, overflow: "hidden", backgroundColor: PALETTES.violet.soft });
+    expect(circle.children).toEqual([
+      { type: "img", style: { width: 288, height: 288, objectFit: "cover", objectPosition: "50% 40%" }, props: { src: ICON, alt: "", width: 288, height: 288 }, children: [] },
+    ]);
+  });
+
+  it("sets nothing under 30 px, and no bold, shadow or gradient text", () => {
+    for (const [name, shown, avatar, palette] of VARIANTS) {
+      const root = rootOf(image(shown, avatar, palette));
+      const sizes = allOf(root).flatMap((element) => (element.style.fontSize === undefined ? [] : [element.style.fontSize]));
+      expect(sizes.length, name).toBeGreaterThan(0);
+      for (const size of sizes) expect(size, name).toBeGreaterThanOrEqual(30);
+      // Huninn has one weight, and the fonts rule is never bold (spec §12): only a number, in Nunito, is set heavier.
+      for (const { text, style } of textsOf(root)) {
+        if (String(style.fontFamily).startsWith("Nunito")) expect([800, 900], `${name}: ${text}`).toContain(style.fontWeight);
+        else expect(style.fontWeight ?? 400, `${name}: ${text}`).toBe(400);
+      }
+      const markup = renderToStaticMarkup(image(shown, avatar, palette));
+      expect(markup, name).not.toMatch(NOT_IN_AN_IMAGE);
+      expect(markup, name).not.toMatch(/text-shadow|filter|color:transparent/);
+    }
+  });
+
+  it("sets its words in Huninn and its numbers in Nunito, with the Noto families after them for a character they lack", () => {
+    for (const [name, shown, avatar, palette] of VARIANTS) {
+      for (const { text, style } of textsOf(rootOf(image(shown, avatar, palette)))) {
+        const numbers = [shown.period, shown.stats[0]!.value].includes(plain(text));
+        expect(style.fontFamily, `${name}: ${text}`).toBe(numbers ? NUMBER_FONT : TEXT_FONT);
+      }
+    }
+    // The period is the label of a number, Nunito 800, and the hours are a big number, Nunito 900 (.recap-num-label, .recap-num).
+    const root = rootOf(image());
+    expect(holding(root, "2026 年").style).toMatchObject({ fontFamily: NUMBER_FONT, fontWeight: 800 });
+    expect(holding(root, "512").style).toMatchObject({ fontFamily: NUMBER_FONT, fontWeight: 900 });
+  });
+
+  // Satori throws on a <div> whose children are anything but one string, unless it says `display: flex`, `contents` or `none` (its source, in
+  // next/dist/compiled/@vercel/og): so every box with more than one child is a flex box, and so is every box with one element in it. It cuts off
+  // only a block's lines, and a clamp that is balanced as well loses the end of a text that fits (satori measures the text in the lines that the
+  // clamp has already cut, so it cannot tell two lines from more, and narrows them): a clamp is a block of nothing but text, and is not balanced.
+  it("holds to what satori draws: every box with more than one child is a flex box", async () => {
+    buildNetwork("picture");
+    const fonts = ["Huninn", "Nunito", "Nunito", "Noto Sans TC", "Noto Sans JP"].map((name, index) => ({
+      name, data: FONT_FILE, weight: ([400, 800, 900, 400, 400] as const)[index]!, style: "normal" as const,
+    }));
+    for (const [name, shown, avatar, palette] of VARIANTS) {
+      expect(refusedDivs(image(shown, avatar, palette)), name).toEqual([]);
+      for (const element of allOf(rootOf(image(shown, avatar, palette)))) {
+        if (element.style.lineClamp !== undefined) {
+          expect(element.style.display, name).toBe("block");
+          expect(element.children.every((child) => typeof child === "string"), name).toBe(true);
+          expect(element.style.textWrap, name).toBeUndefined();
+        }
+      }
+      const png = Buffer.from(await new ImageResponse(image(shown, avatar, palette), { width: 1200, height: 630, fonts }).arrayBuffer());
+      expect(pngSize(png), name).toEqual({ signature: true, width: 1200, height: 630 });
+    }
+  });
+
+  // The name breaks as a headline does, between its words and balanced, in the 372 px of its column. Only a name beyond the longest that is
+  // published is cut, after two lines, with the 「…」 of the clamp. Satori breaks a line between any two CJK characters, so the characters of a word
+  // are held to each other by the zero width no-break space, which it draws as nothing (`break-keep`). Satori balances by laying a text out at
+  // narrower widths: with `break-word` it split a word for good and ended 「星見ミナ 3」 without its unit, and it leaves a balanced line of its own
+  // right of the middle (the visual check). So a name of one line is not balanced, a name of two is balanced with its words whole, and a name with
+  // a word that no line holds breaks it where its line ends, unbalanced, as the frame's `wrap-anywhere` does.
+  it("breaks a name between its words and balances it, and cuts only a name beyond the longest that is published, after two lines", () => {
+    const nameOf = (name: string) => holding(rootOf(image(namedView(name))), name);
+    const wrapOf = (name: string) => ({ textWrap: nameOf(name).style.textWrap, wordBreak: nameOf(name).style.wordBreak });
+    for (const name of ["汐月ミナ", "十二月的星見ミナ", NAME_22, "星見ミナ 3 週年紀念", "にじさんじ所属星野ユメカ", "Mina Shiozukiminatsukiko"]) {
+      expect(nameOf(name).style, name).toMatchObject({ display: "flex", justifyContent: "center" });
+      expect(nameOf(name).style.lineClamp, name).toBeUndefined();
+    }
+    expect(wrapOf("汐月ミナ")).toEqual({ textWrap: undefined, wordBreak: undefined });
+    expect(wrapOf("十二月的星見ミナ")).toEqual({ textWrap: undefined, wordBreak: undefined }); // 8 em, on a line of 8.9
+    expect(wrapOf(NAME_22)).toEqual({ textWrap: "balance", wordBreak: undefined });
+    expect(wrapOf("星見ミナ 3 週年紀念")).toEqual({ textWrap: "balance", wordBreak: undefined });
+    expect(wrapOf("にじさんじ所属星野ユメカ")).toEqual({ textWrap: undefined, wordBreak: "break-word" }); // 12 em, on a line of 8.9
+    expect(wrapOf("Mina Shiozukiminatsukiko")).toEqual({ textWrap: undefined, wordBreak: "break-word" }); // a word of 9.5 em
+    expect(nameOf(NAME_BEYOND).style).toMatchObject({ display: "block", lineClamp: 2, wordBreak: "break-word" });
+    expect(nameOf(NAME_BEYOND).style.textWrap).toBeUndefined();
+    expect(ownText(nameOf("汐月ミナ"))).toBe("汐\ufeff月\ufeffミ\ufeffナ");
+    // Each full-width character of the name is held to the next, and the slash to them by a no-break space, so it stays on the first line; the Latin
+    // words are free to break between them.
+    const [fullWidth, latin] = NAME_22.split(" / ");
+    expect(ownText(nameOf(NAME_22))).toBe(`${[...fullWidth!].join("\ufeff")}\u00a0/ ${latin}`);
+    expect(ownText(nameOf("にじさんじ所属星野ユメカ"))).toBe("にじさんじ所属星野ユメカ"); // 12 em: no line holds it, so it is not held
+    // A word is a run of letters and digits, which is what keep-all holds together: a 「・」 ends one as a space does, and a line may break after it. Each
+    // word of 「ほしぞら荘・星野ユメカ」 is 5 em and held whole, and the name, 11 em, is balanced on two lines.
+    expect(wrapOf("ほしぞら荘・星野ユメカ")).toEqual({ textWrap: "balance", wordBreak: undefined });
+    expect(ownText(nameOf("ほしぞら荘・星野ユメカ"))).toBe("ほ\ufeffし\ufeffぞ\ufeffら\ufeff荘・星\ufeff野\ufeffユ\ufeffメ\ufeffカ");
+    // A letter and the mark on it are one character to the eye, and nothing goes between them: 「カ」 with a combining 「゙」 is 「ガ」.
+    expect(ownText(nameOf("汐月ナカ\u3099ミ"))).toBe("汐\ufeff月\ufeffナ\ufeffカ\u3099\ufeffミ");
+  });
+
+  it("holds every number to its unit with the zero width no-break space, which satori draws as nothing, and never with the word joiner", () => {
+    const root = rootOf(image());
+    expect(ownText(holding(root, "2026 年"))).toBe("2026\u00a0年");
+    expect(ownText(holding(root, "182 場直播 · 最長 11.6 小時"))).toBe("182\u00a0場直播\u00a0· 最長 11.6\u00a0小\ufeff時");
+    // The note is held phrase by phrase: the spaces inside a phrase are no-break spaces, the plain space after each dot is the one place where a line breaks,
+    // and the characters of each word are held by the zero width no-break space. The line above is no note, and keeps the spaces that it has.
+    expect(ownText(holding(root, "非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起")))
+      .toBe("非\ufeff官\ufeff方\ufeff統\ufeff計\u00a0· 算\ufeff到\u00a012/31\u00a0· YouTube\u00a0全\ufeff年\u00a0· Twitch\u00a010/1\u00a0起");
+    expect(ownText(holding(rootOf(image(namedView("星見ミナ 3 週年紀念"))), "星見ミナ 3 週年紀念"))).toBe("星\ufeff見\ufeffミ\ufeffナ 3\u00a0週\ufeff年\ufeff紀\ufeff念");
+    expect(ownText(holding(rootOf(image(namedView("十二月的星見ミナ"))), "十二月的星見ミナ"))).toBe("十\ufeff二\ufeff月\ufeff的\ufeff星\ufeff見\ufeffミ\ufeffナ");
+    for (const [name, shown, avatar, palette] of VARIANTS) expect(textOf(image(shown, avatar, palette)), name).not.toContain("\u2060");
   });
 
   it("speaks of the VTuber in the third person, like every card, and has none of the words a card may not", () => {
-    const text = textOfSummary(AVATAR);
-    for (const word of BANNED_WORDS) expect(text).not.toContain(word);
-  });
-
-  it("sets the headline in the largest size it fits in: one line at 66 px, two at 54 px, and the longest names in two at 42 px", () => {
-    const headlineSize = (name: string): number => {
-      const doc = yearDocument();
-      doc.channel.displayName = name;
-      return Number(/font-size:(\d+)px;font-weight:900;line-height:1\.15/.exec(markup(AVATAR, summaryView(recapContext(doc))))?.[1]);
-    };
-    expect(headlineSize("汐月ミナ")).toBe(66);
-    expect(headlineSize("音魂ヒビク / Otodama Hibiku")).toBe(54);
-    expect(headlineSize(LONGEST_NAME)).toBe(42);
+    for (const [name, shown, avatar, palette] of VARIANTS) {
+      const text = plain(textOf(image(shown, avatar, palette)));
+      for (const word of BANNED_WORDS) expect(text, name).not.toContain(word);
+    }
   });
 });
 
@@ -698,6 +1031,7 @@ function buildNetwork(avatar: "picture" | "gone") {
 }
 
 describe("the route", () => {
+  const CSS = "https://fonts.googleapis.com/css2?family=";
   const params = (year: string, file: string) => ({ params: Promise.resolve({ year, file }) });
   const request = (year: string, file: string) => new Request(`${SITE}/recap/og/${year}/${file}`);
 
@@ -725,29 +1059,51 @@ describe("the route", () => {
     expect((await drawn(await GET(request("2027", "generic.png"), params("2027", "generic.png")))).width).toBe(1200);
   });
 
-  it("draws a channel's image with its avatar, from the picture the host gave, and asks the Chinese and Japanese fonts for the characters it shows that are not ASCII", async () => {
-    build.data = buildOf([yearOf()]);
+  // The generic image is no collector's card. It keeps the night look of release 1, and DM Sans with the Noto families at 400, 700 and 900.
+  it("keeps the generic image and its fonts as they are", async () => {
+    build.data = NOTHING_PUBLISHED();
     const requested = buildNetwork("picture");
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!);
-    expect(await drawn(await GET(request("2026", file), params("2026", file)))).toEqual({
+    await drawn(await GET(request("2026", "generic.png"), params("2026", "generic.png")));
+    const shown = encodeURIComponent(beyondAscii(textOf(createElement(OgGeneric, { year: 2026, coverage: "YouTube 全年 · Twitch 10/1 起" }))));
+    expect(requested.filter((url) => url.includes(":wght@"))).toEqual([
+      `${CSS}DM+Sans:wght@400;700;900`, `${CSS}Noto+Sans+TC:wght@400;700;900&text=${shown}`, `${CSS}Noto+Sans+JP:wght@400;700;900&text=${shown}`,
+    ]);
+    // The layout is release 1's, element for element and style for style: these are the SHA-256 of its tree (drawnOf) as 0076488, the commit
+    // before the year's image was drawn again, has it, with the coverage of 2026 and with none.
+    const treeHash = (coverage: string | null) =>
+      createHash("sha256").update(JSON.stringify(drawnOf(createElement(OgGeneric, { year: 2026, coverage })))).digest("hex");
+    expect(treeHash("YouTube 全年 · Twitch 10/1 起")).toBe("3449e37b5fee513f8a19cb42db21b7fa04a2a1575d6997889868e11cf5260cfc");
+    expect(treeHash(null)).toBe("4d5deedd2001f127c6202b22ff714985ddc39fc452b1f129183ee8d55d36da66");
+  });
+
+  it("draws a channel's image in its palette, with its avatar, and asks Huninn for every character it shows, Nunito for the ASCII, Noto for the rest and Noto Sans for U+FEFF", async () => {
+    build.data = { ...buildOf([yearOf()]), palette: () => PALETTES.violet };
+    const requested = buildNetwork("picture");
+    const ctx = buildContext(build.data, "2026", HITOMI_ID)!;
+    const file = ogFileFor(ctx, PALETTES.violet);
+    const response = await GET(request("2026", file), params("2026", file));
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect({ status: response.status, type: response.headers.get("content-type"), ...pngSize(bytes) }).toEqual({
       status: 200, type: "image/png", signature: true, width: 1200, height: 630,
     });
+    // Its corner is the light paper of the channel's palette, which no dot reaches.
+    const { data } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+    expect(`#${[...data.subarray(0, 3)].map((channel) => channel.toString(16).padStart(2, "0")).join("").toUpperCase()}`).toBe(PALETTES.violet.light);
     expect(requested).toContain(AVATAR_URL);
-    for (const family of ["Noto+Sans+TC", "Noto+Sans+JP"]) {
-      const asked = requestedText(requested, family);
-      for (const shown of ["汐月ミナ的 2026", "YouTube 全年 · Twitch 10/1 起", "512", "182 場", "黃金時段 × 穩定", `timeline.oshi.tw/recap/2026/hitomi`, "非官方統計"]) {
-        for (const character of beyondAscii(shown)) expect(asked).toContain(character);
-      }
-      expect(asked).not.toMatch(/[ -~]/); // no Latin letter, digit or space: DM Sans draws those
-      expect(asked).toBe([...new Set(asked)].join("")); // no character twice
-    }
+    const shown = [...new Set(textOf(createElement(OgSummary, { view: summaryView(ctx), avatar: ICON, palette: PALETTES.violet })))];
+    expect(requestedText(requested, "Huninn")).toBe(`${shown.join("")}…`);
+    expect(requestedText(requested, "Nunito")).toBe(shown.filter((character) => /[ -~]/.test(character)).join(""));
+    for (const family of ["Noto+Sans+TC", "Noto+Sans+JP"]) expect(requestedText(requested, family)).toBe(beyondAscii(shown.join("")));
+    expect(shown).toContain("\ufeff");
+    expect(requestedText(requested, "Noto+Sans")).toBe("\ufeff");
+    expect(requested.filter((url) => url.includes("DM+Sans"))).toEqual([]);
   });
 
   it("draws the image of a channel whose avatar cannot be had, with the initial of its name in the avatar's place", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     build.data = buildOf([yearOf()]);
     buildNetwork("gone");
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!);
+    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
     expect(await drawn(await GET(request("2026", file), params("2026", file)))).toEqual({
       status: 200, type: "image/png", signature: true, width: 1200, height: 630,
     });
@@ -762,7 +1118,7 @@ describe("the route", () => {
     doc.channel.avatar = null;
     build.data = buildOf([doc]);
     const requested = buildNetwork("picture");
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!);
+    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
     expect((await drawn(await GET(request("2026", file), params("2026", file)))).width).toBe(1200);
     expect(requested).not.toContain(AVATAR_URL);
     expect(requestedText(requested, "Noto+Sans+TC")).toContain("所屬");
@@ -781,8 +1137,19 @@ describe("the metadata of a recap page", () => {
   const params = (slug: string, year = "2026") => ({ params: Promise.resolve({ year, slug }) });
   const published = () => {
     build.data = buildOf([yearOf()]);
-    return ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!);
+    return ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
   };
+
+  // The page points at the image of the channel's own palette, under the name the route builds it by.
+  it("points at the image drawn in the channel's palette, which the route builds under that name", () => {
+    build.data = { ...buildOf([yearOf()]), palette: () => PALETTES.pastel };
+    const ctx = buildContext(build.data, "2026", HITOMI_ID)!;
+    const file = ogFileFor(ctx, PALETTES.pastel);
+    expect(file).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
+    expect(recapMetadata(HITOMI_ID, 2026, build.data)).toMatchObject({ openGraph: { images: [{ url: `/recap/og/2026/${file}` }] } });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
+    expect(generateStaticParams()).toContainEqual({ year: "2026", file });
+  });
 
   it("shows a published recap's own image and its numbers, in a large-image card", () => {
     const file = published();

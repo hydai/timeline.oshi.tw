@@ -1,14 +1,14 @@
-// The view models of the rhythm and the calendar cards (UI §6.3 and §6.4), the stamp card that a month's calendar is in the deck (spec §7.5),
-// and the two cards that the records card of the document is in the deck: the longest stream and the late night (spec §7.6 and §7.7). Each
-// holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view narrows
-// `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do; the calendar card has two
-// views, which tell each other apart by the `variant` that only the stamp card has.
+// The view models of the rhythm card (spec §8.2), the calendar card, which is the stamp card of a month (spec §7.5) and the stamp book of a
+// year (spec §8.3), and the two cards that the records card of the document is in the deck: the longest stream and the late night (spec §7.6
+// and §7.7). Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each
+// view narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do; the calendar card
+// has two views, which tell each other apart by their `variant`.
 import { STREAK_HEADLINE_MIN_DAYS, TITLE_RULES, TYPICAL_START_MIN_SHARE } from "../config";
 import {
-  formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot,
-  taipeiClock, taipeiDate, untilPhrase, weekdayName,
+  formatCount, formatHours1, hoursPhrase, monthDay, monthDayWeekday, parseClock, signOffLateness, signOffParts, spokenHour, spokenSignOff,
+  spokenSlot, sundayIndex, taipeiClock, taipeiDate, untilPhrase, weekdayName,
 } from "../format";
-import type { Platform, RecapDocument } from "../types";
+import type { Calendar, Platform, RecapDocument, Records } from "../types";
 import { shiftDayKey } from "../../time";
 import { periodWords, streamLink, type CardBase, type RecapContext, type StreamLink } from "./context";
 
@@ -19,13 +19,31 @@ import { periodWords, streamLink, type CardBase, type RecapContext, type StreamL
 const totalHours = (minutes: number): string => (minutes > 0 ? hoursPhrase(minutes) : "0 小時");
 
 export interface RhythmView extends CardBase {
-  id: "rhythm"; weekday: string | null; bars: { hour: number; minutes: number; tip: string }[];
-  peakHour: number; peakNote: string; table: { hour: string; hours: string }[];
+  id: "rhythm";
+  /** 「2026 年，汐月ミナ最常在」: who, which the time finishes. */
+  lead: string;
+  /** The VTuber's name, which the lead carries: the card cuts the lead for a name beyond the longest that is published (nameTier). */
+  name: string;
+  /** The time the card sets large, 「晚上 9 點開台」, or 「晚上 10 點播」 when the starts are scattered. The headline is the sentence, 「最常在晚上 9 點開台」. */
+  big: string;
+  /** What the alarm clock shows: the time of the headline, whether it is night then (a moon beside the clock, or a sun), and its label. */
+  clock: { hour: number; minute: number; night: boolean; ariaLabel: string };
+  weekday: string | null;
+  bars: { hour: number; minutes: number; tip: string }[];
+  peakHour: number; peakNote: string;
+  /** What the chart shows, under its axis. */
+  caption: "每個小時播了多久（台北時間）";
+  /** What the page goes on with after the caption, where a tap on a bar shows its number (UI §6.3). An image has no tap, so it has the caption alone. */
+  hint: "，點長條看數字";
+  table: { hour: string; hours: string }[];
 }
 
 const HOURS_PER_DAY = 24;
 /** The Worker counts the day from 05:00 when two start times tie (data §6.2), so the busiest hour does too. */
 const DAY_STARTS_AT = 5;
+/** The alarm clock has a moon beside it from 18:00 until 05:00, and a sun the rest of the day (spec §8.2). */
+const NIGHT_FROM = 18;
+const NIGHT_UNTIL = 5;
 
 /** `22` → "22:00", and `24` → "24:00" for the end of the last hour. */
 const clockLabel = (hour: number): string => `${String(hour).padStart(2, "0")}:00`;
@@ -58,63 +76,43 @@ function weekdayLine(byWeekday: number[], span: string): string | null {
 
 /**
  * The headline is the typical start (UI §6.3) while it is the start of enough of the sessions, and the busiest hour of
- * `byHour` when the starts are too scattered for it to mean much (decision 8).
+ * `byHour` when the starts are too scattered for it to mean much (decision 8). The card sets it as a lead and the time
+ * (spec §8.2), and its alarm clock shows the same time: the typical start as the Worker wrote it, or the busiest hour
+ * on the hour.
  */
 export function rhythmView(ctx: RecapContext): RhythmView {
   const { doc } = ctx;
   const { rhythm } = doc;
   if (!rhythm) throw new Error("recap card rhythm has no data");
+  const words = periodWords(doc.period);
   const byHour = Array.from({ length: HOURS_PER_DAY }, (_, hour) => rhythm.byHour[hour] ?? 0);
   const peakHour = peakHourOf(byHour);
-  const typical = rhythm.typicalStart.share >= TYPICAL_START_MIN_SHARE ? spokenSlot(rhythm.typicalStart.time) : "";
-  const headline = typical === "" ? `最常在${spokenHour(peakHour)}播` : `最常在${typical}開台`;
+  const start = rhythm.typicalStart.share >= TYPICAL_START_MIN_SHARE ? parseClock(rhythm.typicalStart.time) : null;
+  const [clockHour, clockMinute] = start ?? [peakHour, 0];
+  const spoken = start ? spokenSlot(rhythm.typicalStart.time) : spokenHour(peakHour);
+  const big = start ? `${spoken}開台` : `${spoken}播`;
+  const headline = `最常在${big}`;
   return {
     id: "rhythm", label: "作息", headline, shareLine: headline,
-    weekday: weekdayLine(rhythm.byWeekday, periodWords(doc.period).span),
+    lead: `${words.when}，${doc.channel.displayName}最常在`, name: doc.channel.displayName, big,
+    clock: {
+      hour: clockHour, minute: clockMinute, night: clockHour >= NIGHT_FROM || clockHour < NIGHT_UNTIL, ariaLabel: `鬧鐘指著${spoken}`,
+    },
+    weekday: weekdayLine(rhythm.byWeekday, words.span),
     bars: byHour.map((minutes, hour) => ({ hour, minutes, tip: `${clockLabel(hour)}–${clockLabel(hour + 1)}：${totalHours(minutes)}` })),
     peakHour,
     peakNote: `${spokenHour(peakHour)}播最多`,
+    caption: "每個小時播了多久（台北時間）",
+    hint: "，點長條看數字",
     table: byHour.map((minutes, hour) => ({ hour: clockLabel(hour), hours: totalHours(minutes) })),
   };
 }
 
-/** How a day is colored (UI §6.4): 0 for no stream, then 1 to 5 from the least hours to the most. */
-export type DayLevel = 0 | 1 | 2 | 3 | 4 | 5;
-
-/** Under 2 hours is 1, under 3 is 2, under 4.5 is 3, under 8 is 4 and 8 or more is 5. */
-export function dayLevel(minutes: number): DayLevel {
-  if (!(minutes > 0)) return 0;
-  if (minutes < 120) return 1;
-  if (minutes < 180) return 2;
-  if (minutes < 270) return 3;
-  if (minutes < 480) return 4;
-  return 5;
-}
-
-export interface CalendarDay { date: string; day: number; level: DayLevel; streak: boolean; tip: string }
-export interface CalendarMonth {
-  month: number; label: string; badge: string | null; weeks: (CalendarDay | null)[][];
-  /** What the document counts for this month of a year; null for a month's own recap, which has no monthly counts. */
-  sessions: number | null; minutes: number | null;
-}
-export interface CalendarView extends CardBase {
-  id: "calendar"; sub: string | null; months: CalendarMonth[]; table: { month: string; sessions: string; hours: string }[] | null;
-}
-
 /**
- * A streak is days in a row, so it takes two to be outlined. The Worker's longest streak is one day when the channel never
+ * A streak is days in a row, so it takes two to be banded. The Worker's longest streak is one day when the channel never
  * streamed two days running, and that lone day is not 連續開台.
  */
 const MIN_RUN_DAYS = 2;
-
-/**
- * 0 for Sunday to 6 for Saturday: where a `YYYY-MM-DD` date falls in a week that starts on Sunday. It is calendar
- * arithmetic on a date, not on an instant, so no time zone is involved.
- */
-function sundayIndex(date: string): number {
-  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-}
 
 /** A month's days in rows of seven that start on Sunday. The first row and the last are padded with null where the month does not reach. */
 function weeksOf<Day extends { date: string }>(days: Day[]): (Day | null)[][] {
@@ -143,79 +141,13 @@ function twitchNote(doc: RecapDocument, busiestMonth: number): string | null {
   return busiestMonth >= Number(from.slice(5, 7)) ? `Twitch 從 ${monthDay(from)} 起才算進來。` : null;
 }
 
-/** The sentences one after the other, or null when there are none. */
-const sentences = (parts: (string | null)[]): string | null => parts.filter((part) => part !== null).join("") || null;
-
-/**
- * The longest streak is the headline from 3 days on. Below that a year names its busiest month and says the days in the
- * line under it, and a month just says the days (UI §6.4, §10). Months come from the dates `dayMinutes` runs over,
- * which start at the period's first day.
- */
-export function calendarView(ctx: RecapContext): CalendarView {
-  const { doc } = ctx;
-  const { calendar } = doc;
-  if (!calendar) throw new Error("recap card calendar has no data");
-  const words = periodWords(doc.period);
-  const { streak, byMonth } = calendar;
-  const outlineStreak = streak.days >= MIN_RUN_DAYS;
-
-  const daysByMonth = new Map<string, CalendarDay[]>();
-  calendar.dayMinutes.forEach((minutes, offset) => {
-    const date = shiftDayKey(doc.period.from, offset);
-    const day: CalendarDay = {
-      date, day: Number(date.slice(8)), level: dayLevel(minutes),
-      streak: outlineStreak && date >= streak.from && date <= streak.to,
-      tip: `${monthDayWeekday(date)}· ${minutes > 0 ? `${formatHours1(minutes)} 小時` : "沒開台"}`,
-    };
-    const key = date.slice(0, 7);
-    const days = daysByMonth.get(key);
-    if (days) days.push(day);
-    else daysByMonth.set(key, [day]);
-  });
-
-  const busiest = busiestMonthOf(byMonth);
-  const months = [...daysByMonth].map(([key, days]): CalendarMonth => {
-    const month = Number(key.slice(5));
-    const counts = byMonth?.[month - 1];
-    return {
-      month, label: `${month} 月`, badge: busiest?.month === month ? `${formatCount(busiest.sessions)} 場` : null,
-      weeks: weeksOf(days), sessions: counts?.[0] ?? null, minutes: counts?.[1] ?? null,
-    };
-  });
-
-  const busiestClaim = busiest ? `${busiest.month} 月開得最多，有 ${formatCount(busiest.sessions)} 場` : null;
-  const note = busiest ? twitchNote(doc, busiest.month) : null;
-  const activeDays = `${words.span}有 ${formatCount(doc.totals.activeDays)} 天開台`;
-  let headline: string;
-  let sub: string | null;
-  if (streak.days >= STREAK_HEADLINE_MIN_DAYS) {
-    headline = `最長連續開了 ${formatCount(streak.days)} 天`;
-    sub = sentences([`${monthDay(streak.from)} 到 ${monthDay(streak.to)} 天天開台。`, busiestClaim && `${busiestClaim}。`, note]);
-  } else if (busiestClaim) {
-    headline = busiestClaim;
-    sub = sentences([`${activeDays}。`, note]);
-  } else {
-    headline = `${words.monthWord ?? words.span}有 ${formatCount(doc.totals.activeDays)} 天開台`;
-    sub = null;
-  }
-
-  return {
-    id: "calendar", label: words.isMonth ? "月曆" : "年曆", headline, shareLine: headline, sub, months,
-    table: byMonth
-      ? byMonth.map(([sessions, minutes], index) => ({
-        month: `${index + 1} 月`, sessions: `${formatCount(sessions)} 場`, hours: totalHours(minutes),
-      }))
-      : null,
-  };
-}
-
 /** One day of a stamp card: streamed (it gets a stamp), in the longest streak (the band runs under it), and the busiest day (the ring is round it). */
 export interface StampDay { date: string; day: number; stamped: boolean; streak: boolean; busiest: boolean }
 
 /**
- * A month's calendar as the deck draws it (spec §7.5): a collector's card with a stamp on each day that was streamed. The calendar of a year
- * has no variant and the stamp card has one, so the two views of the card tell each other apart by `"variant" in view`, while `id` stays the
- * address of the card. A day is stamped, or not: the hours of each day are not on the card, and wait in `table` for a screen reader (§13).
+ * A month's calendar as the deck draws it (spec §7.5): a collector's card with a stamp on each day that was streamed. A year's is the stamp book
+ * (StampBookView), and the two views of the card tell each other apart by `variant`, while `id` stays the address of the card. A day is stamped,
+ * or not: the hours of each day are not on the card, and wait in `table` for a screen reader (§13).
  */
 export interface StampsView extends CardBase {
   id: "calendar"; variant: "stamps";
@@ -223,7 +155,10 @@ export interface StampsView extends CardBase {
   lead: string; days: string; unit: "天開台";
   /** 「11/14 到 11/21 連開 8 天」, for the pill, from three days in a row; null under that. */
   streak: string | null;
-  /** The title bar of the card, 「汐月ミナ 集點卡」, and the month it is dated, 「2026.11」. `name` is the VTuber's alone: the bar is set by its width. */
+  /**
+   * The title bar of the card, 「汐月ミナ 集點卡」, and the month it is dated, 「2026.11」. `name` is the VTuber's alone: the bar is set by its width, and
+   * the lead holds it whole, each name that heldName holds.
+   */
   title: string; stamp: string; name: string;
   weeks: (StampDay | null)[][];
   /** The last sentence, 「11/22 播最久，播了 8.0 小時」; null when the month has no records, which also leaves the ring out. */
@@ -240,39 +175,128 @@ function busiestSentence({ date, minutes, sessions }: { date: string; minutes: n
 }
 
 /**
- * The stamp card of a month. A day is stamped when it has minutes (`dayMinutes`), the longest streak is banded from two days as the
- * calendar outlines it and named on a pill from three (`STREAK_HEADLINE_MIN_DAYS`, UI §6.4), and the busiest day, which `records` names,
- * is ringed and said under the card. A month without a records block has neither the ring nor the sentence. The number of days is the
- * totals', as the headline of the calendar's fallback has it.
+ * What a card of stamps says around its days, in one place, so that every card of stamps says it alike. The lead and the number of days that
+ * the card sets large, 「11 月，汐月ミナ有」 「17」 「天開台」, and the sentence that a share says and a screen reader reads for the picture, which
+ * names the heading as well: 「11 月有 17 天開台」. The number is the totals' count of the days with a stream. The longest streak on its pill, from
+ * three days in a row (`STREAK_HEADLINE_MIN_DAYS`, UI §6.4). The title bar, the name and what the card is, 「汐月ミナ 集點卡」, and the period it
+ * is dated, 「2026.11」, with the name alone, which the card sets the bar by. And the busiest day, which `records` names: none without records.
+ */
+function stampWords(doc: RecapDocument, { streak }: Calendar, label: string) {
+  const words = periodWords(doc.period);
+  const days = formatCount(doc.totals.activeDays);
+  const headline = `${words.when}有 ${days} 天開台`;
+  const name = doc.channel.displayName;
+  return {
+    label, headline, shareLine: headline, ariaLabel: headline,
+    lead: `${words.when}，${name}有`, days, unit: "天開台" as const,
+    streak: streak.days >= STREAK_HEADLINE_MIN_DAYS ? `${monthDay(streak.from)} 到 ${monthDay(streak.to)} 連開 ${formatCount(streak.days)} 天` : null,
+    title: `${name} ${label}`, stamp: words.dotted, name,
+    busiest: doc.records ? busiestSentence(doc.records.busiestDay) : null,
+  };
+}
+
+/**
+ * The marks of a day of a card of stamps, a month's or a year's: a stamp when it has minutes (`dayMinutes`), the band of the longest streak once it
+ * runs two days or more, and the ring of the busiest day, which `records` names: a period without records rings none.
+ */
+function dayMarks({ streak }: Calendar, records: Records | null) {
+  const banded = streak.days >= MIN_RUN_DAYS;
+  const busiest = records?.busiestDay.date ?? null;
+  return (date: string, minutes: number) => ({
+    stamped: minutes > 0, streak: banded && date >= streak.from && date <= streak.to, busiest: date === busiest,
+  });
+}
+
+/**
+ * The stamp card of a month: a stamp on each day that has minutes, the longest streak banded and on its pill, and the busiest day ringed and
+ * said under the card (stampWords, dayMarks). A month without a records block has neither the ring nor the sentence.
  */
 export function stampsView(ctx: RecapContext): StampsView {
   const { doc } = ctx;
-  const { calendar, records } = doc;
+  const { calendar } = doc;
   if (!calendar) throw new Error("recap card calendar has no data");
-  const words = periodWords(doc.period);
-  const { streak } = calendar;
-  const bandStreak = streak.days >= MIN_RUN_DAYS;
-  const busiestDay = records?.busiestDay ?? null;
+  const marks = dayMarks(calendar, doc.records);
   const dates = calendar.dayMinutes.map((_, offset) => shiftDayKey(doc.period.from, offset));
   const days = calendar.dayMinutes.map((minutes, offset): StampDay => {
     const date = dates[offset]!;
-    return {
-      date, day: Number(date.slice(8)), stamped: minutes > 0,
-      streak: bandStreak && date >= streak.from && date <= streak.to, busiest: busiestDay?.date === date,
-    };
+    return { date, day: Number(date.slice(8)), ...marks(date, minutes) };
   });
-  const activeDays = formatCount(doc.totals.activeDays);
-  const headline = `${words.when}有 ${activeDays} 天開台`;
   return {
-    id: "calendar", variant: "stamps", label: "集點卡", headline, shareLine: headline,
-    lead: `${words.when}，${doc.channel.displayName}有`, days: activeDays, unit: "天開台",
-    streak: streak.days >= STREAK_HEADLINE_MIN_DAYS ? `${monthDay(streak.from)} 到 ${monthDay(streak.to)} 連開 ${formatCount(streak.days)} 天` : null,
-    title: `${doc.channel.displayName} 集點卡`, stamp: words.dotted, name: doc.channel.displayName,
+    id: "calendar", variant: "stamps", ...stampWords(doc, calendar, "集點卡"),
     weeks: weeksOf(days),
-    busiest: busiestDay ? busiestSentence(busiestDay) : null,
-    ariaLabel: headline,
     table: calendar.dayMinutes.map((minutes, offset) => ({
       date: monthDayWeekday(dates[offset]!), hours: minutes > 0 ? `${formatHours1(minutes)} 小時` : "沒開台",
+    })),
+  };
+}
+
+/**
+ * One day of the stamp book: its date, and its marks as a stamp card's (dayMarks), and whether it is covered: on or after the day from which the
+ * channel's streams are counted (`coverage.youtube.from`). A day before it is unknown, which is not a day without a stream, and has no dot.
+ */
+export interface BookDay { date: string; stamped: boolean; streak: boolean; busiest: boolean; covered: boolean }
+
+/** A month of the stamp book, a row of it: the month, its name, 「1 月」, and its days from the 1st. */
+export interface BookRow { month: number; label: string; days: BookDay[] }
+
+/**
+ * A year's calendar as the deck draws it (spec §8.3): a collector's book of the year, a row for each month and a dot for each day, stamped when
+ * the day was streamed. It says what the stamp card of a month says around its days (stampWords), and under the book the busiest month too, with
+ * Twitch's late start where the busiest month may owe its lead to it. The hours are not in the book: each month's streams and hours wait in `table`
+ * for a screen reader (§13).
+ */
+export interface StampBookView extends CardBase {
+  id: "calendar"; variant: "book";
+  /** 「2026 年，汐月ミナ有」, then the days as the number the card sets large, 「168」, and the unit beside it. */
+  lead: string; days: string; unit: "天開台";
+  /** 「3/2 到 3/15 連開 14 天」, for the pill, from three days in a row; null under that. */
+  streak: string | null;
+  /** The title bar of the book, 「汐月ミナ 集點冊」, and the year it is dated, 「2026」. `name` is the VTuber's alone: the bar is set by its width. */
+  title: string; stamp: string; name: string;
+  /** The months of the year, a row to each. */
+  rows: BookRow[];
+  /** 「8/15 播最久，2 場加起來 13.2 小時」; null when the year has no records, which also leaves the ring out. */
+  busiest: string | null;
+  /** 「10 月開得最多，有 22 場。」; null when no month has a stream. */
+  month: string | null;
+  /** 「Twitch 從 10/1 起才算進來。」 under the busiest month, when Twitch is counted from late in the year and that month is not before it (twitchNote). */
+  twitchNote: string | null;
+  /** What the book is to a screen reader, which reads it as one picture; each month's streams and hours are in `table`. */
+  ariaLabel: string;
+  table: { month: string; sessions: string; hours: string }[];
+}
+
+/**
+ * The stamp book of a year. The days come from the dates that `dayMinutes` runs over, which start at the period's first day, and a row is each
+ * month they run through: twelve for a year, which the Worker always runs from 1/1 to 12/31. A day has the marks of a stamp card's day (dayMarks)
+ * and is covered from `coverage.youtube.from`. The busiest month is the month with the most sessions (busiestMonthOf), and its sentence has
+ * Twitch's late start after it (twitchNote); a document without the months' counts has neither, and an empty table.
+ */
+export function stampBookView(ctx: RecapContext): StampBookView {
+  const { doc } = ctx;
+  const { calendar } = doc;
+  if (!calendar) throw new Error("recap card calendar has no data");
+  const marks = dayMarks(calendar, doc.records);
+  const coveredFrom = doc.coverage.youtube.from;
+  const rows: BookRow[] = [];
+  calendar.dayMinutes.forEach((minutes, offset) => {
+    const date = shiftDayKey(doc.period.from, offset);
+    const month = Number(date.slice(5, 7));
+    let row = rows.at(-1);
+    if (row?.month !== month) {
+      row = { month, label: `${month} 月`, days: [] };
+      rows.push(row);
+    }
+    row.days.push({ date, ...marks(date, minutes), covered: date >= coveredFrom });
+  });
+  const busiestMonth = busiestMonthOf(calendar.byMonth);
+  return {
+    id: "calendar", variant: "book", ...stampWords(doc, calendar, "集點冊"),
+    rows,
+    month: busiestMonth ? `${busiestMonth.month} 月開得最多，有 ${formatCount(busiestMonth.sessions)} 場。` : null,
+    twitchNote: busiestMonth ? twitchNote(doc, busiestMonth.month) : null,
+    table: (calendar.byMonth ?? []).map(([sessions, minutes], index) => ({
+      month: `${index + 1} 月`, sessions: `${formatCount(sessions)} 場`, hours: totalHours(minutes),
     })),
   };
 }
@@ -347,8 +371,8 @@ export interface NightView extends CardBase {
 }
 
 /**
- * The latest sign-off of the period, when it was past midnight (spec §7.7, P2): the card is the sky, and says when the stream stopped, in a
- * pill for the part of the day and the big figures of the clock (P4), and which stream it was. A stream signed off past midnight when it
+ * The latest sign-off of the period, when it was past midnight (spec §7.7): the card is the sky, and says when the stream stopped, in a
+ * pill for the part of the day and the big figures of the clock, and which stream it was. A stream signed off past midnight when it
  * did so more than twelve hours after the noon that the Worker counts from (`signOffLateness`), which is none for a stream that has no
  * usable times. A period with no records block, or no latest sign-off, or one that was before midnight, has no card, and this is null.
  */

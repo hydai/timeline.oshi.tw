@@ -226,6 +226,203 @@ describe("buildPalettes", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  // Three tries of 10 s each, a channel after the next, and no limit for the run: a host that answers nothing would hold a build of 46 channels for about 26
+  // minutes, and one that answers 429 for 3.5. After five channels in a row that the host failed, it is not asked again: what counts as the host failing is said
+  // below, and a channel whose own avatar is gone, or is no picture, does not count.
+  describe("when the avatar host keeps failing", () => {
+    /** Fictional channels that nothing is known of but their ids, `count` of them. */
+    const channelsOf = (count: number) => Array.from({ length: count }, (_, index) => channel(`UCsilent${index}Fictional0000`, `沈黙${index}`));
+
+    it("stops asking after five channels in a row that could not read their avatar, so that the rest keep their previous palette or get the default", async () => {
+      vi.useFakeTimers();
+      const host = avatarHost({});
+      // A host that never answers: each try is cut off at 10 s.
+      const fetchImpl = vi.fn((_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise<Response>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
+      const channels = channelsOf(8);
+      const previous: Record<string, PaletteEntry> = { [channels[6]!.id]: avatarEntry(OVERRIDE, "#3BA3F5", "weak") };
+      const done = buildPalettes({ channels, overrides: {}, previous, ...host, fetchImpl });
+      // The most that the run can take, every channel's three tries cut off at 10 s: it ends sooner than that when it stops asking, after 5 of the 8.
+      await vi.advanceTimersByTimeAsync(channels.length * 3 * 10_000);
+      const entries = await done;
+      // Three tries for each of the five, and none for the three after them.
+      expect(fetchImpl).toHaveBeenCalledTimes(3 * 5);
+      expect(new Set(fetchImpl.mock.calls.map(([url]) => url))).toEqual(new Set(channels.slice(0, 5).map(at240)));
+      expect(Object.values(entries).map((entry) => entry.source)).toEqual(["default", "default", "default", "default", "default", "default", "previous", "default"]);
+      expect(entries[channels[6]!.id]).toEqual({ source: "previous", status: "weak", main: "#3BA3F5", palette: OVERRIDE });
+      for (const skipped of channels.slice(5)) expect(names(host.log, skipped, "was not asked")).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("says once how many channels it did not ask for, before the totals", async () => {
+      const host = avatarHost(Object.fromEntries(channelsOf(7).map((silent) => [at240(silent), 429])));
+      await buildPalettes({ channels: channelsOf(7), overrides: {}, previous: {}, ...host });
+      const lines = logged(host.log);
+      const says = lines.filter((line) => line.includes("in a row"));
+      expect(says).toEqual(["recap palettes: 5 channels in a row could not read their avatar, so the avatar host was not asked for the 2 channels after them: each keeps the palette of the last build, or gets the default pink"]);
+      expect(lines.at(-1)).toMatch(/^recap palettes: 7 channels: /);
+      expect(lines.indexOf(says[0]!)).toBe(lines.length - 2);
+    });
+
+    it("says nothing of it, and asks for every avatar, when the failures are never five in a row", async () => {
+      // Four that fail, one that reads, four that fail: nine channels, and none left unasked.
+      const channels = channelsOf(9);
+      const host = avatarHost(Object.fromEntries(channels.map((one, index) => [at240(one), index === 4 ? solid("#6A58E0") : 429])));
+      const entries = await buildPalettes({ channels, overrides: {}, previous: {}, ...host });
+      expect(host.fetchImpl).toHaveBeenCalledTimes(4 * 3 + 1 + 4 * 3);
+      expect(Object.values(entries).map((entry) => entry.source)).toEqual(Array.from({ length: 9 }, (_, index) => (index === 4 ? "avatar" : "default")));
+      expect(logged(host.log).some((line) => line.includes("in a row") || line.includes("not asked"))).toBe(false);
+    });
+
+    it("does not count a channel that has an override or no avatar, since it asks the host for nothing, and does not let it end the run either", async () => {
+      // Four that fail, an override, a channel with no avatar, a fifth that fails: the run is five, and the channel after it, which would have read, is not asked.
+      const failing = channelsOf(5);
+      const reads = channel("UCreadsFictional00000000", "読める人");
+      const channels = [...failing.slice(0, 4), OVERRIDDEN, NO_AVATAR, failing[4]!, reads];
+      const host = avatarHost({ ...Object.fromEntries(failing.map((one) => [at240(one), 429])), [at240(reads)]: solid("#6A58E0") });
+      const entries = await buildPalettes({ channels, overrides: { [OVERRIDDEN.id]: { main: "#3BA3F5" } }, previous: {}, ...host });
+      expect(host.fetchImpl).toHaveBeenCalledTimes(3 * 5);
+      expect(entries[OVERRIDDEN.id]).toMatchObject({ source: "override" });
+      expect(entries[NO_AVATAR.id]).toMatchObject({ source: "default" });
+      expect(entries[reads.id]).toMatchObject({ source: "default" });
+      expect(names(host.log, reads, "was not asked")).toBe(true);
+      // The channel with no avatar did not need the host, so it is not among the channels left unasked.
+      expect(logged(host.log).filter((line) => line.includes("in a row"))).toEqual([expect.stringContaining("for the 1 channel after them")]);
+    });
+
+    // The host fails when a request gets no answer (it throws, or our 10 s cuts it off), when it answers 429 or a 5xx, or when it breaks off in the middle of a body.
+    // An avatar that the host answers for with a 403, a 404 or a 410, or with a body that is not a picture, is that channel's own: the host answered, so the channel
+    // ends the run, as one that reads does. What a channel adds to the run is what its last try says, the try whose reason is logged.
+    describe("what counts as the host failing", () => {
+      /** Whether the log says that the host was given up on. */
+      const gaveUp = (host: ReturnType<typeof avatarHost>) => logged(host.log).some((line) => line.includes("in a row") || line.includes("not asked"));
+
+      /** A host whose tries for an address answer with these statuses, in the order of the tries, and with a 404 after them. */
+      const answering = (statuses: number[]) => {
+        const asked = new Map<string, number>();
+        return vi.fn(async (url: string, _init: { signal: AbortSignal }): Promise<Response> => {
+          const attempt = asked.get(url) ?? 0;
+          asked.set(url, attempt + 1);
+          return new Response("no", { status: statuses[attempt] ?? 404 });
+        });
+      };
+
+      it.each([403, 404, 410])("asks for the sixth avatar after five that the host answered with a %i, since it answered", async (status) => {
+        const channels = channelsOf(6);
+        const host = avatarHost(Object.fromEntries(channels.map((gone) => [at240(gone), status])));
+        const entries = await buildPalettes({ channels, overrides: {}, previous: {}, ...host });
+        // Three tries for each of the six, the sixth included.
+        expect(host.fetchImpl).toHaveBeenCalledTimes(3 * 6);
+        expect(new Set(host.fetchImpl.mock.calls.map(([url]) => url))).toEqual(new Set(channels.map(at240)));
+        expect(Object.values(entries).map((entry) => entry.source)).toEqual(Array.from({ length: 6 }, () => "default"));
+        expect(gaveUp(host)).toBe(false);
+        // Each channel's line still says why its avatar could not be read, and never where it was asked for.
+        for (const gone of channels) expect(names(host.log, gone, `answered ${status}`), gone.id).toBe(true);
+        expect(logged(host.log).some((line) => line.includes("yt3.ggpht.com"))).toBe(false);
+      });
+
+      it("asks for the sixth avatar after five whose bodies are not pictures, since the host answered", async () => {
+        const channels = channelsOf(6);
+        const host = avatarHost(Object.fromEntries(channels.map((broken) => [at240(broken), "<html>Service Unavailable</html>"])));
+        const entries = await buildPalettes({ channels, overrides: {}, previous: {}, ...host });
+        expect(host.fetchImpl).toHaveBeenCalledTimes(3 * 6);
+        expect(host.decode).toHaveBeenCalledTimes(3 * 6);
+        expect(new Set(host.fetchImpl.mock.calls.map(([url]) => url))).toEqual(new Set(channels.map(at240)));
+        expect(Object.values(entries).map((entry) => entry.source)).toEqual(Array.from({ length: 6 }, () => "default"));
+        expect(gaveUp(host)).toBe(false);
+        for (const broken of channels) expect(names(host.log, broken, "not an image"), broken.id).toBe(true);
+      });
+
+      it("asks for the sixth avatar after five that the real decoder cannot read, since the host answered", async () => {
+        const channels = channelsOf(6);
+        const host = avatarHost(Object.fromEntries(channels.map((broken) => [at240(broken), "<html>Service Unavailable</html>"])));
+        await buildPalettes({ channels, overrides: {}, previous: {}, ...host, decode: decodeAvatar });
+        expect(host.fetchImpl).toHaveBeenCalledTimes(3 * 6);
+        expect(gaveUp(host)).toBe(false);
+      });
+
+      it.each([429, 500, 502, 503, 504])("stops asking after five channels in a row that the host answered with a %i", async (status) => {
+        const channels = channelsOf(7);
+        const host = avatarHost(Object.fromEntries(channels.map((one) => [at240(one), status])));
+        const entries = await buildPalettes({ channels, overrides: {}, previous: {}, ...host });
+        expect(host.fetchImpl).toHaveBeenCalledTimes(3 * 5);
+        expect(Object.values(entries).map((entry) => entry.source)).toEqual(Array.from({ length: 7 }, () => "default"));
+        for (const skipped of channels.slice(5)) expect(names(host.log, skipped, "was not asked"), skipped.id).toBe(true);
+        expect(logged(host.log).filter((line) => line.includes("in a row"))).toEqual([expect.stringContaining("for the 2 channels after them")]);
+        for (const failed of channels.slice(0, 5)) expect(names(host.log, failed, `answered ${status}`), failed.id).toBe(true);
+      });
+
+      it("stops asking after five channels in a row whose request throws, which is no answer or a network error", async () => {
+        const channels = channelsOf(7);
+        const host = avatarHost({});
+        const fetchImpl = vi.fn(async (_url: string, _init: { signal: AbortSignal }): Promise<Response> => { throw new TypeError("fetch failed"); });
+        await buildPalettes({ channels, overrides: {}, previous: {}, ...host, fetchImpl });
+        expect(fetchImpl).toHaveBeenCalledTimes(3 * 5);
+        for (const skipped of channels.slice(5)) expect(names(host.log, skipped, "was not asked"), skipped.id).toBe(true);
+        for (const failed of channels.slice(0, 5)) expect(names(host.log, failed, "fetch failed"), failed.id).toBe(true);
+      });
+
+      it("stops asking after five channels in a row whose body breaks off while it is read", async () => {
+        const channels = channelsOf(7);
+        const host = avatarHost({});
+        const fetchImpl = vi.fn(async (_url: string, _init: { signal: AbortSignal }) => ({
+          ok: true, status: 200, arrayBuffer: async (): Promise<ArrayBuffer> => { throw new TypeError("terminated"); },
+        }));
+        await buildPalettes({ channels, overrides: {}, previous: {}, ...host, fetchImpl });
+        expect(fetchImpl).toHaveBeenCalledTimes(3 * 5);
+        expect(host.decode).not.toHaveBeenCalled();
+        for (const skipped of channels.slice(5)) expect(names(host.log, skipped, "was not asked"), skipped.id).toBe(true);
+        for (const failed of channels.slice(0, 5)) expect(names(host.log, failed, "terminated"), failed.id).toBe(true);
+      });
+
+      it("ends the run at an avatar that is gone: four that the host fails on, a 404, and four more are not five in a row", async () => {
+        // Nine channels, and a tenth that reads: the host answered the fifth, so the four before it are not counted with the four after it.
+        const channels = channelsOf(10);
+        const host = avatarHost(Object.fromEntries(channels.map((one, index) => [at240(one), index === 4 ? 404 : index === 9 ? solid("#6A58E0") : 503])));
+        const entries = await buildPalettes({ channels, overrides: {}, previous: {}, ...host });
+        expect(host.fetchImpl).toHaveBeenCalledTimes(9 * 3 + 1);
+        expect(entries[channels[9]!.id]).toMatchObject({ source: "avatar", status: "auto" });
+        expect(gaveUp(host)).toBe(false);
+      });
+
+      it("ends the run at a body that is not a picture as well, and at one that reads", async () => {
+        const channels = channelsOf(12);
+        const answers = channels.map((one, index) => [at240(one), index === 4 ? "<html>Service Unavailable</html>" : index === 9 ? solid("#6A58E0") : 503] as const);
+        const host = avatarHost(Object.fromEntries(answers));
+        const entries = await buildPalettes({ channels, overrides: {}, previous: {}, ...host });
+        // Four, a body that is not a picture, four, a picture, and two: the run is never five, and every channel is asked.
+        expect(host.fetchImpl).toHaveBeenCalledTimes(11 * 3 + 1);
+        expect(entries[channels[9]!.id]).toMatchObject({ source: "avatar" });
+        expect(gaveUp(host)).toBe(false);
+      });
+
+      it("goes by the last try of a channel: ending at the host failing adds to the run, and ending at an answer ends it", async () => {
+        const channels = channelsOf(7);
+        // 404, 404, 503: the first two tries are the avatar's, and the last is the host's. Five channels in a row, and the host is not asked for the others.
+        const failing = avatarHost({});
+        const failingFetch = answering([404, 404, 503]);
+        await buildPalettes({ channels, overrides: {}, previous: {}, ...failing, fetchImpl: failingFetch });
+        expect(failingFetch).toHaveBeenCalledTimes(3 * 5);
+        expect(names(failing.log, channels[6]!, "was not asked")).toBe(true);
+        expect(names(failing.log, channels[0]!, "answered 503")).toBe(true);
+        // 503, 503, 404: the first two are the host's, and the last is the avatar's, so the host answered in the end and none adds to the run.
+        const answered = avatarHost({});
+        const answeredFetch = answering([503, 503, 404]);
+        await buildPalettes({ channels, overrides: {}, previous: {}, ...answered, fetchImpl: answeredFetch });
+        expect(answeredFetch).toHaveBeenCalledTimes(3 * 7);
+        expect(gaveUp(answered)).toBe(false);
+        expect(names(answered.log, channels[0]!, "answered 404")).toBe(true);
+      });
+
+      it("keeps three tries and the waits of 1 s and 3 s for an avatar that is gone", async () => {
+        const host = avatarHost({ [at240(MINA)]: 404 });
+        await buildPalettes({ channels: [MINA], overrides: {}, previous: {}, ...host });
+        expect(host.fetchImpl).toHaveBeenCalledTimes(3);
+        expect(host.wait.mock.calls).toEqual([[1000], [3000]]);
+      });
+    });
+  });
+
   it("uses the default palette and names the channel when there is nothing before", async () => {
     const host = avatarHost({ [at240(MINA)]: 404 });
     const entries = await buildPalettes({ channels: [MINA], overrides: {}, previous: {}, ...host });
@@ -330,6 +527,24 @@ describe("buildPalettes", () => {
     await expect(failure).rejects.toThrow("bar/white 2.90 < 3");
     expect(check).toHaveBeenCalledTimes(4);
     expect(check.mock.calls.map(([palette]) => palette.base)).toEqual([SOLID_PALETTE.base, DEFAULT_PALETTE.base, OVERRIDE.base, DEFAULT_PALETTE.base]);
+  });
+
+  // A failure that names only the channel leaves it to be found out whether to look at its avatar, its override, the palette of the last build or the default.
+  it("names where each palette that fails came from: its avatar, an override, the last build, or the default", async () => {
+    const host = avatarHost({ [at240(MINA)]: solid("#6A58E0") });
+    const failure = buildPalettes({
+      channels: [MINA, OTHER, THIRD, HELD], overrides: { [THIRD.id]: { main: "#3BA3F5" } },
+      previous: { [HELD.id]: avatarEntry(OVERRIDE, "#3BA3F5") }, ...host, check: () => ["ink/light 6.50 < 7"],
+    });
+    const error = await failure.then(() => null, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message.split("\n")).toEqual([
+      "recap palettes: 4 palettes fail the contrast checks, and the build stops instead of shipping text that cannot be read:",
+      `  ${MINA.id} (${MINA.name}), source avatar: ink/light 6.50 < 7`,
+      `  ${OTHER.id} (${OTHER.name}), source default: ink/light 6.50 < 7`,
+      `  ${THIRD.id} (${THIRD.name}), source override: ink/light 6.50 < 7`,
+      `  ${HELD.id} (${HELD.name}), source previous: ink/light 6.50 < 7`,
+    ]);
   });
 
   it("passes the palettes of every source through the contrast checks of the palette module", async () => {

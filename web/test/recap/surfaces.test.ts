@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { LEGACY_CARDS, SURFACE_OF, paletteVars, surfaceOf, type Surface } from "@/app/components/recap/surfaces";
+import { describe, expect, it } from "vitest";
+import * as surfaceModule from "@/app/components/recap/surfaces";
+import { SURFACE_OF, paletteVars, surfaceOf, type Surface } from "@/app/components/recap/surfaces";
 import { DEFAULT_PALETTE, PALETTE_ROLES, checkPalette, contrastRatio, paletteOf, type Palette } from "@/lib/recap/palette";
 import type { DeckCardId } from "@/lib/recap/views/context";
 import { cardViews, type CardView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
-import { GLOBALS_CSS, allDeclarationsOf, commaList, customPropertiesOf, propertyOf } from "./css";
+import { monthDocument, recapContext, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { GLOBALS_CSS, allDeclarationsOf, commaList, customPropertiesOf, propertyOf, selectorsContaining } from "./css";
 
 // The frame of the recap deck (spec §6): which surface each card is painted on, and how the palette reaches the page as CSS variables.
 // Every expected value is written out by hand from the spec's tables.
@@ -14,13 +15,10 @@ const BRIGHT = paletteOf({ L: 0.86, C: 0.16, h: 95 }, null);
 const PASTEL = paletteOf({ L: 0.82, C: 0.06, h: 340 }, null);
 
 const yearViews = cardViews(recapContext(yearDocument()));
+const monthViews = cardViews(recapContext(monthDocument()));
 const viewOf = (id: DeckCardId): CardView => yearViews.find((view) => view.id === id)!;
 
 describe("the surface of each card", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it("paints each card on the surface of spec §7.1 and §8.1", () => {
     expect(SURFACE_OF).toEqual({
       cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", longest: "soft", night: "sky",
@@ -44,105 +42,37 @@ describe("the surface of each card", () => {
     expect(SURFACE_OF).not.toHaveProperty("records");
   });
 
-  it("keeps a card on the night until it is redrawn, and the year calendar always in this release", () => {
-    // Task 8 took the cover and the totals off the list: they are on their own surfaces, and the tease never was on it. Task 9 took the
-    // calendar off it, for a month's calendar is the stamp card, which is redrawn: the calendar of a year has no `variant`, and is on the night.
-    // Task 10 took the records card off it, which is the longest stream and the late night now, and those two never were on it. Task 11 took the
-    // first and last streams off it, and the highlight, which is new, never was on it. Task 12 took the summary off it, which is the collector's card.
-    expect([...LEGACY_CARDS].sort()).toEqual([
-      "archetype", "badges", "milestones", "platforms", "rhythm", "series",
-    ]);
-    expect(surfaceOf(viewOf("calendar"))).toBe("night");
-    expect(surfaceOf(viewOf("rhythm"))).toBe("night");
-    // The year's twelve cards, the tease, and the records card as two: the seven that are redrawn are on their own surfaces, and the seven that
-    // are not are on the night (the calendar of a year is not redrawn, though its id is off the list).
-    expect(yearViews).toHaveLength(14);
+  // Spec §7.1 and §8.1, card by card and in the order of the deck: a year's fourteen and a month's nine, each on the surface of its own, the highlight
+  // being a month's alone. The calendar is a year's stamp book or a month's stamp card, and lies on the light either way.
+  it("lays every card of a month and of a year on its own surface", () => {
     expect(yearViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
-      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "night"], ["calendar", "night"], ["longest", "soft"],
-      ["night", "sky"], ["bookends", "light"], ["series", "night"], ["platforms", "night"], ["milestones", "night"], ["archetype", "night"],
-      ["badges", "night"], ["summary", "light"],
+      ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["rhythm", "soft"], ["calendar", "light"], ["longest", "soft"],
+      ["night", "sky"], ["bookends", "light"], ["series", "base"], ["platforms", "soft"], ["milestones", "deep"], ["archetype", "light"],
+      ["badges", "base"], ["summary", "light"],
     ]);
-  });
-
-  // The cover and the totals leave the night (spec §7.1: the cover is light, the totals the VTuber's own base), and the tease is soft.
-  it("leaves the cover, the tease and the totals off the night", () => {
-    expect(LEGACY_CARDS.has("cover")).toBe(false);
-    expect(LEGACY_CARDS.has("tease")).toBe(false);
-    expect(LEGACY_CARDS.has("totals")).toBe(false);
-    expect(surfaceOf(viewOf("cover"))).toBe("light");
-    expect(surfaceOf(viewOf("tease"))).toBe("soft");
-    expect(surfaceOf(viewOf("totals"))).toBe("base");
-    const month = cardViews(recapContext(monthDocument()));
-    expect(month.slice(0, 3).map((view) => surfaceOf(view))).toEqual(["light", "soft", "base"]);
-  });
-
-  // Task 10 splits the records card: the longest stream is on the soft surface and the late night in the sky (spec §7.1, §5.6), a year's too.
-  it("leaves the longest stream and the late night off the night, on the soft surface and in the sky", () => {
-    expect(LEGACY_CARDS.has("longest")).toBe(false);
-    expect(LEGACY_CARDS.has("night")).toBe(false);
-    expect([...LEGACY_CARDS]).not.toContain("records");
-    expect(surfaceOf(viewOf("longest"))).toBe("soft");
-    expect(surfaceOf(viewOf("night"))).toBe("sky");
-    const month = cardViews(recapContext(monthDocument()));
-    expect(month.filter((view) => view.id === "longest" || view.id === "night").map((view) => [view.id, surfaceOf(view)])).toEqual([["longest", "soft"], ["night", "sky"]]);
-  });
-
-  // Task 9 redraws the calendar of a month as the stamp card, on the light surface of spec §7.1, and leaves a year's on the night.
-  it("lays a month's stamp card on the light surface, and a year's calendar on the night", () => {
-    expect(LEGACY_CARDS.has("calendar")).toBe(false);
-    const month = cardViews(recapContext(monthDocument()));
-    const calendar = month.find((view) => view.id === "calendar")!;
-    expect(calendar).toMatchObject({ variant: "stamps" });
-    expect(surfaceOf(calendar)).toBe("light");
-    expect(surfaceOf(viewOf("calendar"))).toBe("night");
-    expect(month.map((view) => [view.id, surfaceOf(view)])).toEqual([
+    expect(monthViews.map((view) => [view.id, surfaceOf(view)])).toEqual([
       ["cover", "light"], ["tease", "soft"], ["totals", "base"], ["calendar", "light"], ["longest", "soft"], ["night", "sky"],
       ["bookends", "light"], ["highlight", "base"], ["summary", "light"],
     ]);
+    expect(viewOf("calendar")).toMatchObject({ variant: "book" });
+    expect(monthViews.find((view) => view.id === "calendar")).toMatchObject({ variant: "stamps" });
+    // The card's id says its surface, and nothing else does.
+    for (const view of [...yearViews, ...monthViews]) expect(surfaceOf(view), view.id).toBe(SURFACE_OF[view.id]);
   });
 
-  // Task 11 redraws the first and last streams on the light surface of spec §7.1, a year's as well as a month's, and adds a month's highlight on
-  // the VTuber's own base.
-  it("lays the first and last streams on the light surface, and a month's highlight on the base", () => {
-    expect(LEGACY_CARDS.has("bookends")).toBe(false);
-    expect(LEGACY_CARDS.has("highlight")).toBe(false);
-    expect(surfaceOf(viewOf("bookends"))).toBe("light");
-    const month = cardViews(recapContext(monthDocument()));
-    expect(surfaceOf(month.find((view) => view.id === "bookends")!)).toBe("light");
-    expect(surfaceOf(month.find((view) => view.id === "highlight")!)).toBe("base");
-  });
-
-  // Task 12 redraws the summary as the collector's card, which closes a month's deck and a year's on the light surface of spec §7.1. It was the last
-  // card of the night's list that the redesign touches in release 1; the six that remain are release 2's.
-  it("lays the collector's card on the light surface, a year's as well as a month's", () => {
-    expect(LEGACY_CARDS.has("summary")).toBe(false);
-    expect(surfaceOf(viewOf("summary"))).toBe("light");
-    const month = cardViews(recapContext(monthDocument()));
-    expect(surfaceOf(month.at(-1)!)).toBe("light");
-    expect(month.at(-1)).toMatchObject({ id: "summary" });
-    expect(yearViews.at(-1)).toMatchObject({ id: "summary" });
-    // The night is what the six cards that release 2 redraws still have.
-    expect(LEGACY_CARDS.size).toBe(6);
-  });
-
-  it("gives a card its own surface once its id is off the list", () => {
-    const listed = LEGACY_CARDS.has.bind(LEGACY_CARDS);
-    vi.spyOn(LEGACY_CARDS, "has").mockImplementation((id) => id !== "rhythm" && id !== "series" && listed(id));
-    expect(surfaceOf(viewOf("rhythm"))).toBe("soft");
-    expect(surfaceOf(viewOf("series"))).toBe("base");
-    expect(surfaceOf(viewOf("platforms"))).toBe("night");
-  });
-
-  it("keeps the year's calendar, which has no `variant`, on the night when the list no longer holds `calendar`", () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-    const calendar = viewOf("calendar");
-    expect(surfaceOf(calendar)).toBe("night");
-    // A month's stamp card carries a `variant`, and is the light card of spec §7.1.
-    const stamps = cardViews(recapContext(monthDocument())).find((view) => view.id === "calendar")!;
-    expect(stamps).toMatchObject({ variant: "stamps" });
-    expect(surfaceOf(stamps)).toBe("light");
-    // The cards with no `variant` of their own are not held on the night by the rule for the calendar.
-    expect(surfaceOf(viewOf("cover"))).toBe("light");
+  // The night was the paper that a card lay on until its task had redrawn it, and the last card was redrawn in release 2's Task 10. The set
+  // that held a card there and the surface itself are gone: `tsc` holds the type to its list, and the stylesheet has no paper or tokens for it.
+  it("has no night surface for a card", () => {
+    // @ts-expect-error the night is no surface any more
+    const night: Surface = "night";
+    expect(surfaceModule).not.toHaveProperty("LEGACY_CARDS");
+    expect(Object.values(SURFACE_OF)).not.toContain(night);
+    // Not only the deck of a full year and of a month: a year at its edges and a debut year have fewer cards, on the same surfaces.
+    for (const document of [yearDocument(), yearEdgeDocument(), yearDebutDocument(), monthDocument()]) {
+      for (const view of cardViews(recapContext(document))) expect(surfaceOf(view), view.id).not.toBe(night);
+    }
+    expect(selectorsContaining("recap-surface-night")).toEqual([]);
+    expect(selectorsContaining("recap-tokens-night")).toEqual([]);
   });
 });
 
@@ -158,7 +88,7 @@ function overDot(under: string, dot: string): string {
 
 describe("paletteVars", () => {
   it("writes the palette's eleven roles as they are", () => {
-    const vars = paletteVars(BRIGHT);
+    const vars: Record<string, string> = paletteVars(BRIGHT);
     expect(PALETTE_ROLES).toHaveLength(11);
     for (const role of PALETTE_ROLES) expect(vars[roleVar(role)], role).toBe(BRIGHT[role]);
     expect(roleVar("onBase")).toBe("--recap-on-base");
@@ -205,7 +135,7 @@ describe("paletteVars", () => {
     expect(shipped.filter((palette) => palette.route === "vivid").length).toBeGreaterThan(50);
     expect(shipped.filter((palette) => palette.route !== "vivid").length).toBeGreaterThan(50);
     for (const palette of shipped) {
-      const dot = overDot(palette.base, paletteVars(palette)["--recap-base-dots"]!);
+      const dot = overDot(palette.base, paletteVars(palette)["--recap-base-dots"]);
       expect(contrastRatio(palette.onBase, dot), `${palette.route} ${palette.base}`).toBeGreaterThanOrEqual(4.5);
     }
   });
@@ -234,11 +164,11 @@ describe("paletteVars", () => {
   });
 });
 
-const SURFACES: readonly Surface[] = ["light", "soft", "base", "deep", "sky", "night"];
+const SURFACES: readonly Surface[] = ["light", "soft", "base", "deep", "sky"];
 const TOKENS = ["bg", "fg", "dots", "progress-on", "progress-off", "share-bg", "share-fg", "next-bg", "next-border", "next-fg", "focus"] as const;
 type Token = (typeof TOKENS)[number];
 
-/** The deep surface's tokens, which the sky and the night take as they are, but for the colour of the background (spec §6's last row). */
+/** The deep surface's tokens, which the sky takes as they are, but for the colour of the background (spec §6's last row). */
 const DEEP_TOKENS: Record<Token, string> = {
   bg: "var(--recap-deep)", fg: "#FFFFFF", dots: "rgba(255, 255, 255, 0.07)", "progress-on": "#FDE68A", "progress-off": "rgba(255, 255, 255, 0.28)",
   "share-bg": "#FFFFFF", "share-fg": "var(--recap-ink)", "next-bg": "transparent", "next-border": "rgba(255, 255, 255, 0.6)", "next-fg": "#FFFFFF",
@@ -265,7 +195,6 @@ const TOKENS_OF: Record<Surface, Record<Token, string>> = {
   },
   deep: DEEP_TOKENS,
   sky: { ...DEEP_TOKENS, bg: "var(--recap-sky)" },
-  night: DEEP_TOKENS,
 };
 
 describe.each(SURFACES)("the %s surface, in globals.css", (surface) => {
@@ -274,23 +203,17 @@ describe.each(SURFACES)("the %s surface, in globals.css", (surface) => {
     expect(customPropertiesOf(`.recap-tokens-${surface}`)).toEqual(expected);
   });
 
-  it("is those tokens and the paint: its colour, its text and, but on the night, a dot of 3 px every 18 px", () => {
+  it("is those tokens and the paint: its colour, its text and a dot of 3 px every 18 px", () => {
     expect(customPropertiesOf(`.recap-surface-${surface}`)).toEqual(customPropertiesOf(`.recap-tokens-${surface}`));
     const paint = allDeclarationsOf(`.recap-surface-${surface}`).join(" ");
     expect(paint).toContain("background-color: var(--surface-bg);");
     expect(paint).toContain("color: var(--surface-fg);");
-    if (surface === "night") {
-      // The night's own gradient is the paint of `.recap-night`, which `Paper` adds beside this class.
-      expect(paint).not.toContain("background-image");
-      expect(paint).not.toContain("background-size");
-    } else {
-      expect(paint).toContain("background-image: radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px);");
-      expect(paint).toContain("background-size: 18px 18px;");
-    }
+    expect(paint).toContain("background-image: radial-gradient(circle, var(--surface-dots) 1.5px, transparent 1.6px);");
+    expect(paint).toContain("background-size: 18px 18px;");
   });
 });
 
-// The city of the late night (spec §5.6, R26) is the sky's own paper: two blocks of black that stand on its bottom edge and run to its sides,
+// The city of the late night (spec §5.6) is the sky's own paper: two blocks of black that stand on its bottom edge and run to its sides,
 // under the lit window of the card and over the dots. A card's content is cut off at the edge of its area, so only the paper reaches the edge
 // of the page or of an image. How high each block is depends on what the card has under its window (NightCard stands it on the bottom of its
 // area), which is not the same on the page, in a story and in a post. jsdom lays nothing out, so the numbers are written here as the

@@ -1,17 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-/** The stylesheet of the site, without its comments. */
-const GLOBALS_CSS = readFileSync(join(import.meta.dirname, "../../app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
-/** What the rule written with exactly `selector` declares, on one line. A missing rule fails the test that asks for it. */
-function declarationsOf(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = new RegExp(`(?:^|[}\\s])${escaped}\\s*\\{([^}]*)\\}`).exec(GLOBALS_CSS)?.[1];
-  if (body === undefined) throw new Error(`No rule for ${selector} in globals.css`);
-  return body.replace(/\s+/g, " ").trim();
-}
+import { GLOBALS_CSS, declarationsOf } from "./css";
 
 /** The rule that sets the elements that default to bold to 400 inside `.recap-type`: what it matches, what it leaves out, what it declares. */
 function headingRule() {

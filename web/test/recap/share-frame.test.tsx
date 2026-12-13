@@ -1,16 +1,26 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { CardBody } from "@/app/components/recap/cards/CardBody";
 import { ShareFrame } from "@/app/components/recap/ShareFrame";
-import { LEGACY_CARDS, surfaceOf } from "@/app/components/recap/surfaces";
+import { surfaceOf } from "@/app/components/recap/surfaces";
 import { SHARE_SIZES, type ShareSize } from "@/lib/recap/config";
 import { SHARE_NUMBER_FONT, SHARE_TEXT_FONT } from "@/lib/recap/share-image";
 import type { DeckCardId, RecapContext } from "@/lib/recap/views/context";
 import { cardViews, summaryView, type CardView } from "@/lib/recap/views/labels";
-import { monthDocument, recapContext, yearDocument } from "../fixtures/recap";
-import { expectOnlyRolesAndFixedColours, sizesIn, styleSizesIn } from "./card-helpers";
+import { NAME_22, NAME_BEYOND, monthDocument, recapContext, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import {
+  RING_UTILITY,
+  expectImageSafe,
+  expectNoTextUnder,
+  expectOnlyRolesAndFixedColours,
+  expectSparkles,
+  namingWhatAnImageCannotHave,
+  sizesIn,
+  styleSizesIn,
+} from "./card-helpers";
 import { allDeclarationsOf, selectorsContaining } from "./css";
-import { byWholeText } from "./text-queries";
+import { byWholeText, textBeforeBreaks, textsOf } from "./text-queries";
 import { untitledMonthDocument } from "./untitled-month";
 
 // The frame every share image shares (spec §11): the card itself on its own surface, with who it is on top and the address and the note
@@ -19,14 +29,10 @@ import { untitledMonthDocument } from "./untitled-month";
 
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
 });
 
 const ctx = recapContext();
 const monthCtx = recapContext(monthDocument());
-const NAME_22 = "音魂ヒビク / Otodama Hibiku";
-/** A name longer than any that is published (23.8 full-width characters), which is cut to two lines. */
-const NAME_BEYOND = "汐月ミナ / Shiozuki Mina 2nd Season Official";
 
 /**
  * The view of a card of `context`, as the share panel hands it to the frame. The summary is built alone: the tests of its landscape take
@@ -45,16 +51,18 @@ function frame(size: ShareSize, card: DeckCardId = "rhythm", context = ctx) {
   return container.firstElementChild as HTMLElement;
 }
 
-/** The cards that Tasks 8, 10, 11 and 12 redrew: they lie on their own surface (spec §7.1) with nothing taken off the list of the ones that are not. */
-const REDRAWN = ["cover", "tease", "totals", "longest", "night", "bookends", "summary"] as const;
-
 /**
- * The card's own surface once it is redrawn (spec §7.1, §8.1), written out by hand, for the cards of a year: the highlight is a month's card, and has
- * its own tests. The year's calendar has no `variant`, so it stays on the night.
+ * The surface that each card of a year and of a month lies on (spec §7.1, §8.1), written out by hand: the highlight is a month's card alone, and the
+ * rhythm, the series, the platforms, the milestones, the archetype and the badges a year's.
  */
-const OWN_SURFACE: Record<string, string> = {
-  cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "night", longest: "soft", night: "sky", bookends: "light",
-  series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
+const OWN_SURFACE: Record<"year" | "month", Record<string, string>> = {
+  year: {
+    cover: "light", tease: "soft", totals: "base", rhythm: "soft", calendar: "light", longest: "soft", night: "sky", bookends: "light",
+    series: "base", platforms: "soft", milestones: "deep", archetype: "light", badges: "base", summary: "light",
+  },
+  month: {
+    cover: "light", tease: "soft", totals: "base", calendar: "light", longest: "soft", night: "sky", bookends: "light", highlight: "base", summary: "light",
+  },
 };
 
 describe("the size of a frame", () => {
@@ -70,7 +78,7 @@ describe("the size of a frame", () => {
     expect(height * 3).toBe(SHARE_SIZES[size].height);
   });
 
-  // R26: the sky's city stands on the bottom of the paper, so how high it is depends on what is under the late night's window, and that is not
+  // The sky's city stands on the bottom of the paper, so how high it is depends on what is under the late night's window, and that is not
   // the same in a story (the foot) and in a post (the foot and one row of windows). The frame says which it is in a class of its own, which the
   // stylesheet sizes the city by (surfaces.test.ts), and it says it on the root, which is the element that the surface paints.
   it.each(["story", "post", "landscape"] as const)("names its size in a class of its own, which no other size has, in a %s", (size) => {
@@ -93,31 +101,27 @@ describe("the size of a frame", () => {
 });
 
 describe("the surface of a frame", () => {
-  it.each(["story", "post"] as const)("is the night for each card that is not redrawn yet, in a %s", (size) => {
-    const notRedrawn = cardViews(ctx).filter((view) => !(REDRAWN as readonly string[]).includes(view.id));
-    expect(notRedrawn).toHaveLength(7);
-    for (const view of notRedrawn) {
-      const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
-      expect(container.firstElementChild, view.id).toHaveClass("recap-surface-night", "recap-night", "overflow-hidden");
-      cleanup();
+  // Spec §7.1 and §8.1: a frame is the card's own paper, a year's and a month's alike, and the dots that the surface paints are all the texture it has.
+  // No card is framed in the night: the paper of a frame is never `.recap-night`, and it has no stars of its own.
+  it.each(["story", "post"] as const)("is the own surface of every card of a year and of a month, in a %s", (size) => {
+    for (const [kind, context] of [["year", ctx], ["month", monthCtx]] as const) {
+      const views = cardViews(context);
+      expect(views.map((view) => view.id).sort(), kind).toEqual(Object.keys(OWN_SURFACE[kind]).sort());
+      for (const view of views) {
+        const where = `${kind} ${view.id}`;
+        const { container } = render(<ShareFrame ctx={context} size={size} view={view}><p>本文</p></ShareFrame>);
+        const root = container.firstElementChild!;
+        expect(root, where).toHaveClass(`recap-surface-${OWN_SURFACE[kind][view.id]!}`, "overflow-hidden");
+        expect(root.classList.contains("recap-night"), where).toBe(false);
+        expect(root.querySelector("[data-star]"), where).toBeNull();
+        cleanup();
+      }
     }
   });
 
-  // Tasks 8, 10, 11 and 12: the cover, the tease, the totals, the longest stream, the late night, the first and last streams and the collector's
-  // card are drawn the new way, so their frames are their own paper, with the list as it is.
-  it.each(["story", "post"] as const)("is the own surface of the cover, the tease, the totals, the longest stream, the late night, the first and last streams and the collector's card, which are redrawn, in a %s", (size) => {
-    for (const id of REDRAWN) {
-      const { container } = render(<ShareFrame ctx={ctx} size={size} view={viewOf(id)}><p>本文</p></ShareFrame>);
-      const root = container.firstElementChild!;
-      expect(root, id).toHaveClass(`recap-surface-${OWN_SURFACE[id]!}`, "overflow-hidden");
-      expect(root.classList.contains("recap-night"), id).toBe(false);
-      cleanup();
-    }
-  });
-
-  // Task 9: a month's calendar is the stamp card, which is redrawn, so its frame is the light paper with the list as it is. The calendar of
-  // a year has no `variant`, is not redrawn, and stays on the night.
-  it.each(["story", "post"] as const)("is the light of the stamp card of a month, and the night of the calendar of a year, in a %s", (size) => {
+  // Task 9: a month's calendar is the stamp card, so its frame is the light paper; and so is a year's, the stamp book of release 2's Task 5. Each
+  // frame draws its card whole, with every stamp or dot, and nothing waits for the page's motion.
+  it.each(["story", "post"] as const)("is the light of the stamp card of a month and of the stamp book of a year, in a %s", (size) => {
     const stamps = viewOf("calendar", monthCtx);
     expect(stamps).toMatchObject({ variant: "stamps" });
     const { container } = render(
@@ -132,8 +136,18 @@ describe("the surface of a frame", () => {
     expect(root.querySelectorAll(".recap-stamp")).toHaveLength(17);
     expect(root.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
     cleanup();
-    const year = render(<ShareFrame ctx={ctx} size={size} view={viewOf("calendar")}><p>本文</p></ShareFrame>);
-    expect(year.container.firstElementChild).toHaveClass("recap-surface-night", "recap-night");
+    const book = viewOf("calendar");
+    expect(book).toMatchObject({ variant: "book" });
+    const year = render(
+      <ShareFrame ctx={ctx} size={size} view={book}>
+        <CardBody view={book} mode={size} ctx={ctx} />
+      </ShareFrame>,
+    );
+    const yearRoot = year.container.firstElementChild!;
+    expect(yearRoot).toHaveClass("recap-surface-light", "overflow-hidden");
+    expect(yearRoot.classList.contains("recap-night")).toBe(false);
+    expect(yearRoot.querySelectorAll(".recap-stamp")).toHaveLength(365);
+    expect(yearRoot.querySelector("[data-motion]")).toHaveAttribute("data-motion", "still");
   });
 
   // Task 10: the frame of the longest stream is the soft paper and the late night's the sky, each with its card drawn whole in it. A frame is a
@@ -166,23 +180,6 @@ describe("the surface of a frame", () => {
     expect(within(twitch.container).getByTestId("longest-picture").querySelector("img")).toHaveAttribute("src", "https://yt3.ggpht.com/mina-fictional=s800");
   });
 
-  // Task 5's way: take the cards off the list of the ones that are not redrawn, and each lies on its own surface.
-  it.each(["story", "post"] as const)("is the card's own surface once it is redrawn, in a %s", (size) => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-    const views = cardViews(ctx);
-    expect(views.map((view) => view.id).sort()).toEqual(Object.keys(OWN_SURFACE).sort());
-    for (const view of views) {
-      const surface = OWN_SURFACE[view.id]!;
-      const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
-      const root = container.firstElementChild!;
-      expect(root, view.id).toHaveClass(`recap-surface-${surface}`, "overflow-hidden");
-      expect(root.classList.contains("recap-night"), view.id).toBe(surface === "night");
-      // Whichever surface it is, the frame is that paper and not a night of its own: the dots of the surface are its only texture.
-      expect(root.querySelector("[data-star]"), view.id).toBeNull();
-      cleanup();
-    }
-  });
-
   // Task 11: the first and last streams are drawn whole on the light paper, a year's and a month's, with nothing in them to press, and its
   // pictures are asked for at once.
   it.each(["story", "post"] as const)("draws the first and last streams whole on the light paper, with nothing to press, in a %s", (size) => {
@@ -208,7 +205,7 @@ describe("the surface of a frame", () => {
   });
 
   // Task 11 adds the highlight, a month's card, on the VTuber's own base. A frame is a picture of the card as it stands, so its medal is drawn whole
-  // and not waiting to pop (R12: the page's `[data-motion]` is never over a frame), and nothing in it can be pressed.
+  // and not waiting to pop (the page's `[data-motion]` is never over a frame), and nothing in it can be pressed.
   it.each(["story", "post"] as const)("draws the highlight whole on the base paper, its medal not waiting for the page's motion, in a %s", (size) => {
     const view = viewOf("highlight", monthCtx);
     expect(surfaceOf(view)).toBe("base");
@@ -246,7 +243,7 @@ describe("the type of a frame", () => {
     expect(frame("post").style.getPropertyValue("--spacing")).toBe("4px");
   });
 
-  // Ruling R5: Huninn has one face, 400, and the fonts rule is never bold, never synthesized. The frame says so itself, so that the image
+  // Huninn has one face, 400, and the fonts rule is never bold, never synthesized. The frame says so itself, so that the image
   // does not depend on the page that it is drawn in.
   it.each(["story", "post", "landscape"] as const)("lets the browser make no bold or italic of its own in a %s frame", (size) => {
     expect(frame(size, "summary").style.getPropertyValue("font-synthesis")).toBe("none");
@@ -265,29 +262,31 @@ describe("the type of a frame", () => {
     }
   });
 
-  // Ruling R5a. The stage that the frames are drawn on stands in `.recap-night-scope`, which the page's rule for the elements that default
+  // The stage that the frames are drawn on stands in `.recap-night-scope`, which the page's rule for the elements that default
   // to bold leaves alone (the share panel's own title asks for 900 with a utility). So the frame carries a rule of its own, for the same
-  // elements and with the same exceptions but for that scope: what a redrawn card's `<strong>` computes in an image is what it computes
-  // on the page, and the image does not depend on snapdom carrying `font-synthesis` over.
+  // elements and with the same exceptions but for the night and its scope: no card lies on the night any more, so no frame has `.recap-night`
+  // for its root, and what a card's `<strong>` computes in an image is what it computes on the page, whatever snapdom carries over of
+  // `font-synthesis`.
   describe("in globals.css", () => {
-    const IN_FRAME = ".recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label, .recap-night *)";
+    const IN_FRAME = ".recap-share-frame :is(h1, h2, h3, h4, h5, h6, b, strong, th):not(.recap-num, .recap-num-label)";
 
-    it("sets the elements that default to bold to 400 inside a frame, except the numbers and their labels and the old night", () => {
+    it("sets the elements that default to bold to 400 inside a frame, except the numbers and their labels", () => {
       expect(allDeclarationsOf(IN_FRAME)).toEqual(["font-weight: 400;"]);
     });
 
-    it("names the elements that the page's rule names, with its exceptions but the scope of the night that the stage stands in", () => {
+    it("names the elements that the page's rule names, with its exceptions but the night and the scope of it that the stage stands in", () => {
       const onPage = selectorsContaining(".recap-type :is(h1");
       expect(onPage).toHaveLength(1);
+      expect(onPage[0]).toContain(".recap-night *");
       expect(onPage[0]).toContain(".recap-night-scope *");
-      expect(onPage[0]!.replace(".recap-type ", ".recap-share-frame ").replace(", .recap-night-scope *", "")).toBe(IN_FRAME);
+      expect(onPage[0]!.replace(".recap-type ", ".recap-share-frame ").replace(", .recap-night *", "").replace(", .recap-night-scope *", "")).toBe(IN_FRAME);
     });
 
     it.each(["story", "post", "landscape"] as const)("is the class that the root of a %s frame carries, whatever its surface", (size) => {
-      expect(frame(size, "summary")).toHaveClass("recap-share-frame");
-      cleanup();
-      vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-      expect(frame(size, "summary")).toHaveClass("recap-share-frame");
+      for (const view of cardViews(ctx)) {
+        expect(frame(size, view.id), view.id).toHaveClass("recap-share-frame");
+        cleanup();
+      }
     });
   });
 });
@@ -300,7 +299,7 @@ describe("the header", () => {
       for (const view of cardViews(ctx)) {
         const { container } = render(<ShareFrame ctx={ctx} size={size} view={view}><p>本文</p></ShareFrame>);
         expect(within(container).queryByTestId("share-header"), `${view.id} ${size}`).toBeNull();
-        expect(container.outerHTML, `${view.id} ${size}`).not.toMatch(/recap-gradient-text|shadow-|backdrop-|mix-blend|bg-clip|background-clip/);
+        expectImageSafe(container, `${view.id} ${size}`);
         expect(within(container).queryByText("timeline.oshi.tw")).toBeNull();
         cleanup();
       }
@@ -313,7 +312,7 @@ describe("the header", () => {
     for (const context of [ctx, monthCtx]) {
       const { container } = render(<ShareFrame ctx={context} size="landscape" view={viewOf("summary", context)} />);
       expect(within(container).queryByTestId("share-header")).toBeNull();
-      expect(container.outerHTML).not.toMatch(/recap-gradient-text|shadow-|backdrop-|mix-blend|bg-clip|background-clip/);
+      expectImageSafe(container);
       expect(within(container).getByTestId("landscape-hours").firstElementChild).toHaveClass("recap-num", "text-recap-strong");
       cleanup();
     }
@@ -361,8 +360,8 @@ describe("who it is", () => {
     doc.channel.displayName = "汐月ミナ 2 號機 / Shiozuki Mina 2nd Season Official";
     const identity = within(frame("post", "rhythm", recapContext(doc))).getByTestId("share-identity");
     const name = identity.querySelector<HTMLElement>(".line-clamp-2")!;
-    // A clamp holds nothing but text (Ruling R39), so the number is held to its unit by a no-break space and not by a span, and so is the
-    // slash to the character before it (M6).
+    // A clamp holds nothing but text, so the number is held to its unit by a no-break space and not by a span, and so is the
+    // slash to the character before it.
     expect(name.childElementCount).toBe(0);
     expect(name.textContent).toBe("汐月ミナ 2\u00a0號機\u00a0/ Shiozuki Mina 2nd Season Official");
     expect(name).toHaveClass("text-balance", "break-keep");
@@ -377,7 +376,7 @@ describe("who it is", () => {
     expect(avatar).not.toHaveAttribute("loading");
   });
 
-  // M7: the initial is the palette's, `strong` on `soft`, as it is in the card under the row (PaletteAvatar), and not the site's brand gradient
+  // The initial is the palette's, `strong` on `soft`, as it is in the card under the row (PaletteAvatar), and not the site's brand gradient
   // with a white initial, which put two looks of the same avatar in one image when the share panel could not fetch the picture.
   it("is the channel's initial in the palette's colours when the avatar is not there", () => {
     const doc = yearDocument();
@@ -420,13 +419,33 @@ describe("the foot", () => {
     expect(within(frame("story")).getByTestId("share-footer")).toHaveClass("text-surface-fg");
   });
 
-  // The address of a channel with a long name is a run with no break in it, which must not push the frame wider; and the note breaks only
-  // between its words, balanced, with the number held to its unit.
-  it("breaks the address anywhere it has to, and the note between its words, balanced", () => {
+  // The slug of the address of a channel with a long name is a run with no break in it, which must not push the frame wider; and the note
+  // breaks only between its phrases, balanced, with the number held to its unit.
+  it("falls back to breaking the address anywhere only when it has to, and breaks the note between its phrases, balanced", () => {
     const [url, note] = [...within(frame("story")).getByTestId("share-footer").children];
     expect(url!.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
-    expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["10/1 起"]);
+    // Each phrase of the note is held whole, with its dot at the end of it, so that a line breaks after a dot, and never inside a phrase or before a dot.
+    expect([...note!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual([
+      "非官方統計 ·", "算到 12/31 ·", "YouTube 全年 ·", "Twitch 10/1 起",
+    ]);
+  });
+
+  // The address breaks after each slash and holds a month's query to its slug, as BreakAfterSlashes says; jsdom lays nothing out, so this pins what the foot writes.
+  it.each(["story", "post"] as const)("breaks the address after each slash and holds its query to its slug, with its text as it was, in a %s", (size) => {
+    for (const [context, address, held] of [
+      [ctx, "timeline.oshi.tw/recap/2026/mina", []],
+      [monthCtx, "timeline.oshi.tw/recap/2026/mina?month=11", ["?month=11"]],
+    ] as const) {
+      const [url] = [...within(frame(size, "totals", context)).getByTestId("share-footer").children];
+      expect(url!.textContent, address).toBe(address);
+      expect(url!.textContent, address).toBe(summaryView(context).url);
+      expect(textBeforeBreaks(url!), address).toEqual(["timeline.oshi.tw/", "recap/", "2026/"]);
+      // The slug of this address has no hyphen, so a month's query is the one run of it that does not wrap, and a year's address has none.
+      expect([...url!.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), address).toEqual(held);
+      expect(url, address).toHaveClass("[overflow-wrap:anywhere]");
+      cleanup();
+    }
   });
 
   it("is sized in pixels, the address at 10.5 and the note at 10, the smallest a frame sets", () => {
@@ -436,7 +455,7 @@ describe("the foot", () => {
   });
 });
 
-describe("what the card already says for itself (Ruling R30)", () => {
+describe("what the card already says for itself", () => {
   it("leaves out the identity row for the cover, whose body is the avatar, the name and the period", () => {
     const node = frame("story", "cover");
     expect(within(node).queryByTestId("share-identity")).toBeNull();
@@ -450,15 +469,6 @@ describe("what the card already says for itself (Ruling R30)", () => {
       expect(within(node).queryByTestId("share-footer")).toBeNull();
       cleanup();
     }
-  });
-
-  it("leaves them out for the same cards when they are redrawn, whatever the surface", () => {
-    vi.spyOn(LEGACY_CARDS, "has").mockReturnValue(false);
-    expect(within(frame("story", "cover")).queryByTestId("share-identity")).toBeNull();
-    cleanup();
-    const summary = frame("post", "summary");
-    expect(within(summary).queryByTestId("share-identity")).toBeNull();
-    expect(within(summary).queryByTestId("share-footer")).toBeNull();
   });
 
   it.each(["tease", "totals", "rhythm", "calendar", "longest", "night", "bookends", "series", "platforms", "milestones", "archetype", "badges"] as const)(
@@ -494,9 +504,8 @@ describe("the body", () => {
 
 describe("the landscape image", () => {
   // Spec §11: the collector's card as a picture of 400 x 210, on its light paper. On the left the avatar, the name and the title (a month with no title
-  // has no line for it); on the right the hours, the other two numbers on one line, the address and the note. It is the link preview's design no longer
-  // (OgImages.tsx keeps landscapePills and landscapeHeadline for itself): this one is drawn from the stats of the summary view, in the surface's colours
-  // and the palette's roles.
+  // has no line for it); on the right the hours, the other two numbers on one line, the address and the note. It is drawn from the stats of the summary
+  // view, in the surface's colours and the palette's roles, and a year's link preview (OgImages.tsx) draws it again.
   const landscape = (context: RecapContext = monthCtx) => within(frame("landscape", "summary", context)).getByTestId("share-landscape");
   const named = (name: string) => {
     const doc = monthDocument();
@@ -542,13 +551,29 @@ describe("the landscape image", () => {
     expect(within(root).getByTestId("share-landscape")).toHaveClass("text-surface-fg");
   });
 
-  it("counts a year as it counts a month, and has no title for the left", () => {
+  // Spec §9.2: a year is counted as a month is, and titled by its archetype. The 歌回系 sticker of a channel that sings follows the title, as on
+  // the card, and sits over the avatar's bottom-right: out of the flow, against the column, whose first child is the avatar of 96 px, from the lower
+  // half of the avatar down, and at the column's right, which is 14 px past the avatar's. jsdom lays nothing out, so these are the classes that put it there.
+  it("titles a year's landscape with its archetype and its sticker", () => {
     const node = landscape(ctx);
     expect(within(node).getByTestId("landscape-hours")).toHaveTextContent("512小時");
     expect(within(node).getByTestId("landscape-more")).toHaveTextContent("182 場直播 · 最長 11.6 小時");
-    expect(within(node).queryByTestId("landscape-title")).toBeNull();
-    expect(testIds(within(node).getByTestId("landscape-identity"))).toEqual(["palette-avatar", "landscape-name"]);
     expect(within(node).getByTestId("landscape-url")).toHaveTextContent("timeline.oshi.tw/recap/2026/mina");
+    expect(within(node).getByTestId("landscape-title").textContent).toBe("黃金時段 × 穩定");
+    expect(testIds(within(node).getByTestId("landscape-identity"))).toEqual(["palette-avatar", "landscape-name", "landscape-title"]);
+    cleanup();
+    const left = within(landscape(recapContext(yearEdgeDocument()))).getByTestId("landscape-identity");
+    expect(testIds(left)).toEqual(["palette-avatar", "landscape-name", "landscape-title", "landscape-sticker"]);
+    expect(within(left).getByTestId("landscape-title").textContent).toBe("全天候 × 高頻");
+    const sticker = within(left).getByTestId("landscape-sticker");
+    expect(sticker.textContent).toBe("歌回系");
+    expect(sticker).toHaveClass("rounded-full", "bg-[#FDE68A]", "text-recap-ink", "rotate-[6deg]", "whitespace-nowrap", "text-[11px]", "absolute");
+    expect(left).toHaveClass("relative");
+    expect(left.firstElementChild).toHaveClass("h-[96px]", "w-[96px]");
+    const top = Number(/(?:^|\s)top-\[(\d+)px\](?:\s|$)/.exec(sticker.className)?.[1]);
+    expect(top).toBeGreaterThanOrEqual(48);
+    expect(top).toBeLessThanOrEqual(78);
+    expect(sticker.className).toMatch(/(^|\s)right-(\d|\[)/);
   });
 
   // Review Focus 4: a month that earns no title has no line for it, and no placeholder in its place.
@@ -560,7 +585,7 @@ describe("the landscape image", () => {
     expect(within(node).getByTestId("landscape-more")).toHaveTextContent("18 場直播 · 最長 5.0 小時");
   });
 
-  // R16: the longest stream is a number of the card only where there is one.
+  // The longest stream is a number of the card only where there is one.
   it("leaves 「最長」 and the dot out where the month has no longest stream", () => {
     const doc = monthDocument();
     doc.summary.longest = null;
@@ -569,7 +594,7 @@ describe("the landscape image", () => {
     expect(more).not.toHaveTextContent(/最長|·/);
   });
 
-  // R34: the hours are the collector's card's, which are the totals card's: a month of one stream of 354 minutes is 5.9, beside its longest stream of
+  // The hours are the collector's card's, which are the totals card's: a month of one stream of 354 minutes is 5.9, beside its longest stream of
   // 5.9 on the line under it, where whole hours would print 5.
   it("writes the hours of a month of one stream with one decimal, not less than the longest stream on the line under them", () => {
     const doc = monthDocument();
@@ -582,7 +607,7 @@ describe("the landscape image", () => {
     expect(within(node).getByTestId("landscape-more").textContent).toBe("1 場直播 · 最長 5.9 小時");
   });
 
-  // hydai (2026-12-11, O13): the picture names its month. It is the cover's period line scaled down (13 px for the cover's 16): one line, with the
+  // hydai (2026-12-11): the picture names its month. It is the cover's period line scaled down (13 px for the cover's 16): one line, with the
   // numbers held to their units, at the top of the right column and over the hours, which it reads as a heading for.
   it("names the period at the top of the right column, over the hours, on one line, in the cover's period style scaled down", () => {
     const right = within(landscape()).getByTestId("landscape-numbers");
@@ -614,13 +639,14 @@ describe("the landscape image", () => {
 
   it("holds the numbers of the line under the hours to their units", () => {
     const more = within(landscape()).getByTestId("landscape-more");
-    expect([...more.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["18 場", "8.0 小時"]);
+    // 「播 ·」 is the line's dot, held to the character before it: a line breaks after it and never before it.
+    expect([...more.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["18 場", "播 ·", "8.0 小時"]);
     expect(more).toHaveClass("text-balance");
   });
 
-  // R17: the picture is drawn in the tokens of its surface and the roles of its palette, as the card is, and not in the night's fixed colours.
+  // The picture is drawn in the tokens of its surface and the roles of its palette, as the card is, and not in the night's fixed colours.
   it("is painted in the surface's tokens and the palette's roles, with none of the night's colours, no gradient text and no bold", () => {
-    for (const context of [ctx, monthCtx, recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
+    for (const context of [ctx, monthCtx, recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_BEYOND)]) {
       const node = landscape(context);
       expectOnlyRolesAndFixedColours(node);
       expect(node.outerHTML).not.toMatch(/#(?:F8FAFC|CBD5E1|A5B4CB|E2E8F0)|recap-gradient-text|font-(?:bold|black)|landscape-pill/i);
@@ -635,9 +661,9 @@ describe("the landscape image", () => {
     expect(title.childElementCount).toBe(0);
   });
 
-  // R22: a picture scales down but keeps to 10 px, which is 30 px of the image.
+  // A picture scales down but keeps to 10 px, which is 30 px of the image.
   it("sets nothing under 10 px", () => {
-    for (const context of [ctx, monthCtx, recapContext(untitledMonthDocument()), named(NAME_22)]) {
+    for (const context of [ctx, monthCtx, recapContext(yearEdgeDocument()), recapContext(untitledMonthDocument()), named(NAME_22)]) {
       const sizes = sizesIn(landscape(context));
       expect(sizes.length).toBeGreaterThan(5);
       for (const size of sizes) expect(size).toBeGreaterThanOrEqual(10);
@@ -645,27 +671,47 @@ describe("the landscape image", () => {
     }
   });
 
-  it("ends with the address, which breaks anywhere it has to, and the note, which breaks between its words, balanced", () => {
+  it("ends with the address, which falls back to breaking anywhere only when it has to, and the note, which breaks between its phrases, balanced", () => {
     const node = landscape(ctx);
     const url = within(node).getByTestId("landscape-url");
     const note = within(node).getByTestId("landscape-note");
     expect(url.className).toContain("[overflow-wrap:anywhere]");
     expect(note).toHaveClass("text-balance", "break-keep");
-    expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["10/1 起"]);
+    // The foot's note breaks the same way: each phrase held whole, its dot at the end of it.
+    expect([...note.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual([
+      "非官方統計 ·", "算到 12/31 ·", "YouTube 全年 ·", "Twitch 10/1 起",
+    ]);
     expect(testIds(within(node).getByTestId("landscape-numbers")).slice(-2)).toEqual(["landscape-url", "landscape-note"]);
+  });
+
+  // The address of the picture is written as the foot's is (BreakAfterSlashes).
+  it("breaks the address after each slash and holds its query to its slug, with its text as it was", () => {
+    for (const [context, address, held] of [
+      [ctx, "timeline.oshi.tw/recap/2026/mina", []],
+      [monthCtx, "timeline.oshi.tw/recap/2026/mina?month=11", ["?month=11"]],
+    ] as const) {
+      const url = within(landscape(context)).getByTestId("landscape-url");
+      expect(url.textContent, address).toBe(address);
+      expect(url.textContent, address).toBe(summaryView(context).url);
+      expect(textBeforeBreaks(url), address).toEqual(["timeline.oshi.tw/", "recap/", "2026/"]);
+      // The slug of this address has no hyphen, so a month's query is the one run of it that does not wrap, and a year's address has none.
+      expect([...url.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent), address).toEqual(held);
+      expect(url, address).toHaveClass("[overflow-wrap:anywhere]");
+      cleanup();
+    }
   });
 
   it("has 14 px of room on every side", () => {
     expect(landscape()).toHaveClass("px-3.5", "py-3.5");
   });
 
-  // R19 and R25: the name of the longest that is published is whole, in two lines at most, and breaks as a headline does; a name beyond it is cut to
+  // The name of the longest that is published is whole, in two lines at most, and breaks as a headline does; a name beyond it is cut to
   // two lines, with the 「…」 on an element that holds nothing but text.
   it("sets a published name whole, and cuts only a name beyond the longest that is published, to two balanced lines", () => {
     const whole = within(landscape(named(NAME_22))).getByTestId("landscape-name");
     expect(whole).toHaveClass("text-balance", "break-keep", "wrap-anywhere");
     expect(whole).not.toHaveClass("line-clamp-2");
-    // M6: the space before the slash is a no-break space, so that no line starts with the slash.
+    // The space before the slash is a no-break space, so that no line starts with the slash.
     expect(whole.textContent).toBe(NAME_22.replace(" /", "\u00a0/"));
     cleanup();
     const beyond = within(landscape(named(NAME_BEYOND))).getByTestId("landscape-name");
@@ -675,10 +721,11 @@ describe("the landscape image", () => {
     expect(beyond).toHaveAttribute("title", NAME_BEYOND);
   });
 
-  it("holds a number in a long name to its unit, in the same piece of text", () => {
-    const name = within(landscape(named("星見ミナ 2 號機 / Mina Unit 2"))).getByTestId("landscape-name");
+  // The number is held to its unit by a no-break space (U+00A0), and the two characters of 「週年」 to each other by a word joiner (U+2060).
+  it("holds a number in a long name to its unit, and 「週年」 whole, in the same piece of text", () => {
+    const name = within(landscape(named("星見ミナ 2 號機 3 週年 / Mina Unit 2"))).getByTestId("landscape-name");
     expect(name.childElementCount).toBe(0);
-    expect(name.textContent).toBe("星見ミナ 2\u00a0號機\u00a0/ Mina Unit 2");
+    expect(name.textContent).toBe("星見ミナ 2\u00a0號機 3\u00a0週\u2060年\u00a0/ Mina Unit 2");
   });
 
   it("draws the channel's initial where the avatar is not there", () => {
@@ -714,13 +761,17 @@ describe("the landscape image", () => {
 
 /**
  * Calls `visit` with every card of `context` as the share panel draws it, in each frame it has, and with the card on the page too
- * when `page` is set. `where` names the card and its size, for the message of a failed expectation.
+ * when `page` is set. `where` names the card and its size, for the message of a failed expectation, and `mode` is the size, or the page.
  */
-function eachCard(context: RecapContext, visit: (container: HTMLElement, where: string) => void, { page = false } = {}) {
+function eachCard(
+  context: RecapContext,
+  visit: (container: HTMLElement, where: string, mode: "page" | ShareSize) => void,
+  { page = false } = {},
+) {
   for (const view of cardViews(context)) {
     if (page) {
       const drawn = render(<CardBody view={view} mode="page" ctx={context} />);
-      visit(drawn.container, `${view.id} page`);
+      visit(drawn.container, `${view.id} page`, "page");
       drawn.unmount();
     }
     for (const size of ["story", "post", "landscape"] as const) {
@@ -730,14 +781,14 @@ function eachCard(context: RecapContext, visit: (container: HTMLElement, where: 
           {size === "landscape" ? null : <CardBody view={view} mode={size} ctx={context} />}
         </ShareFrame>,
       );
-      visit(drawn.container, `${view.id} ${size}`);
+      visit(drawn.container, `${view.id} ${size}`, size);
       drawn.unmount();
     }
   }
 }
 
 describe("every clamp", () => {
-  // The review of Task 15, Ruling R39: snapdom draws the 「…」 of a clamp only on an element with no element inside it, and in Chromium
+  // The review of Task 15: snapdom draws the 「…」 of a clamp only on an element with no element inside it, and in Chromium
   // a title that is cut off with one (a span for a number and its unit, say) ends bare, with nothing to say so. So an element that a
   // card or the frame cuts off after some lines holds nothing but text, in every card, in every size, on the page as in an image.
   it("holds nothing but text, in every card, in every size and period", () => {
@@ -766,7 +817,7 @@ describe("every clamp", () => {
 });
 
 describe("no box-shadow", () => {
-  // The review of Task 15, Ruling R40: WebKit draws a whole image at low resolution when anything in it has a box-shadow: the text of
+  // The review of Task 15: WebKit draws a whole image at low resolution when anything in it has a box-shadow: the text of
   // every frame came out at about a third of Chromium's sharpness, and at nine tenths of it with the rings drawn another way. So
   // nothing a frame captures has one. A ring is a wrapper behind the picture, an outline, or nothing.
   it("is anywhere in no card of any frame, in a year or in a month", () => {
@@ -776,7 +827,7 @@ describe("no box-shadow", () => {
         frames += 1;
         expect(container.innerHTML, where).not.toMatch(/shadow/i);
         // A ring utility is a box-shadow too (`ring-2`, `inset-ring`): it does not say "shadow" anywhere in the markup.
-        const rings = [...container.querySelectorAll("[class]")].flatMap((element) => [...element.classList].filter((token) => /^(?:[\w-]+:)*(?:inset-)?ring(?:-|$)/.test(token)));
+        const rings = [...container.querySelectorAll("[class]")].flatMap((element) => [...element.classList].filter((token) => RING_UTILITY.test(token)));
         expect(rings, where).toEqual([]);
       });
     }
@@ -786,7 +837,7 @@ describe("no box-shadow", () => {
   it("catches a ring utility, which is a box-shadow that does not say so", () => {
     const element = document.createElement("div");
     element.className = "rounded-full focus-visible:ring-2 inset-ring-1 ring-white/10 ringed";
-    const rings = [...element.classList].filter((token) => /^(?:[\w-]+:)*(?:inset-)?ring(?:-|$)/.test(token));
+    const rings = [...element.classList].filter((token) => RING_UTILITY.test(token));
     expect(rings).toEqual(["focus-visible:ring-2", "inset-ring-1", "ring-white/10"]);
   });
 
@@ -800,7 +851,7 @@ describe("no box-shadow", () => {
     expect(avatar.className).not.toMatch(/shadow|ring|outline/);
   });
 
-  // The landscape image draws its avatar as a circle of 96 px in the palette's colours, with no ring (Ruling R2, R14, R40).
+  // The landscape image draws its avatar as a circle of 96 px in the palette's colours, with no ring.
   it("draws the avatar of the landscape image, 96 px across, with no ring at all", () => {
     const node = within(frame("landscape", "summary")).getByTestId("share-landscape");
     const avatar = node.querySelector("img")!.parentElement!;
@@ -811,7 +862,7 @@ describe("no box-shadow", () => {
   });
 });
 
-// The review of the whole branch, Ruling R44: a frame is a picture of a fixed size, drawn at 3x. A class of Tailwind's own scales (the type,
+// The review of the whole branch: a frame is a picture of a fixed size, drawn at 3x. A class of Tailwind's own scales (the type,
 // the radius, the containers) is in rem, which is the browser's text size, so a reader whose browser sets the text larger would draw an
 // image whose type and corners had grown (the spacing is in pixels already: the frame sets `--spacing`). Every class in a frame is in
 // pixels or in a ratio, in the story, the post and the landscape. The page keeps the type and the corners it always had.
@@ -864,12 +915,12 @@ describe("the browser's text size", () => {
   });
 });
 
-describe("no backdrop-filter", () => {
-  // UI §11: snapdom draws a hole where one is.
-  it("is nowhere in the frame", () => {
+describe("what an image cannot have, in the frame itself", () => {
+  // UI §11: snapdom draws a hole where a backdrop is. The frame, which every card's image has round it, is held to the whole of what an image cannot have,
+  // a backdrop among it, in each size, as the cards in it are by the guards below.
+  it("is named in no class and no inline style of the frame, in any size", () => {
     for (const size of ["story", "post", "landscape"] as const) {
-      const node = frame(size, "summary");
-      expect(node.outerHTML).not.toMatch(/backdrop/);
+      expectImageSafe(frame(size, "summary"));
       cleanup();
     }
   });
@@ -878,107 +929,49 @@ describe("no backdrop-filter", () => {
 // Task 14's guards on the share images of a month. A frame is a picture that snapdom draws and the reader keeps (spec §11, §12), so what the
 // cards put in it is held to what snapdom can draw and to the smallest type that an image has, for every card of a month and each frame it
 // has, whatever a later task redraws. Each frame is drawn on its own, as the share panel's stage draws it, and never inside a page card's
-// `[data-motion]`: a frame draws the final state, which a page card that is still counting does not.
+// `[data-motion]`: a frame draws the final state, which a page card that is still counting does not. The guards themselves are in card-helpers.ts.
 describe("the share images of a month", () => {
-  /** What an element says about how it looks, as the markup has it: its classes and its inline style. */
-  const lookOf = (element: Element) => `${element.getAttribute("class") ?? ""} ${element.getAttribute("style") ?? ""}`;
-
-  /**
-   * What no image can have, which snapdom draws as a hole, a block or a box of text (spec §11, §12): a shadow, a backdrop, a blend of colours
-   * and a gradient clipped to its text. `background-clip` is how an inline style says `bg-clip-text`.
-   */
-  const NOT_IN_AN_IMAGE = /shadow|backdrop|mix-blend|bg-clip-text|background-clip|recap-gradient-text/i;
-
-  /** The elements of a render, the root of it among them, that name something an image cannot have in a class or in an inline style, with what they name. */
-  const namingWhatAnImageCannotHave = (container: HTMLElement) =>
-    [...container.querySelectorAll("*")].flatMap((element) => {
-      const named = NOT_IN_AN_IMAGE.exec(lookOf(element));
-      return named ? [`<${element.tagName.toLowerCase()}> names ${named[0]}`] : [];
-    });
-
-  /** The sizes in px that an element names for its own text: its `text-[Npx]` classes (a variant's too) and an inline `font-size`. */
-  const sizesNamedBy = (element: Element): number[] =>
-    [
-      ...(element.getAttribute("class") ?? "").matchAll(/\btext-\[(\d+(?:\.\d+)?)px\]/g),
-      ...(element.getAttribute("style") ?? "").matchAll(/\bfont-size:\s*(\d+(?:\.\d+)?)px/g),
-    ].map((match) => Number(match[1]));
-
-  /**
-   * The sizes that a piece of text is set in: what the nearest element at or above it that names a size says, since a size is inherited, up to
-   * the root of the render. `null` where none does, which is a text in the size of the page that it is drawn on.
-   */
-  function sizesOfText(text: Text, root: HTMLElement): number[] | null {
-    for (let element = text.parentElement; element !== null; element = element === root ? null : element.parentElement) {
-      const named = sizesNamedBy(element);
-      if (named.length > 0) return named;
-    }
-    return null;
-  }
-
-  /** Every piece of text of a render that has something in it, one for each text node, with the sizes it is set in. */
-  function textsSetIn(container: HTMLElement) {
-    const texts: Array<{ text: string; sizes: number[] | null }> = [];
-    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      const text = node.textContent!.trim();
-      if (text !== "") texts.push({ text, sizes: sizesOfText(node, container) });
-    }
-    return texts;
-  }
-
   it("is the nine cards that a month has, so that nothing below is an empty search", () => {
     expect(cardViews(monthCtx).map((view) => view.id)).toEqual(["cover", "tease", "totals", "calendar", "longest", "night", "bookends", "highlight", "summary"]);
   });
 
-  it("names no shadow, backdrop, blend or clipped gradient in a class or an inline style, in any frame of any card", () => {
+  it("names no shadow, ring, backdrop, blend or clipped gradient in a class or an inline style, in any frame of any card", () => {
     let frames = 0;
     let elements = 0;
     eachCard(monthCtx, (container, where) => {
       frames += 1;
       elements += container.querySelectorAll("*").length;
-      expect(namingWhatAnImageCannotHave(container), where).toEqual([]);
+      expectImageSafe(container, where);
+      // A frame is a picture of a fixed size, whatever the screen it is drawn on, and holds no step of the screen's width.
+      expect(container.innerHTML, where).not.toMatch(/max-\[|min-\[|max-(?:sm|md|lg):|(?:^|[\s"])(?:sm|md|lg):/);
     });
-    // Not an empty search: nine cards in a story and in a post, which is eighteen frames, and the summary's landscape image, which is the
-    // nineteenth, with some 800 elements in them.
+    // Not an empty search: a story and a post for every card of a month, and the summary's landscape image, with elements in them.
     expect(frames).toBe(19);
     expect(elements).toBeGreaterThan(500);
   });
 
-  // Spec §12: the smallest type of a frame is 10 px, which is 30 px of the image. A text is the size that its nearest element names, or the
-  // size of the element that it is inside, so every text node is read through the elements above it; and no element names a smaller size,
-  // whether it holds text of its own or only gives its size to what it holds.
+  // Spec §12: the smallest type of a frame is 10 px, which is 30 px of the image.
   it("sets no text under 10 px in any frame of any card", () => {
     let texts = 0;
-    let sized = 0;
     eachCard(monthCtx, (container, where) => {
-      for (const { text, sizes } of textsSetIn(container)) {
-        texts += 1;
-        if (sizes !== null) sized += 1;
-        for (const size of sizes ?? []) expect(size, `${where}: 「${text}」`).toBeGreaterThanOrEqual(10);
-      }
-      const named = [...sizesIn(container), ...styleSizesIn(container)];
-      expect(named.length, where).toBeGreaterThan(0);
-      for (const size of named) expect(size, where).toBeGreaterThanOrEqual(10);
+      texts += textsOf(container).length;
+      expectNoTextUnder(container, 10, where);
     });
-    // Not an empty search: some 330 pieces of text, each of which names the size that it is set in.
+    // Not an empty search: the frames hold pieces of text, and each frame names the sizes that it sets them in.
     expect(texts).toBeGreaterThan(200);
-    expect(sized).toBeGreaterThan(200);
   });
 
-  // Spec §6: a card has one to three four-point stars. The page is where they are counted, since a frame draws the same card with the same stars
-  // or fewer (a post has less room to put them round, R21).
+  // Spec §6: a card has one to three four-point stars, which are counted on the page.
   it("draws one to three sparkles on the page, on every card of a month", () => {
     for (const view of cardViews(monthCtx)) {
       const { container, unmount } = render(<CardBody view={view} mode="page" ctx={monthCtx} />);
-      const sparkles = container.querySelectorAll("[data-sparkle]").length;
-      expect(sparkles, view.id).toBeGreaterThanOrEqual(1);
-      expect(sparkles, view.id).toBeLessThanOrEqual(3);
+      expectSparkles(container, 1, 3, view.id);
       unmount();
     }
   });
 
   // What a guard looks for it must be able to find, so each is held to markup that has what it is looking for.
-  it("finds what it looks for: a shadow, a backdrop, a blend and a clipped gradient, in a class or in an inline style", () => {
+  it("finds what it looks for: a shadow, a ring, a backdrop, a blend and a clipped gradient, in a class or in an inline style", () => {
     const { container } = render(
       <div>
         <p className="shadow-md">a</p>
@@ -990,23 +983,28 @@ describe("the share images of a month", () => {
         <p style={{ backdropFilter: "blur(4px)" }}>g</p>
         <p style={{ mixBlendMode: "multiply" }}>h</p>
         <p style={{ backgroundClip: "text" }}>i</p>
-        <p className="text-[12px] rounded-full bg-recap-base" style={{ fontSize: 12 }}>fine</p>
+        <p className="inset-ring-1">j</p>
+        <p className="rounded-full max-[359px]:ring-2">k</p>
+        <p className="text-[12px] rounded-full bg-recap-base ringed spring-4" style={{ fontSize: 12 }}>fine</p>
       </div>,
     );
     expect(namingWhatAnImageCannotHave(container)).toEqual([
       "<p> names shadow",
       "<p> names backdrop",
       "<p> names mix-blend",
-      "<p> names bg-clip-text",
+      "<p> names bg-clip",
       "<p> names recap-gradient-text",
       "<p> names shadow",
       "<p> names backdrop",
       "<p> names mix-blend",
       "<p> names background-clip",
+      "<p> names inset-ring",
+      "<p> names ring",
     ]);
+    expect(() => expectImageSafe(container)).toThrow();
   });
 
-  it("finds what it looks for: a text under 10 px, whatever it is named by or inherits", () => {
+  it("finds what it looks for: a size under 10 px, named by a class or by an inline style, on a text or on what only gives its size to one", () => {
     const { container } = render(
       <div>
         <p className="text-[9.5px]">named</p>
@@ -1026,15 +1024,87 @@ describe("the share images of a month", () => {
         </p>
       </div>,
     );
-    const texts = textsSetIn(container);
-    expect(texts).toEqual([
-      { text: "named", sizes: [9.5] },
-      { text: "styled", sizes: [9] },
-      { text: "inherited", sizes: [9] },
-      { text: "sized", sizes: [11] },
-      { text: "unsized", sizes: null },
-    ]);
-    expect(texts.filter(({ sizes }) => sizes?.some((size) => size < 10)).map(({ text }) => text)).toEqual(["named", "styled", "inherited"]);
     expect([...sizesIn(container), ...styleSizesIn(container)].filter((size) => size < 10)).toEqual([9.5, 9, 9]);
+    expect(() => expectNoTextUnder(container, 10)).toThrow();
+    expect(() => expectNoTextUnder(container, 9)).not.toThrow();
+    // A frame that names no size is one that the guard has not read, and it fails.
+    expect(() => expectNoTextUnder(render(<p>no size named</p>).container, 10)).toThrow();
+  });
+
+  // What the colour guard looks for it must be able to find too: a colour that is no role and none of the four fixed colours, in each way that a colour is
+  // written. jsdom turns a hex or an hsl() of an inline style into an rgb() and keeps an oklch() as it is, so the hsl() is tried in a class.
+  it.each([
+    ["a hex in a class", <p className="bg-[#123456]">a</p>, "#123456"],
+    ["an rgb() in a style", <p style={{ color: "rgb(1, 2, 3)" }}>b</p>, "rgb(1,2,3)"],
+    ["an oklch() in a class", <p className="bg-[oklch(0.7_0.1_200)]">c</p>, "oklch("],
+    ["an oklch() in a style", <p style={{ color: "oklch(70% 0.1 200)" }}>d</p>, "oklch("],
+    ["an hsl() in a class", <p className="text-[hsl(200,50%,50%)]">e</p>, "hsl("],
+    ["an hsla() in a class", <p className="border-[hsla(200,50%,50%,0.5)]">f</p>, "hsla("],
+  ] as Array<[string, ReactElement, string]>)("finds what it looks for: %s that is no role and no fixed colour", (_written, markup, named) => {
+    // It is the colour that the guard names, and not something else of the markup that it fails for.
+    expect(() => expectOnlyRolesAndFixedColours(render(markup).container)).toThrow(named);
+  });
+
+  it("lets through what a card may write: the palette's roles, the four fixed colours, and a shading that it names", () => {
+    const { container } = render(
+      <div>
+        <p className="bg-recap-base text-recap-on-base border-recap-line" style={{ color: "var(--recap-ink)" }}>roles</p>
+        <p className="bg-[#FDE68A] text-[#fff] border-[#F59E0B]" style={{ fill: "rgb(251, 191, 36)" }}>fixed</p>
+        <p className="bg-white">white</p>
+      </div>,
+    );
+    expect(() => expectOnlyRolesAndFixedColours(container)).not.toThrow();
+    // A shading is named to be let through, whichever way it is written.
+    const shaded = render(<p className="bg-[hsla(0,0%,0%,0.1)] text-[oklch(0_0_0/0.1)]">shading</p>).container;
+    expect(() => expectOnlyRolesAndFixedColours(shaded)).toThrow("hsla(0,0%,0%,0.1)");
+    expect(() => expectOnlyRolesAndFixedColours(shaded, { shading: ["hsla(0,0%,0%,0.1)", "oklch(0_0_0/0.1)"] })).not.toThrow();
+  });
+
+  // What it holds a card to besides the colours it writes: no colour of Tailwind's own palette, no bold, and nothing that no image can have. Each is
+  // named in the failure by what the markup wrote, which the patterns of the guard do not spell out.
+  it.each([
+    ["a colour of Tailwind's palette", <p className="bg-red-500">g</p>, "bg-red-500"],
+    ["bold", <p className="font-bold">h</p>, "font-bold"],
+    ["a shadow, which no image can have", <p className="shadow-md">i</p>, "shadow-md"],
+  ] as Array<[string, ReactElement, string]>)("finds %s", (_written, markup, named) => {
+    expect(() => expectOnlyRolesAndFixedColours(render(markup).container)).toThrow(named);
+  });
+
+  // A guard that runs over several periods or sizes of a card says which of them failed, for the shading it was not told of as for the rest.
+  it("says where it failed, when it is told", () => {
+    expect(() => expectOnlyRolesAndFixedColours(render(<p className="bg-red-500">g</p>).container, { where: "the page, 2026" })).toThrow("the page, 2026");
+    const shaded = render(<p className="bg-[hsla(0,0%,0%,0.1)]">shading</p>).container;
+    expect(() => expectOnlyRolesAndFixedColours(shaded, { where: "the post, 2026-11" })).toThrow("the post, 2026-11");
+  });
+});
+
+// Review Focus 4: the share images of a year, held to what a month's are, for every card of every year that the fixtures have: the year of the mockups, a
+// year at its edges (no records card, a channel that began late, a title with a sticker) and a debut year (no platforms and no archetype). Each card is drawn in
+// a story and in a post as the share panel's stage draws it, with its body, and the summary in its landscape too; each image is held to what snapdom can draw
+// and to the smallest type that an image has, and each page to one to three stars.
+describe("the share images of a year", () => {
+  it("guards every share image of a year: no banned effect, nothing under 10 px, one to three sparkles", () => {
+    const seen = { pages: 0, images: 0 };
+    for (const [name, doc] of [["a year", yearDocument()], ["a year at its edges", yearEdgeDocument()], ["a debut year", yearDebutDocument()]] as const) {
+      eachCard(
+        recapContext(doc),
+        (container, where, mode) => {
+          const at = `${name}: ${where}`;
+          if (mode === "page") {
+            expectSparkles(container, 1, 3, at);
+            seen.pages += 1;
+          } else {
+            expectImageSafe(container, at);
+            expectNoTextUnder(container, 10, at);
+            // A frame is a picture of a fixed size, whatever the screen it is drawn on, and holds no step of the screen's width.
+            expect(container.innerHTML, at).not.toMatch(/max-\[|min-\[|max-(?:sm|md|lg):|(?:^|[\s"])(?:sm|md|lg):/);
+            seen.images += 1;
+          }
+        },
+        { page: true },
+      );
+    }
+    // Not an empty search: 14, 12 and 12 cards, a story and a post of each, and a landscape of each summary.
+    expect(seen).toEqual({ pages: 38, images: 38 * 2 + 3 });
   });
 });

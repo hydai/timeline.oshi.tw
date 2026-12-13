@@ -8,6 +8,7 @@ import { Sparkle } from "../Sparkle";
 import type { CardMode } from "./CardBody";
 import { HEADLINE } from "./headline";
 import { Medal } from "./Medal";
+import { heldName } from "./nameWidth";
 import { StreamPicture } from "./StreamPicture";
 
 interface Sizes {
@@ -47,8 +48,13 @@ const PAGE: Sizes = {
   starAt: ["top-1 -left-[34px]", "top-[170px] left-[calc(100%+16px)]"],
 };
 
+/**
+ * A page under 360 px is 280 px across at 320, and the stars beside the medal, 34 px to its left and 16 px past its right, ran 5 and 3 px past the card's
+ * sides there, and 15 and 13 px by a medal of 250 px. The page draws them in its corners' room there, the medal being round: 14 px to its left, and 2 px
+ * inside its right. A story is 360 px wide whatever the screen, and keeps the places of the page at 360.
+ */
 const SIZES: Record<CardMode, Sizes> = {
-  page: PAGE,
+  page: { ...PAGE, starAt: ["top-1 -left-[34px] max-[359px]:-left-[14px]", "top-[170px] left-[calc(100%+16px)] max-[359px]:left-[calc(100%-2px)]"] },
   story: PAGE,
   post: {
     lead: "text-[15px]", gap: "gap-2", medal: [150, 164], panel: "gap-2.5 p-2", picture: "h-[35px] w-[64px]", avatar: "top-1 left-[18px] h-[27px] w-[27px]", initial: "text-[13px]",
@@ -63,30 +69,37 @@ const SIZES: Record<CardMode, Sizes> = {
  * no panel. On the page, and not in an image, there is the way to the stream under the panel.
  *
  * The medal pops once when the card comes into view (spec §10): the card's root holds the ref that watches it and the phase in `data-motion`, and
- * a share frame draws its own copy of the card, with its own `still` phase, outside this one's subtree (Ruling R12), since a pending card hides
+ * a share frame draws its own copy of the card, with its own `still` phase, outside this one's subtree, since a pending card hides
  * every `.recap-pop` below it. What is only for the eye and out of the flow (the stars, the medal's ribbons) lets a click through
  * (`pointer-events-none`): it is positioned, so it paints over what is not, and the link is one of those.
  *
- * The lead carries the VTuber's name, so it breaks by the headline's rule: at the spaces of the name and of the copy, and for a run that cannot
- * fit its line, where it cannot (R25), with nothing around the name that lets a browser cut it between characters. Each line of it is a line of its
- * own. The stream's title is the VTuber's own words: it breaks between any two characters like any text, kept from a last line of a character or
- * two by `text-pretty` (as far as a browser manages), and a run that cannot fit its line breaks where it has to. It is clamped, so it holds nothing
- * but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such an element (glueUnits,
- * Ruling R39), and the whole title is in `title`.
+ * The lead carries the VTuber's name and breaks by the headline's rule, at the spaces of the copy and after its 「，」, and for a run that cannot
+ * fit its line, where it cannot. It holds the name whole, as a NameLead does (NoBreakUnits' `whole`), for each name that heldName says: where the
+ * name does not fit on the line, the whole of it goes to the next, after the 「，」 before it, where NoBreakUnits writes a `<wbr>`. Without it WebKit
+ * does not break between a 「，」 and the held name. The two crossed lines put the name right after a 「是」 or a 「讓」, and have no `<wbr>` there: under
+ * `keep-all` neither engine breaks between it and the name, so the line holds the two together, and the name goes to the next line only when the
+ * two do not fit on one, where `overflow-wrap: anywhere` breaks (a 280 px line at 18 px, in Chromium 156 and WebKit 27.2). A held name wider than
+ * the line less one character still moves there and leaves the 「是」 or the 「讓」 alone on its line (a name of 15 full-width characters does, with a
+ * `<wbr>` or without); while the name is held whole, nothing avoids that. A run that cannot fit its line is cut outside the name. Each line of the
+ * lead is a line of its own. The stream's title is the VTuber's own words: it breaks between any two characters like any text, kept from a last
+ * line of a character or two by `text-pretty` (as far as a browser manages), and a run that cannot fit its line breaks where it has to. It is
+ * clamped, so it holds nothing but text, its numbers held to their units by no-break spaces: the share image draws the 「…」 of a clamp only on such
+ * an element (glueUnits), and the whole title is in `title`.
  *
  * The colours are the palette's roles, through the surface's own tokens, and the sticker yellow of the medal's ring: on a base that is yellow (a
- * bright palette's) the ring is a paler yellow than its ground, and the stars are the accent and white, which a base of any palette shows (R20).
+ * bright palette's) the ring is a paler yellow than its ground, and the stars are the accent and white, which a base of any palette shows.
  */
 export function HighlightCard({ view, mode }: { view: HighlightView; mode: CardMode }) {
   const [ref, phase] = useMotionPhase<HTMLDivElement>(mode === "page");
   const sizes = SIZES[mode];
   const { stream, medal } = view;
   const size = sizes.medal[(medal.value?.length ?? 0) > 3 ? 1 : 0];
+  const whole = heldName(view.name);
   return (
     <div ref={ref} data-testid="highlight" data-motion={phase} className={`relative flex flex-col text-surface-fg ${sizes.gap}`}>
       <p data-testid="highlight-lead" className={`${sizes.lead} leading-[1.4] ${HEADLINE}`}>
         {view.lead.map((line) => (
-          <span key={line} className="block"><NoBreakUnits text={line} /></span>
+          <span key={line} className="block"><NoBreakUnits text={line} whole={whole} /></span>
         ))}
       </p>
       <div className="relative self-center">

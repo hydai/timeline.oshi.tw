@@ -21,13 +21,38 @@ export function byWholeText(text: string, scope?: HTMLElement): HTMLElement {
   );
 }
 
-/** Every piece of text a render shows, one per text node. */
+/**
+ * Every piece of text a render shows, one per text node. A `<wbr>` between two text nodes, a place to break that a card writes, does not end a
+ * piece: the text on both sides of it is one, as a reader sees it.
+ */
 export function textsOf(container: HTMLElement): string[] {
-  const texts: string[] = [];
+  const pieces: string[] = [];
+  let last: Node | null = null;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.textContent?.trim();
-    if (text) texts.push(text);
+    const before = node.previousSibling;
+    if (last !== null && before?.nodeName === "WBR" && before.previousSibling === last) pieces[pieces.length - 1] += node.textContent ?? "";
+    else pieces.push(node.textContent ?? "");
+    last = node;
   }
-  return texts;
+  return pieces.map((piece) => piece.trim()).filter(Boolean);
+}
+
+/**
+ * The text right before each place to break (`<wbr>`) that `element` holds, in order: what each line that breaks there may end with. An address
+ * that breaks after its slashes has the slash at the end of each.
+ */
+export function textBeforeBreaks(element: Element): string[] {
+  return [...element.querySelectorAll("wbr")].map((mark) => mark.previousSibling?.textContent ?? "");
+}
+
+/**
+ * Each place to break (`<wbr>`) that `element` holds, as the text right before it and the run right after it that a span holds whole (NoBreakUnits), or
+ * null where no such span is right after it. A lead that holds the VTuber's name has its place to break right before the name: 「，」 and the name.
+ */
+export function breaksBeforeHeld(element: Element): Array<[before: string, held: string | null]> {
+  return [...element.querySelectorAll("wbr")].map((mark) => {
+    const next = mark.nextSibling;
+    return [mark.previousSibling?.textContent ?? "", next instanceof HTMLElement && next.matches("span.whitespace-pre") ? next.textContent : null];
+  });
 }

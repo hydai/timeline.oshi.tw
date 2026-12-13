@@ -1,6 +1,6 @@
 // The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4, §7.8).
 // Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
-// narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `CardId` alone cannot do.
+// narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do.
 import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, totalHours, wholeHours } from "../format";
 import type { StreamRef } from "../types";
 import {
@@ -87,6 +87,8 @@ export function teaseView(ctx: RecapContext): TeaseView {
 
 export interface TotalsView extends CardBase {
   id: "totals"; lead: string;
+  /** The VTuber's name, which the lead carries: the card holds it whole there, each name that heldName holds. */
+  name: string;
   /**
    * The hours as the card writes them, 「1,620」, and as the number that the counter counts up to: whole, or with one decimal, 「5.9」, where
    * whole hours would print 0 or less than the longest stream beside them (`totalHours`), as every card and image that prints the total does.
@@ -113,6 +115,7 @@ export function totalsView(ctx: RecapContext): TotalsView {
   return {
     id: "totals", label: "直播時數", headline, shareLine: `一共播了 ${headline}`,
     lead: `${periodWords(doc.period).when}，${doc.channel.displayName}一共播了`,
+    name: doc.channel.displayName,
     hours: total.text,
     hoursValue: total.value,
     hoursTenths: total.tenths,
@@ -158,13 +161,13 @@ export function bookendsView(ctx: RecapContext): BookendsView {
   const phrases = single ? null : [`從 ${monthDay(taipeiDate(first.start))}`, `一路播到 ${monthDay(taipeiDate(last.start))}`];
   const headline = phrases ? phrases.join(" ") : `${periodWords(doc.period).span}的第一場，也是最後一場`;
   const between = doc.totals.sessions - 2;
-  const itemOf = (ref: StreamRef, place: string): BookendItem => {
+  const itemOf = (ref: StreamRef, place?: string): BookendItem => {
     const item = streamItem(ref, doc.channel.twitchUrl);
-    return { ...item, caption: single ? item.when : [monthDay(taipeiDate(ref.start)), place].filter((part) => part !== "").join(" ") };
+    return { ...item, caption: place === undefined ? item.when : `${monthDay(taipeiDate(ref.start))} ${place}` };
   };
   return {
     id: "bookends", label: "第一場和最後一場", headline, shareLine: headline,
-    items: single ? [itemOf(first, "")] : [itemOf(first, "第一場"), itemOf(last, "最後一場")],
+    items: single ? [itemOf(first)] : [itemOf(first, "第一場"), itemOf(last, "最後一場")],
     between: single || between <= 0 ? null : `中間還有 ${formatCount(between)} 場`,
     phrases,
     avatar: doc.channel.avatar, name: doc.channel.displayName,

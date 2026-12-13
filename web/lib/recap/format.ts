@@ -33,6 +33,12 @@ export function formatHours1(minutes: number): string {
   return `${Math.floor(tenths / 10)}.${tenths % 10}`;
 }
 
+/** 4.1 → "4.1", 4 → "4.0", a half going up. `toFixed` would say 4.0 for the 4.05 the Worker writes, which is stored a hair under itself. */
+export function oneDecimal(value: number): string {
+  const tenths = Math.round(Math.round(value * 100) / 10);
+  return `${Math.floor(tenths / 10)}.${tenths % 10}`;
+}
+
 /** A month's or a year's total hours as they are printed (`totalHours`). */
 export interface TotalHours {
   /** The hours as they are printed: 「60」, 「1,620」, or 「5.9」. */
@@ -121,7 +127,7 @@ function spokenClock(hour: number, minute: number): string {
 }
 
 /** `HH:MM` as hour and minute, or null when it is not a time of day. */
-function parseClock(time: string): [number, number] | null {
+export function parseClock(time: string): [number, number] | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(time);
   if (!match) return null;
   const hour = Number(match[1]);
@@ -156,7 +162,7 @@ export function spokenSignOff(ref: StreamRef): string {
 
 /**
  * The two halves of how a stream signed off, which the late-night card sets apart: the part of the day on a pill, and the clock in big
- * figures (P4). The part is what `spokenSignOff` opens with: 「隔天」 when the Taipei date of the end is the day after the start's, and the
+ * figures. The part is what `spokenSignOff` opens with: 「隔天」 when the Taipei date of the end is the day after the start's, and the
  * part of the day that the end falls in, 「隔天半夜」. The clock is the end on the 12-hour clock with its minutes always written, 「4:00」,
  * 「1:38」, and 「12:42」 for a quarter to one at night. Both are empty for a stream with no usable times.
  */
@@ -169,7 +175,7 @@ export function signOffParts(ref: StreamRef): { day: string; clock: string } {
 }
 
 /**
- * Until when a stream ran, as a ticket says it (P5): 「播到 23:10」 on the day it began, 「播到隔天 00:42」 on the next, and from the day
+ * Until when a stream ran, as a ticket says it: 「播到 23:10」 on the day it began, 「播到隔天 00:42」 on the next, and from the day
  * after that on the date as well, 「播到 11/24 03:00」. The days are Taipei's, and the clock is the end's on 24 hours. Empty for a stream
  * whose end is not a time.
  */
@@ -247,6 +253,20 @@ const WEEKDAYS = ["週一", "週二", "週三", "週四", "週五", "週六", "�
 /** 0 → 「週一」 … 6 → 「週日」: the order of `rhythm.byWeekday`. */
 export function weekdayName(mondayFirst: number): string {
   return WEEKDAYS[mondayFirst] ?? "";
+}
+
+/**
+ * 0 for Sunday to 6 for Saturday: where a `YYYY-MM-DD` date falls in a week that starts on Sunday, the way a calendar's rows do. It is calendar
+ * arithmetic on a date, not on an instant, so no time zone is involved.
+ */
+export function sundayIndex(date: string): number {
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/** 0 for Monday to 6 for Sunday: the same date in a week that starts on Monday, in the order of `weekdayName` and of `rhythm.byWeekday`. */
+export function mondayIndex(date: string): number {
+  return (sundayIndex(date) + 6) % 7;
 }
 
 /**
