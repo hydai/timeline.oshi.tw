@@ -19,9 +19,10 @@ import type { Period, PeriodState, PeriodTarget, RecapDocument } from "./types";
 /*
  * The recap's daily job (data doc §6.10) and the pieces the operator endpoints reuse. A run, under one lease:
  * recomputes the channels a Twitch consent withdrawal marked; refreshes the cached twvtuber names; rechecks and
- * freezes the periods that ended 72 hours ago; computes every open period's documents into D1; and publishes the
- * months that froze in this run, from a configured month on. Computing writes D1 only. R2 changes only when a
- * period is published, or when a withdrawal's recompute touches a published period.
+ * freezes the periods that ended 72 hours ago; computes every open period's documents into D1, but a published one,
+ * which only an early year can be, only in the run where it freezes; and publishes the months that froze in this run,
+ * from a configured month on. Computing writes D1 only. R2 changes only when a period is published, or when a
+ * withdrawal's recompute touches a published period.
  */
 
 /** The lease every recap writer takes, so that a run, a recompute and the operator's changes never overlap. */
@@ -37,11 +38,14 @@ export interface RecapDeps {
 
 export interface PeriodReport {
   id: string;
-  /** The state the period was computed as. `frozen` only for a period that froze in this run. */
+  /** The period's state after the run. `frozen` only for a period that froze in this run. */
   state: PeriodState;
-  /** `computed`: not due yet. `rechecking`: due, but the recheck has not covered it, or failed. `frozen`: it froze. */
-  action: "computed" | "frozen" | "rechecking";
-  /** How many channels have a document in the period now. */
+  /**
+   * `computed`: not due yet. `kept`: not due yet, and published while open, so left as it was published. `rechecking`:
+   * due, but the recheck has not covered it, or failed. `frozen`: it froze.
+   */
+  action: "computed" | "frozen" | "kept" | "rechecking";
+  /** How many channels this run computed a document for in the period. */
   channels: number;
   published: boolean;
   /** What this run's recheck did, when the period was due. */
@@ -221,7 +225,8 @@ async function drainDirty(env: Env, deps: RecapDeps, nowIso: string): Promise<nu
   return dirty.length;
 }
 
-interface OpenPeriod { period: Period; report: PeriodReport }
+/** A period that is open at the start of the run, and whether it is published then, which only an early year can be. */
+interface OpenPeriod { period: Period; report: PeriodReport; published: boolean }
 
 async function runLocked(env: Env, deps: RecapDeps, now: string, lease: RecapLease): Promise<RecapRunReport> {
   const { schedule } = deps;
@@ -238,8 +243,10 @@ async function runLocked(env: Env, deps: RecapDeps, now: string, lease: RecapLea
   let callsLeft = schedule.recheckMaxCallsPerRun;
   const open: OpenPeriod[] = [];
   for (const period of periods) {
-    if (rows.get(period.id)?.state === "frozen") continue;
-    const report: PeriodReport = { id: period.id, state: "open", action: "computed", channels: 0, published: false };
+    const row = rows.get(period.id);
+    if (row?.state === "frozen") continue;
+    const published = row !== undefined && row.publishedAt !== null;
+    const report: PeriodReport = { id: period.id, state: "open", action: published ? "kept" : "computed", channels: 0, published: false };
     if (isFreezeDue(period, nowMs, schedule.freezeAfterHours)) {
       report.action = "rechecking";
       try {
@@ -256,17 +263,21 @@ async function runLocked(env: Env, deps: RecapDeps, now: string, lease: RecapLea
         console.warn(JSON.stringify({ message: "recap recheck failed; the period stays open", period: period.id, error: report.error }));
       }
     }
-    open.push({ period, report });
+    open.push({ period, report, published });
   }
 
   // The roster and the recheck wait on the network, for as long as it takes, and the lease can run out meanwhile.
   // What follows is D1 and R2 only, well within the renewed lease, and none of it runs if another writer took it.
   await lease.renew(deps.now());
-  const counts = await computePeriods(env, deps, open.map(({ period, report }) => ({ period, state: report.state })), now);
-  // One batch: every period is marked or none is. A failure rejects the run before any period has frozen, and the next
-  // run, which still finds them open, freezes them again.
-  await markPeriodsComputed(env.DB, open.map(({ period, report }) => ({ periodId: period.id, state: report.state })), now);
-  for (const { period, report } of open) report.channels = counts.get(period.id) ?? 0;
+  // A published period changes only when it is published again, when a Twitch withdrawal recomputes a channel or when a
+  // preference changes. So a published open one is computed only in the run where it freezes, whole: until then the run
+  // leaves its results and its row, rules included, as they are, and adds no channel that joined since.
+  const computing = open.filter(({ report, published }) => !published || report.state === "frozen");
+  const counts = await computePeriods(env, deps, computing.map(({ period, report }) => ({ period, state: report.state })), now);
+  // One batch: every period computed is marked or none is. A failure rejects the run before any period has frozen, and
+  // the next run, which still finds them open, freezes them again.
+  await markPeriodsComputed(env.DB, computing.map(({ period, report }) => ({ periodId: period.id, state: report.state })), now);
+  for (const { period, report } of computing) report.channels = counts.get(period.id) ?? 0;
 
   // Only a period that froze in this run: a frozen one is skipped above, so an operator's unpublish stays. For the same
   // reason no later run retries a publication that fails, so a failure is logged with its remedy, and the run goes on.
@@ -287,8 +298,9 @@ async function runLocked(env: Env, deps: RecapDeps, now: string, lease: RecapLea
 }
 
 /**
- * The run's one log line: whether it was busy, whether the names were cached, and each period's action, state, recheck
- * counts, publication and error. A field a period does not have is left out.
+ * The run's one log line: whether it was busy, whether the names were cached, and each period's action (`computed`,
+ * `kept`, `rechecking` or `frozen`), state, recheck counts, publication and error. A field a period does not have is
+ * left out.
  */
 function logRun(report: RecapRunReport): void {
   const periods = report.periods.map(({ id, action, state, recheck, published, error }) => (
@@ -300,10 +312,11 @@ function logRun(report: RecapRunReport): void {
 /**
  * The daily run (04:40 Taipei), under the recap lease: first the channels a Twitch consent withdrawal marked, then
  * names, then the freeze (recheck, 72 hours after the period ends), then the open periods' documents, then the
- * publication of the months that froze. A frozen period is not touched again, except for a marked channel. A failed
- * recheck keeps its period open, and a failed automatic publication leaves its month frozen and unpublished, for the
- * operator to publish: both are in the report, and the run goes on. Any other error rejects the run, and the next run
- * starts over. Answers `busy` when another run holds the lease. Every run that returns logs one line, a busy one too.
+ * publication of the months that froze. A frozen period is not touched again, nor a published open one, an early year,
+ * before the run where it freezes, except for a marked channel. A failed recheck keeps its period open, and a failed
+ * automatic publication leaves its month frozen and unpublished, for the operator to publish: both are in the report,
+ * and the run goes on. Any other error rejects the run, and the next run starts over. Answers `busy` when another run
+ * holds the lease. Every run that returns logs one line, a busy one too.
  */
 export async function runRecapJob(env: Env, deps: RecapDeps): Promise<RecapRunReport> {
   const now = deps.now();

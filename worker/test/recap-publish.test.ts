@@ -7,7 +7,7 @@ import {
 import { rulesSnapshot } from "../src/recap/config";
 import { parsePeriodId } from "../src/recap/period";
 import {
-  publishPeriod, RecapStateError, removeChannelRecaps, syncChannelPublication, unpublishPeriod, writeRecapIndex,
+  publishPeriod, RecapStateError, removeChannelRecaps, storedPeriod, syncChannelPublication, unpublishPeriod, writeRecapIndex,
 } from "../src/recap/publish";
 import { ensurePeriodRows, getPeriodRow, getResult, markComputed, replaceResults, savePrefs, setPublishedAt } from "../src/recap/store";
 import type { Period, RecapDocument, RecapIndex } from "../src/recap/types";
@@ -39,6 +39,18 @@ async function freezePeriod(period: Period, channelIds: string[]): Promise<void>
   await ensurePeriodRows(env.DB, [period]);
   await markComputed(env.DB, period.id, "frozen", NOW);
   await replaceResults(env.DB, period.id, results(period, "frozen", channelIds), NOW, "all");
+}
+
+/**
+ * An open year with a result for each channel it is given, each document counted to the day it is paired with, as
+ * `computePeriods` stores a year that is cut early. The year is not published.
+ */
+async function openYear(documents: [channelId: string, to: string][]): Promise<void> {
+  await ensurePeriodRows(env.DB, [YEAR]);
+  await markComputed(env.DB, "2026", "open", NOW);
+  await replaceResults(env.DB, "2026", documents.map(([channelId, to]) => (
+    { channelId, document: sampleDocument({ period: { ...YEAR, to }, state: "open" }, channelId), anomalies: [] }
+  )), NOW, "all");
 }
 
 const readIndex = async () => (await env.DATA_PUBLIC.get(RECAP_INDEX_KEY))!.json<RecapIndex>();
@@ -117,6 +129,78 @@ describe("publishing a period", () => {
     await expect(publishPeriod(env, "2026-10", LATER)).rejects.toThrow("R2 is down");
     expect(await env.DATA_PUBLIC.get(key("2026-10", CH2))).toBeNull();
   });
+
+  describe("an open year cut early", () => {
+    it("publishes an open year whose documents end on the last day of a frozen month", async () => {
+      await freezePeriod(NOV, [CH]);
+      await openYear([[CH, "2026-11-30"], [CH2, "2026-11-30"]]);
+      expect(await publishPeriod(env, "2026", NOW)).toEqual({ written: 2, removed: 0 });
+      expect(await listRecapKeys(env.DATA_PUBLIC, "streams/v1/recap/2026/")).toEqual([key("2026", CH), key("2026", CH2)]);
+      expect(await readDoc("2026", CH)).toMatchObject({ period: { to: "2026-11-30", state: "open" } });
+      expect(await getPeriodRow(env.DB, "2026")).toMatchObject({ state: "open", publishedAt: NOW }); // publishing does not freeze it
+      expect((await readIndex()).periods).toMatchObject([{ id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" }]);
+    });
+
+    // Each case has everything the rule asks for but the one thing it names.
+    const refusals: { name: string; setup: () => Promise<void> }[] = [
+      {
+        name: "its documents run to 2026-12-31",
+        setup: async () => {
+          await freezePeriod(NOV, [CH]);
+          await freezePeriod(DEC, [CH]); // a frozen month ends on that day too, but it is the year's own last day
+          await openYear([[CH, "2026-12-31"], [CH2, "2026-12-31"]]);
+        },
+      },
+      {
+        name: "they run to 2026-11-30 and 2026-11 is open",
+        setup: () => openYear([[CH, "2026-11-30"], [CH2, "2026-11-30"]]),
+      },
+      {
+        name: "they run to 2026-11-30 and there is no 2026-11 row",
+        setup: async () => {
+          await env.DB.prepare("DELETE FROM recap_periods WHERE period_id = '2026-11'").run();
+          await openYear([[CH, "2026-11-30"], [CH2, "2026-11-30"]]);
+        },
+      },
+      {
+        name: "they run to 2026-11-15 and 2026-11 is frozen",
+        setup: async () => {
+          await freezePeriod(NOV, [CH]);
+          await openYear([[CH, "2026-11-15"], [CH2, "2026-11-15"]]);
+        },
+      },
+      {
+        name: "one runs to 2026-11-30 and one to 2026-10-31, both months frozen",
+        setup: async () => {
+          await freezePeriod(NOV, [CH]); // 2026-10 is frozen already
+          await openYear([[CH, "2026-11-30"], [CH2, "2026-10-31"]]);
+        },
+      },
+      {
+        name: "it has no documents",
+        setup: async () => {
+          await freezePeriod(NOV, [CH]);
+          await openYear([]);
+        },
+      },
+    ];
+
+    it.each(refusals)("refuses an open year when $name", async ({ setup }) => {
+      await setup();
+      await expect(publishPeriod(env, "2026", NOW)).rejects.toBeInstanceOf(RecapStateError);
+      expect(await allKeys()).toEqual([]);
+      expect((await getPeriodRow(env.DB, "2026"))!.publishedAt).toBeNull();
+    });
+    it("says what an open year needs in its refusal, and leaves the refusal of any other period as it was", async () => {
+      await openYear([[CH, "2026-12-31"]]);
+      await expect(publishPeriod(env, "2026", NOW)).rejects.toHaveProperty(
+        "message", "recap period 2026 is not frozen, so it cannot be published; an open year needs documents that all end on the last day of a frozen month",
+      );
+      // An open month and a year with no row keep the message they had.
+      await expect(publishPeriod(env, "2026-11", NOW)).rejects.toHaveProperty("message", "recap period 2026-11 is not frozen, so it cannot be published");
+      await expect(publishPeriod(env, "2027", NOW)).rejects.toHaveProperty("message", "recap period 2027 is not frozen, so it cannot be published");
+    });
+  });
 });
 
 describe("a publication that fails partway (R18)", () => {
@@ -188,6 +272,26 @@ describe("the index", () => {
     const after = await readIndex();
     expect(after.generated_at).toBe(LATER);
     expect(after.periods.map((p) => p.id)).toEqual(["2026", "2026-10"]);
+  });
+  it("puts an early year before the month it ends with", async () => {
+    await freezePeriod(NOV, [CH]);
+    await openYear([[CH, "2026-11-30"], [CH2, "2026-11-30"]]);
+    for (const id of ["2026-11", "2026"]) await publishPeriod(env, id, NOW);
+    expect((await readIndex()).periods.map((p) => [p.id, p.to])).toEqual([["2026", "2026-11-30"], ["2026-11", "2026-11-30"]]);
+  });
+  it("dates an early year by every stored document, so that a year whose channels are all held still ends at its cutoff", async () => {
+    await freezePeriod(NOV, [CH]);
+    await openYear([[CH, "2026-11-30"], [CH2, "2026-11-30"]]);
+    await publishPeriod(env, "2026", NOW);
+    for (const channelId of [CH, CH2]) await savePrefs(env.DB, { channelId, hold: true, optedOut: false, hiddenCards: [] }, NOW);
+    expect((await writeRecapIndex(env, LATER)).periods).toMatchObject([{ id: "2026", to: "2026-11-30", channels: [] }]);
+  });
+  it("takes a period's dates from its first stored document, or from its id when it has none", () => {
+    const early = sampleDocument({ period: { ...YEAR, to: "2026-11-30" }, state: "open" });
+    // Only the id, the kind and the dates: the document's own `tz` and `state` are not the index's.
+    expect(storedPeriod("2026", [early])).toEqual({ id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" });
+    expect(storedPeriod("2026", [])).toEqual(YEAR);
+    expect(storedPeriod("2026-10", [])).toEqual(OCT);
   });
   it("is built from D1: the rules the period was computed under, and channels whose objects R2 has lost", async () => {
     await publishPeriod(env, "2026-10", NOW);

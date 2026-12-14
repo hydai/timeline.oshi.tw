@@ -19,8 +19,10 @@ export interface RecapSchedule {
    * The years that may be published while they are still open, each with the last day it is counted to (design
    * 2026-12-14). While such a year is open, every computation counts it from 1 January to that day. The day is the last
    * day of one of the year's months, before December, and that month must be frozen before the year can be published.
-   * Keep an entry until its year has frozen: without it an open published year is recomputed whole, and a hold or a
-   * Twitch withdrawal would put the year's running total, December included, in the public copy.
+   * Keep an entry until its year has frozen. Without it a recompute of the published year counts it whole: after a
+   * Twitch withdrawal, that channel's public copy gets the year's running total, December included, at once; after an
+   * operator's recompute, the republish is refused, but the whole-year documents stay in D1 for each channel's next
+   * sync to publish.
    */
   earlyYears: Readonly<Record<string, string>>;
 }

@@ -15,7 +15,7 @@ import type { Period } from "./types";
  *
  *   POST /recap/run                                 the daily job
  *   POST /recap/recompute?period=…[&recheck=1]      one period, for every channel; 202 while its recheck is unfinished
- *   POST /recap/publish?period=…                    makes a frozen period public
+ *   POST /recap/publish?period=…                    makes a frozen period public, or an open year counted to the end of a frozen month
  *   POST /recap/unpublish?period=…                  takes a period off R2
  *   GET  /recap/result?period=…[&channel=…]         stored results, with each channel's hidden cards removed
  *   POST /recap/prefs                               a channel's hold, opt-out and hidden cards
@@ -105,8 +105,9 @@ async function recompute({ env, deps, url }: Ctx): Promise<Response> {
 
 /**
  * The period row is looked up here, before the lease: `publishPeriod` throws the same `RecapStateError` for a period
- * with no row as for one that is not frozen, and the two have different statuses. A row is never deleted, so the
- * lookup stays true when the lease is taken. The frozen check is `publishPeriod`'s own, under the lease.
+ * with no row as for one it may not publish, and the two have different statuses. A row is never deleted, so the
+ * lookup stays true when the lease is taken. Whether the period may be published is `publishPeriod`'s own check,
+ * under the lease.
  */
 async function publish(ctx: Ctx): Promise<Response> {
   const { env, url } = ctx;
