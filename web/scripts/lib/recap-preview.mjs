@@ -6,9 +6,9 @@
 // temporary directory, so that unpublished data never lands in the repository. The trigger token goes out in one
 // header of one request kind, to the Worker, and is in no message, log line or file.
 //
-// This file cannot import TypeScript. The little it shares with the Worker (the period ids, the order of the index)
-// is written out here, next to a note on where it comes from, and test/recap/preview-tool.test.ts holds it to the
-// same values.
+// This file cannot import TypeScript. The little it shares with the Worker (the period ids, the order of the index,
+// the dates a period is listed with) is written out here, next to a note on where it comes from, and
+// test/recap/preview-tool.test.ts holds it to the same values.
 import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -49,7 +49,11 @@ export class PreviewError extends Error {
  */
 
 /** @typedef {{ id: string, displayName: string }} ListedChannel */
-/** @typedef {{ id: string, channels: ListedChannel[], held: number }} ShownPeriod */
+/**
+ * A period as the preview shows it: the channels it lists, how many results are held back, and the dates its documents
+ * were counted for. A period with no document has no dates, and is listed with the dates its id names.
+ * @typedef {{ id: string, channels: ListedChannel[], held: number, from?: string, to?: string }} ShownPeriod
+ */
 
 const YEAR_ID = /^\d{4}$/;
 const MONTH_ID = /^\d{4}-(?:0[1-9]|1[0-2])$/;
@@ -86,18 +90,24 @@ function latestFirst(a, b) {
 
 /**
  * The index of what a preview shows, written the way `writeRecapIndex` in worker/src/recap/publish.ts writes the
- * published one: the periods latest first, and in each the channels by channel id. Every period counts as published
- * at `nowIso`.
- * @param {{ periods: { id: string, channels: ListedChannel[] }[], rules: import("../../lib/recap/types").RecapRulesSnapshot, nowIso: string }} options
+ * published one: the periods latest first, and in each the channels by channel id. A period is listed with the dates
+ * it is given, which are those its documents were counted for (an early year ends at its cutoff there, where its id
+ * says 12/31), and with the dates its id names when it is given none. Every period counts as published at `nowIso`.
+ * @param {{ periods: { id: string, channels: ListedChannel[], from?: string, to?: string }[], rules: import("../../lib/recap/types").RecapRulesSnapshot, nowIso: string }} options
  * @returns {import("../../lib/recap/types").RecapIndex}
  */
 export function previewIndex({ periods, rules, nowIso }) {
-  const listed = periods.map(({ id, channels }) => ({
-    ...periodBounds(id),
-    publishedAt: nowIso,
-    rules,
-    channels: channels.map((channel) => ({ id: channel.id, displayName: channel.displayName })).sort(byChannelId),
-  }));
+  const listed = periods.map(({ id, channels, from, to }) => {
+    const named = periodBounds(id);
+    return {
+      ...named,
+      from: from ?? named.from,
+      to: to ?? named.to,
+      publishedAt: nowIso,
+      rules,
+      channels: channels.map((channel) => ({ id: channel.id, displayName: channel.displayName })).sort(byChannelId),
+    };
+  });
   return { version: "1.0.0", generated_at: nowIso, periods: listed.sort(latestFirst) };
 }
 
@@ -321,6 +331,17 @@ function parseResults(body, periodId) {
   });
 }
 
+/**
+ * The dates a period was counted for: those of the `period` block of its first result's document, held or not, the way
+ * `storedPeriod` in worker/src/recap/publish.ts takes them for the published index, so that an early year ends at its
+ * cutoff and not where its id says. A period with no result, or whose document gives no dates, has none, and the index
+ * lists it with the dates its id names.
+ */
+function countedDates(results) {
+  const { from, to } = results[0]?.document.period ?? {};
+  return typeof from === "string" && typeof to === "string" ? { from, to } : {};
+}
+
 /** One period's results from the Worker. The token is sent here and nowhere else, and a redirect is not followed, so that it cannot be sent on. */
 async function fetchPeriodResults({ worker, token, periodId, fetchImpl, signal }) {
   const url = new URL("/recap/result", worker);
@@ -456,7 +477,8 @@ function listen(server, port) {
  * 2. the public `snapshot.json` and `archive/index.json`, next to the snapshot URL, under `streams/v1/`;
  * 3. for each period, `GET <worker>/recap/result?period=<id>`: the results that are not held, each one's document
  *    (the public form, hidden cards already removed) as `streams/v1/recap/<id>/channels/<channelId>.json`;
- * 4. `streams/v1/recap/index.json`, from `previewIndex`;
+ * 4. `streams/v1/recap/index.json`, from `previewIndex`, each period with the dates its first document gives, held or
+ *    not, as the published index has them;
  * 5. a server for all of it on 127.0.0.1, whose address `NEXT_PUBLIC_SNAPSHOT_URL` can then name.
  *
  * Any failure, or an abort of `signal`, removes the mirror and throws; `close` does the same for a preview that is
@@ -519,6 +541,7 @@ export async function startPreview({
         id: periodId,
         channels: kept.map(({ channelId, displayName }) => ({ id: channelId, displayName })).sort(byChannelId),
         held,
+        ...countedDates(results),
       });
     }
     if (shown.every(({ channels }) => channels.length === 0)) {
