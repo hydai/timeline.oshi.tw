@@ -270,19 +270,28 @@ export function mondayIndex(date: string): number {
 }
 
 /**
+ * Whether a period is a year that stops before 12/31: one published early, with its numbers counted only to the day its `to` gives. Only `to`
+ * decides, so the same year published whole later is not partial. A month is never partial, whatever day it ends on.
+ */
+export function isPartialYear(period: Period): boolean {
+  return period.kind === "year" && !period.to.endsWith("-12-31");
+}
+
+/**
  * The coverage pill (UI §6.1, decision 10). A platform covered from the period's first day reads 「全年」 in a year and
  * 「全月」 in a month; one that starts later reads 「4/6 起」. When both cover the whole period they share the word:
- * 「YouTube 和 Twitch 全年」. Twitch with no data is 「Twitch 未收錄」 only when its account is known to exist, and is
- * left out otherwise.
+ * 「YouTube 和 Twitch 全年」. A year that stops early (`isPartialYear`) is not covered whole, so a platform covered from its
+ * first day reads that day, 「1/1 起」, and both together 「YouTube 和 Twitch 1/1 起」. Twitch with no data is 「Twitch 未收錄」
+ * only when its account is known to exist, and is left out otherwise.
  */
 export function coverageText(coverage: Coverage, period: Period): string {
-  const whole = period.kind === "year" ? "全年" : "全月";
+  const whole = isPartialYear(period) ? `${monthDay(period.from)} 起` : period.kind === "year" ? "全年" : "全月";
   const late = (from: string) => from > period.from;
   const span = (from: string) => (late(from) ? `${monthDay(from)} 起` : whole);
   const { youtube, twitch } = coverage;
   if (twitch === null) {
     if (!coverage.twitchAccountNotCovered) return `YouTube ${span(youtube.from)}`;
-    // 「僅 YouTube」 already says it is the only one, so a full period adds no 「全年」 and only a later start is written.
+    // 「僅 YouTube」 already says it is the only one, so a full period adds no 「全年」 or 「1/1 起」 and only a later start is written.
     return `僅 YouTube${late(youtube.from) ? ` ${span(youtube.from)}` : ""} · Twitch 未收錄`;
   }
   if (!late(youtube.from) && !late(twitch.from)) return `YouTube 和 Twitch ${whole}`;

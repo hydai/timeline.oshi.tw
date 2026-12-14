@@ -7,7 +7,9 @@ import * as labels from "@/lib/recap/views/labels";
 import {
   archetypeView, badgeItem, badgesView, cardViews, shareText, summaryView, type CardView, type SummaryView,
 } from "@/lib/recap/views/labels";
-import { NAME_22, RULES, monthDocument, recapContext, recapIndex, twitch, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import {
+  NAME_22, RULES, monthDocument, partialYearDocument, partialYearIndex, recapContext, recapIndex, twitch, yearDebutDocument, yearDocument, yearEdgeDocument,
+} from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 import { untitledMonthDocument } from "./untitled-month";
 
@@ -633,9 +635,22 @@ describe("the summary card, which is the collector's card", () => {
     expect(summaryView(recapContext(late)).note).toBe("非官方統計 · 算到 11/30 · YouTube 全月 · Twitch 11/9 起");
     const solo = monthDocument(); solo.coverage = { youtube: { from: "2026-11-01" }, twitch: null, twitchAccountNotCovered: true };
     expect(summaryView(recapContext(solo)).note).toBe("非官方統計 · 算到 11/30 · 僅 YouTube · Twitch 未收錄");
-    for (const context of [recapContext(), recapContext(monthDocument()), recapContext(late), recapContext(solo)]) {
+    const early = recapContext(partialYearDocument(), partialYearIndex());
+    for (const context of [recapContext(), recapContext(monthDocument()), recapContext(late), recapContext(solo), early]) {
       expect(summaryView(context).note).toContain(coverageText(context.doc.coverage, context.doc.period));
     }
+  });
+
+  // A year counted to 11/30 says where its numbers stop in the note under every share image: the day the period ends, and the coverage that the cover
+  // shows. A platform that starts with the year is 「1/1 起」, and a later start or a Twitch that is not covered is written as it is in a whole year.
+  it("notes where a partial year's numbers stop and where its platforms start", () => {
+    expect(summaryView(recapContext(partialYearDocument(), partialYearIndex())).note).toBe("非官方統計 · 算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起");
+    const late = partialYearDocument(); late.coverage.youtube.from = "2026-03-02";
+    expect(summaryView(recapContext(late, partialYearIndex())).note).toBe("非官方統計 · 算到 11/30 · YouTube 3/2 起 · Twitch 10/1 起");
+    const solo = partialYearDocument(); solo.coverage = { youtube: { from: "2026-01-01" }, twitch: null, twitchAccountNotCovered: true };
+    expect(summaryView(recapContext(solo, partialYearIndex())).note).toBe("非官方統計 · 算到 11/30 · 僅 YouTube · Twitch 未收錄");
+    // The whole year is as it was.
+    expect(summaryView(recapContext()).note).toBe("非官方統計 · 算到 12/31 · YouTube 全年 · Twitch 10/1 起");
   });
 
   // Review Focus 4: a channel added in the middle of the month, with no other title, has no title block at all.
@@ -1031,7 +1046,9 @@ describe("the words on these cards", () => {
     // A document that lists no archetype and no badges has no block for them either, as the Worker writes it.
     const bare = yearDocument(); bare.archetype = null; bare.badges = null; bare.summary.longest = null;
     bare.cards = bare.cards.filter((id) => id !== "archetype" && id !== "badges");
-    const contexts = [yearDocument(), singer, allday, threeBands, oneBand, casual, whole, full, bare].map((doc) => recapContext(doc));
+    // The year counted to 11/30 too, whose note says where its numbers stop.
+    const early = recapContext(partialYearDocument(), partialYearIndex());
+    const contexts = [...[yearDocument(), singer, allday, threeBands, oneBand, casual, whole, full, bare].map((doc) => recapContext(doc)), early];
     return contexts.flatMap((ctx) => [
       ...(ctx.doc.archetype ? [archetypeView(ctx)] : []),
       ...(ctx.doc.badges ? [badgesView(ctx)] : []),

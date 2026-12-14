@@ -4,6 +4,7 @@ import {
 } from "../src/recap/metrics";
 import { parsePeriodId } from "../src/recap/period";
 import { buildSessions } from "../src/recap/sessions";
+import type { Period } from "../src/recap/types";
 import { HOUR, channelInput, rec } from "./recap-helpers";
 
 const S = buildSessions;
@@ -114,6 +115,13 @@ describe("calendarOf", () => {
     const c = calendarOf(S([rec("a", "2026-01-31 23:00", "2026-02-01 02:00"), rec("b", "2026-02-10 20:00", 60), rec("c", "2026-02-11 20:00", 30)]), parsePeriodId("2026"));
     expect(c.byMonth).toHaveLength(12);
     expect(c.byMonth!.slice(0, 3)).toEqual([[1, 180], [2, 90], [0, 0]]);
+  });
+  it("lists the months a year is counted for: eleven, and 334 days, to 11/30, and leaves out a session after it", () => {
+    const early: Period = { id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" };
+    const calendar = calendarOf(S([rec("a", "2026-11-29 20:00", 120), rec("b", "2026-12-05 20:00", 60)]), early);
+    expect(calendar.byMonth).toHaveLength(11);
+    expect(calendar.byMonth![10]).toEqual([1, 120]);
+    expect(calendar.dayMinutes).toHaveLength(334);
   });
   it("keeps the earlier of two equal streaks", () => {
     const sessions = S(["03-02", "03-03", "03-04", "03-10", "03-11", "03-12"].map((d, i) => rec(`s${i}`, `2026-${d} 21:00`, 60)));

@@ -15,10 +15,21 @@ export const RECAP_RULES = {
 export interface RecapSchedule {
   firstYear: number; firstMonth: string; freezeAfterHours: number;
   autoPublishMonthsFrom: string | null; recheckMaxCallsPerRun: number; lockSeconds: number;
+  /**
+   * The years that may be published while they are still open, each with the last day it is counted to (design
+   * 2026-12-14). While such a year is open, every computation counts it from 1 January to that day. The day is the last
+   * day of one of the year's months, before December, and that month must be frozen before the year can be published.
+   * Keep an entry until its year has frozen. Without it a recompute of the published year counts it whole: after a
+   * Twitch withdrawal, that channel's public copy gets the year's running total, December included, at once; after an
+   * operator's recompute, the republish is refused, but the whole-year documents stay in D1 for each channel's next
+   * sync to publish.
+   */
+  earlyYears: Readonly<Record<string, string>>;
 }
 export const RECAP_SCHEDULE: RecapSchedule = {
   firstYear: 2026, firstMonth: "2026-10", freezeAfterHours: 72,
   autoPublishMonthsFrom: "2027-01", recheckMaxCallsPerRun: 200, lockSeconds: 600,
+  earlyYears: { "2026": "2026-11-30" },
 };
 
 /** The rules `index.json` records for a period, copied so that no caller can change `RECAP_RULES`. */

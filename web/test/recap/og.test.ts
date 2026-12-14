@@ -149,6 +149,14 @@ describe("the names of the preview images", () => {
     expect(ogFileFor(recapContext(newAvatar), DEFAULT_PALETTE)).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
   });
 
+  // The year is published early, counted to 11/30, and again in January, counted whole. The image of the first says 「算到 11/30」, so the second has to
+  // be named otherwise, or a platform that keeps the preview of the first would go on showing it for the whole year.
+  it("gives a year counted to 11/30 another image name than the same year counted to 12/31", () => {
+    const early = yearDocument();
+    early.period = { ...early.period, to: "2026-11-30" };
+    expect(ogFileFor(recapContext(early), DEFAULT_PALETTE)).not.toBe(ogFileFor(recapContext(), DEFAULT_PALETTE));
+  });
+
   // The image is drawn in the channel's palette, so a colour that changes (an override, or a new avatar sampled again) has to give the image
   // another name, or a platform that keeps a preview would go on showing the old colours.
   it("names a channel's image after its palette too, so that a new colour makes a new name", () => {

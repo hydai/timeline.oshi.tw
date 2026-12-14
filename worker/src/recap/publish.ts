@@ -6,16 +6,21 @@ import {
   deleteChannelResults, getPeriodRow, getPrefs, getResult, listPeriodRows, listPrefs, listResults, setPublishedAt,
   type ChannelPrefs,
 } from "./store";
-import type { RecapDocument, RecapIndex } from "./types";
+import type { Period, RecapDocument, RecapIndex } from "./types";
 
 /*
  * What recaps are public (data doc §6.10 and §6.11): for each published period, one object per visible
  * channel in R2, and the index that lists them. D1 is the only source. It keeps every document whole,
  * and a channel's hidden cards are removed from the copy that is written out. A channel is visible
  * unless the operator holds it or it has opted out.
+ *
+ * A frozen period can be published, and so can an open year that is cut early (design 2026-12-14): one whose
+ * stored documents all end on the last day of a month that is frozen, before the year's own last day. The documents
+ * say what a period was counted for, and the index takes its dates from them, so an early year is listed as ending
+ * at its cutoff and not on 12/31. The schedule is not read here: what is stored is what is public.
  */
 
-/** The period is not in the state the operation needs, such as a period that is not frozen yet being published. */
+/** The period is not in the state the operation needs, such as an open month being published. */
 export class RecapStateError extends Error {
   constructor(message: string) {
     super(message);
@@ -33,10 +38,15 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 interface PublicObject { key: string; document: RecapDocument }
 
 /**
- * Makes a frozen period public: writes the public copy of every visible channel's document, and
- * removes every other object under the period (a channel that is held now, or has no result any more).
- * The removals go first, so a write that fails leaves no object public that should not be. The first
+ * Makes a frozen period, or an open year cut early on the last day of a frozen month, public: writes the public copy of
+ * every visible channel's document, and removes every other object under the period (a channel that is held now, or has
+ * no result any more). The removals go first, so a write that fails leaves no object public that should not be. The first
  * publication time stays, since a republish is not a new publication. Returns what was written and removed.
+ *
+ * A frozen period passes. An open one passes only when `isEarlyCut` accepts the documents stored for it. They are read
+ * once, before anything is written, so the documents that were judged are the ones that are made public. Any other open
+ * period, and a period with no row, throws a `RecapStateError` and writes nothing. Publishing an open year leaves its
+ * row open.
  *
  * A first publication that fails once it has started writing takes back what it wrote, so that nothing
  * stays public while D1 says the period is not. If taking it back fails too, each channel's next hold,
@@ -46,10 +56,17 @@ interface PublicObject { key: string; document: RecapDocument }
 export async function publishPeriod(env: Env, periodId: string, nowIso: string): Promise<{ written: number; removed: number }> {
   const prefix = recapPeriodPrefix(periodId);
   const period = await getPeriodRow(env.DB, periodId);
-  if (period?.state !== "frozen") throw new RecapStateError(`recap period ${periodId} is not frozen, so it cannot be published`);
+  const results = await listResults(env.DB, periodId);
+  const documents = results.map(({ document }) => document);
+  if (period === null || (period.state === "open" && !(await isEarlyCut(env.DB, periodId, documents)))) {
+    // Only an open year can be published before it freezes, so only its refusal says how.
+    const how = period?.state === "open" && period.kind === "year"
+      ? "; an open year needs documents that all end on the last day of a frozen month" : "";
+    throw new RecapStateError(`recap period ${periodId} is not frozen, so it cannot be published${how}`);
+  }
 
   const prefs = await listPrefs(env.DB);
-  const objects: PublicObject[] = (await listResults(env.DB, periodId))
+  const objects: PublicObject[] = results
     .filter(({ channelId }) => isVisible(prefs.get(channelId)))
     .map(({ channelId, document }) => ({
       key: recapChannelKey(periodId, channelId),
@@ -68,6 +85,20 @@ export async function publishPeriod(env: Env, periodId: string, nowIso: string):
     throw error;
   }
   return { written: objects.length, removed: stale.length };
+}
+
+/**
+ * Whether the documents stored for an open period are an early cut that may be public (design 2026-12-14): there is at
+ * least one, they all end on the same day, that day is before the period's own last day and is the last day of its
+ * month, and the row of that month is frozen, so the month the cut ends with is final. An open month never passes, since
+ * its documents end on its own last day. The caller has checked that the period's row is open.
+ */
+async function isEarlyCut(db: D1Database, periodId: string, documents: RecapDocument[]): Promise<boolean> {
+  const cut = documents[0]?.period.to;
+  if (cut === undefined || documents.some(({ period }) => period.to !== cut)) return false;
+  if (cut >= parsePeriodId(periodId).to) return false;
+  const month = parsePeriodId(cut.slice(0, 7));
+  return month.to === cut && (await getPeriodRow(db, month.id))?.state === "frozen";
 }
 
 /**
@@ -144,23 +175,40 @@ function latestFirst(a: IndexPeriod, b: IndexPeriod): number {
 }
 
 /**
- * Writes `index.json` from D1: the published periods with the rules they were computed under, and in
- * each the visible channels that have a result, by channel id. It reads the results and the
- * preferences, never R2, so it is right whatever happened to the objects.
+ * The period a period's stored documents were counted for: the id, kind and dates of the first document's `period`
+ * block, or those the id names when the period has no document. `computePeriods` gives every document of a period the
+ * same block, so the first speaks for all. An early year ends at its cutoff there, where its id says 12/31. The block's
+ * `tz` and `state` are left out: they belong to the document, and the index lists a period by its dates alone.
+ */
+export function storedPeriod(periodId: string, documents: RecapDocument[]): Period {
+  const counted = documents[0]?.period;
+  if (counted === undefined) return parsePeriodId(periodId);
+  const { id, kind, from, to } = counted;
+  return { id, kind, from, to };
+}
+
+/**
+ * Writes `index.json` from D1: the published periods with the dates their documents were counted for and the
+ * rules they were computed under, and in each the visible channels that have a result, by channel id. The dates
+ * are those of every document stored for the period, held or not, so a year whose channels are all held still ends
+ * at its cutoff. It reads the results and the preferences, never R2, so it is right whatever happened to the objects.
  */
 export async function writeRecapIndex(env: Env, nowIso: string): Promise<RecapIndex> {
   const prefs = await listPrefs(env.DB);
   const periods: IndexPeriod[] = [];
   for (const row of await listPeriodRows(env.DB)) {
     if (row.publishedAt === null) continue;
-    // A period is frozen, and so computed, before it can be published, and computing stores the rules. A row
-    // without them is a broken invariant, not the state of a period the caller named: a plain error, not a RecapStateError.
+    // A period is computed before it can be published, and computing stores the rules: a frozen period was computed as it
+    // froze, and an open year must have stored documents. A row without them is a broken invariant, not the state of a
+    // period the caller named: a plain error, not a RecapStateError.
     if (row.rules === null) throw new Error(`recap period ${row.periodId} is published but has no stored rules`);
-    const channels = (await listResults(env.DB, row.periodId))
+    const results = await listResults(env.DB, row.periodId);
+    const channels = results
       .filter(({ channelId }) => isVisible(prefs.get(channelId)))
       .map(({ channelId, document }) => ({ id: channelId, displayName: document.channel.displayName }))
       .sort(byChannelId);
-    periods.push({ ...parsePeriodId(row.periodId), publishedAt: row.publishedAt, rules: row.rules, channels });
+    const period = storedPeriod(row.periodId, results.map(({ document }) => document));
+    periods.push({ ...period, publishedAt: row.publishedAt, rules: row.rules, channels });
   }
   const index: RecapIndex = { version: "1.0.0", generated_at: nowIso, periods: periods.sort(latestFirst) };
   await writeRecapJson(env.DATA_PUBLIC, RECAP_INDEX_KEY, index);

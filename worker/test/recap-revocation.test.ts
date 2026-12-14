@@ -43,7 +43,7 @@ const deps = (over: Partial<RecapDeps> = {}): RecapDeps => ({
   fetchVideoDetails: async (ids) => ids.map(video),
   now: () => NOW,
   overrides: EMPTY_OVERRIDES,
-  schedule: RECAP_SCHEDULE,
+  schedule: { ...RECAP_SCHEDULE, earlyYears: {} },
   ...over,
 });
 
@@ -228,6 +228,33 @@ describe("processRecapDirty", () => {
     expect(await getResult(env.DB, "2026-10", CH2)).toBeNull();
     expect(await env.DATA_PUBLIC.get(object)).toBeNull();
     expect(await indexedChannels()).toEqual([["2026-10", [CH]]]);
+  });
+  it("keeps a published early year's public copy at its cutoff after a Twitch withdrawal (Review Focus 2)", async () => {
+    // The compute and the drain both take the early schedule, since the file's `deps` count every year whole. The drain is
+    // `processRecapDirty` called with it, not `revoke()`, which goes through `worker.fetch` on the production schedule.
+    const EARLY_YEAR = { ...RECAP_SCHEDULE, earlyYears: { "2026": "2026-11-30" } };
+    const COMPUTED = "2026-12-14T04:00:00.000Z";
+    const DRAINED = "2026-12-15T04:00:00.000Z";
+    const publishedYear = async () => (await env.DATA_PUBLIC.get(`streams/v1/recap/2026/channels/${CH}.json`))!.json<RecapDocument>();
+    const indexedEnds = async () => (await (await env.DATA_PUBLIC.get(RECAP_INDEX_KEY))!.json<RecapIndex>()).periods.map((period) => [period.id, period.to]);
+
+    // A session on 12/05, after the cutoff: a year counted whole would add it.
+    await upsertStreamsBatch(env.DB, [youtubeStream("dec-05", "2026-12-05")], NOW);
+    // 2026-11 ended more than 72 hours before, so this run freezes it, and it counts the year, still open, to 11/30.
+    await runRecapJob(env, deps({ now: () => COMPUTED, schedule: EARLY_YEAR }));
+    expect((await getPeriodRow(env.DB, "2026-11"))!.state).toBe("frozen");
+    await publishPeriod(env, "2026", COMPUTED);
+    expect(await publishedYear()).toMatchObject({
+      period: { to: "2026-11-30", state: "open" }, totals: { sessions: 5, byPlatform: { twitch: { sessions: 2 } } },
+    });
+
+    await setTwitchHistoryPermission(env.DB, "42", false, "withdrawn", NOW);
+    expect(await processRecapDirty(env, deps({ now: () => DRAINED, schedule: EARLY_YEAR }))).toEqual({ processed: 1, pending: 0 });
+    // The Twitch sessions are gone and the year still stops at 11/30: its three sessions, without the one on 12/05.
+    expect(await publishedYear()).toMatchObject({
+      generated_at: DRAINED, period: { to: "2026-11-30", state: "open" }, totals: { sessions: 3, byPlatform: { twitch: { sessions: 0, minutes: 0 } } },
+    });
+    expect(await indexedEnds()).toEqual([["2026", "2026-11-30"], ["2026-10", "2026-10-31"]]);
   });
   it("keeps a channel marked when a revocation lands during its drain, and the next drain finishes it", async () => {
     await setTwitchHistoryPermission(env.DB, "42", false, "first withdrawal", NOW);

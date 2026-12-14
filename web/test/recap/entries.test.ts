@@ -6,7 +6,7 @@ import {
 } from "@/lib/recap/entries";
 import type { RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
-import { MINA_ID, recapIndex } from "../fixtures/recap";
+import { MINA_ID, partialYearIndex, recapIndex } from "../fixtures/recap";
 
 // What the /recap hub lists (UI §9.3): the periods to pick from, the one that is picked until the reader picks another,
 // and the VTubers who have a recap in it. The channels are the ones of the site's own registry, because a hub only lists a
@@ -409,6 +409,34 @@ describe("channelRecapLink", () => {
   it("uses the slug it is given", () => {
     expect(channelRecapLink(recapIndex(), MINA_ID, "someone-else", jan)?.href).toBe("/recap/2026/someone-else");
     expect(channelRecapLink(recapIndex(), MINA_ID, "someone-else", mar)?.href).toBe("/recap/2026/someone-else?month=12");
+  });
+});
+
+// A year published early, the 2026 year counted to 11/30 while it is open, ends on the day its last month does, so the Worker lists it before that
+// month. The fixture dates its publication 12/14, and from that day both entry points lead with it (isOpenYear). December is not published yet.
+describe("a year published early, counted to 11/30", () => {
+  const publishedOn = Date.parse("2026-12-14T04:00:00Z");
+
+  it("is listed before the month that ends on the same day, with no December", () => {
+    expect(hubPeriods(partialYearIndex())).toEqual([
+      { id: "2026", label: "2026 年度", year: 2026, month: null },
+      { id: "2026-11", label: "11 月", year: 2026, month: 11 },
+      { id: "2026-10", label: "10 月", year: 2026, month: 10 },
+    ]);
+  });
+
+  it("is the period the hub is on by default, from the day it is published", () => {
+    expect(defaultHubPeriod(partialYearIndex(), publishedOn)).toBe("2026");
+  });
+
+  it("opens the banner on the home page from the day it is published", () => {
+    expect(homeBanner(partialYearIndex(), publishedOn)).toEqual({ year: 2026 });
+  });
+
+  it("leads the link on a VTuber's page from that day, naming only the months that are there", () => {
+    expect(channelRecapLink(partialYearIndex(), MINA_ID, "mina", publishedOn)).toEqual({
+      href: "/recap/2026/mina", title: "汐月ミナ的 2026 直播回顧", note: "也有 10 到 11 月的月回顧",
+    });
   });
 });
 

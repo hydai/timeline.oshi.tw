@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RecapDocument, RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import { bookendsView, coverView, teaseView, totalsView, type BookendsView, type CoverView, type TeaseView, type TotalsView } from "@/lib/recap/views/basics";
 import { channelPeriods, periodWords, recapPath, streamItem, streamLink } from "@/lib/recap/views/context";
-import { MINA_ID, MINA_SLUG, NAME_22, monthDocument, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
+import { MINA_ID, MINA_SLUG, NAME_22, monthDocument, partialYearDocument, partialYearIndex, recapContext, recapIndex, yearDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 10, 11 and 19, so a test
@@ -274,6 +274,34 @@ describe("the cover", () => {
   it("shows the coverage the document has", () => {
     const partial = yearDocument(); partial.coverage = { youtube: { from: "2026-03-02" }, twitch: null, twitchAccountNotCovered: true };
     expect(coverView(recapContext(partial)).coverage).toBe("僅 YouTube 3/2 起 · Twitch 未收錄");
+  });
+
+  // A year counted to 11/30 says where its numbers stop, and its platforms are covered from 1/1 rather than 「全年」. A whole year and a month say neither.
+  it("the cover of a partial year says where its numbers stop", () => {
+    const cover = coverView(recapContext(partialYearDocument(), partialYearIndex()));
+    expect(cover).toMatchObject({
+      headline: "2026 直播回顧", no: "No.2026", period: ["2026", "直播回顧"],
+      coverage: "YouTube 1/1 起 · Twitch 10/1 起",
+      note: "數字算到 11/30，是 timeline.oshi.tw 自己算的，只算有收錄到的直播",
+      hint: "往上滑，一張一張看",
+    });
+    // The months it links to are the ones the index has: December is not published yet.
+    expect(cover.links.map((link) => link.label)).toEqual(["10 月", "11 月"]);
+    // The whole year's note is the one it was, and so is a month's.
+    expect(coverView(recapContext()).note).toBe("數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播");
+    expect(coverView(recapContext(monthDocument())).note).toBe("數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播");
+  });
+
+  // Review Focus 4: a late start or a Twitch that is not covered changes the coverage, and the cover still says where the numbers stop.
+  it("keeps where the numbers stop on the cover of a partial year with a late start or no Twitch", () => {
+    const late = partialYearDocument(); late.coverage.youtube.from = "2026-03-02";
+    const lateCover = coverView(recapContext(late, partialYearIndex()));
+    expect(lateCover.coverage).toBe("YouTube 3/2 起 · Twitch 10/1 起");
+    expect(lateCover.note).toBe("數字算到 11/30，是 timeline.oshi.tw 自己算的，只算有收錄到的直播");
+    const solo = partialYearDocument(); solo.coverage = { youtube: { from: "2026-01-01" }, twitch: null, twitchAccountNotCovered: true };
+    const soloCover = coverView(recapContext(solo, partialYearIndex()));
+    expect(soloCover.coverage).toBe("僅 YouTube · Twitch 未收錄");
+    expect(soloCover.note).toBe("數字算到 11/30，是 timeline.oshi.tw 自己算的，只算有收錄到的直播");
   });
 });
 
@@ -564,7 +592,7 @@ describe("the views as one union", () => {
 });
 
 describe("the words on these cards", () => {
-  const makers: [string, () => RecapDocument][] = [["a year", yearDocument], ["a month", monthDocument]];
+  const makers: [string, () => RecapDocument][] = [["a year", yearDocument], ["a partial year", partialYearDocument], ["a month", monthDocument]];
 
   it.each(makers)("keep to the third person and to words that are fair to the VTuber in %s", (_name, make) => {
     const ctx = recapContext(make());

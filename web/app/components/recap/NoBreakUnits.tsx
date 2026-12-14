@@ -101,8 +101,8 @@ type PairGroups =
  * A note of facts joined by middle dots, 「非官方統計 · 算到 12/31 · YouTube 全年」, is held phrase by phrase with `phrases`: each phrase is one span, with its dot at
  * the end of it, and the plain space after each dot is the one place where a line breaks (heldRuns). Held by its dots alone, the note broke inside a phrase
  * on real data: 「YouTube」 at the end of a line with its date at the start of the next, and 「僅」 alone before 「YouTube」. A phrase does not wrap inside itself,
- * so one wider than its line would run past it: the widest of the notes' phrases, a month's 「YouTube 和 Twitch 全月」, is about 11 em (widthEm), and the
- * narrowest line that holds a note, the page's at 320 px, is about 21.
+ * so one wider than its line would run past it: the widest of the notes' phrases, 「YouTube 和 Twitch 1/1 起」 of a year that stops early, is about 12 em
+ * (widthEm), and the narrowest line that holds a note, the page's at 320 px, is about 21.
  *
  * A text that `whole` names, the VTuber's name in a lead (NameLead, and the leads of TotalsCard, StampsCard and HighlightCard), is held whole wherever it
  * stands, a name of two spellings a spelling at a time (heldRuns): where it does not fit on a line, the whole of it goes to the next. A lead names only a

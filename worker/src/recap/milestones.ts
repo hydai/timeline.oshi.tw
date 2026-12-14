@@ -1,7 +1,7 @@
 import { taipeiDate } from "../time";
 import { RECAP_RULES } from "./config";
 import { minutesOf, streamRef } from "./metrics";
-import { periodEndMs } from "./period";
+import { parsePeriodId, periodEndMs } from "./period";
 import { isMilestoneTitle } from "./rules";
 import { sessionsBetween, type RecapSession } from "./sessions";
 import type { ChannelRecapInput, Crossed, Lifetime, MilestoneEntry, Period, StreamRef } from "./types";
@@ -102,13 +102,15 @@ export function lifetimeOf(allSessions: RecapSession[], period: Period): Lifetim
 }
 
 /**
- * Whether a stream was live at the first instant of the year after the period: some interval of a
- * period session starts before that instant and ends at or after it, so a stream that ends exactly
- * then was live at it. Only a year has a New Year, so a month is always false. `periodSessions` are
- * the sessions that start inside the period.
+ * Whether a stream was live at the first instant of the year after the period's year: some interval
+ * of a period session starts before that instant and ends at or after it, so a stream that ends
+ * exactly then was live at it. That instant is the end of the real year, not of the period, so a
+ * year counted only to an earlier day, such as 11/30, is still judged at the 1/1 after its 12/31.
+ * Only a year has a New Year, so a month is always false. `periodSessions` are the sessions that
+ * start inside the period.
  */
 export function crossesNewYear(periodSessions: RecapSession[], period: Period): boolean {
   if (period.kind !== "year") return false;
-  const newYear = periodEndMs(period);
+  const newYear = periodEndMs(parsePeriodId(period.id));
   return periodSessions.some((session) => session.intervals.some(([from, to]) => from < newYear && newYear <= to));
 }

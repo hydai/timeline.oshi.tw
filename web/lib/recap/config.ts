@@ -58,6 +58,16 @@ export const SITE_COVERAGE: Partial<Record<number, string>> = {
 };
 
 /**
+ * What a year's recap covers while it is published early, counted only to the day its `to` gives (`isPartialYear`), as the coverage pill on the hub
+ * says it after where the numbers stop, 「算到 11/30」. Such a year is not whole, so it has no 「全年」 to say: a platform covered from the first day reads
+ * that day, 「1/1 起」, as `coverageText` words the cover. A year has an entry once its wording is decided; the pill of one that has none says only where
+ * the numbers stop.
+ */
+export const SITE_COVERAGE_PARTIAL: Partial<Record<number, string>> = {
+  2026: "YouTube 1/1 起 · Twitch 10/1 起",
+};
+
+/**
  * What a month's recap covers, as the coverage pill on the hub says it (UI §9.3, §10: 「全年」 becomes 「全月」). The monthly recaps
  * begin with 2026-10, which is Twitch's first month, so both platforms cover the whole of every month that has one.
  */

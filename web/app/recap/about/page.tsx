@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { NoBreakUnits } from "@/app/components/recap/NoBreakUnits";
 import RecapRules from "@/app/components/recap/RecapRules";
 import { readRecapBuildData } from "@/lib/recap/build-data";
+import { isPartialYear, monthDay } from "@/lib/recap/format";
 import { genericRecapMetadata } from "@/lib/recap/metadata";
+import type { Period } from "@/lib/recap/types";
 import { MONTH_TITLES } from "@/lib/recap/views/title";
 
 // The page carries nobody's numbers, so its link preview is the generic image of the newest published year (UI §8).
@@ -43,15 +45,29 @@ function DiscordLink() {
 }
 
 /**
+ * What the page says of a year that is published early, counted only to the day its `to` gives (`isPartialYear`): that the rest is counted when
+ * the whole year replaces it in January. A cutoff is the last day of a month and never 12/31, so December is always among the months that are
+ * left, and they run from the month after the cutoff's: 「12 月」 for a cutoff in November, 「11 到 12 月」 for one in October.
+ */
+function earlyYearSentence({ id, to }: Pick<Period, "id" | "to">): string {
+  const year = Number(id.slice(0, 4));
+  const cutoffMonth = Number(to.slice(5, 7));
+  const months = cutoffMonth === 11 ? "12 月" : `${cutoffMonth + 1} 到 12 月`;
+  return `${year} 年度回顧先算到 ${monthDay(to)}，${months}的直播會在 ${year + 1} 年 1 月換成整年版時一起算進去。`;
+}
+
+/**
  * How the recap counts (UI §9.4), in the site's own look and not the night. The copy is Appendix A of the frontend plan. 型態 and 成就 hold
  * the numbers that can change, which the newest published period's rules give. RecapRules starts from the periods the build knew, so those
  * are in the exported page too, and a link to #badges lands on a list and not on bars; it asks the data host after mount. 稱號 (spec §9.3) is
  * the list the collector's card picks its title from, `MONTH_TITLES`, so the page and the card cannot disagree about what earns one; it needs
- * no data, and nor does the sentence about the colours (spec §5.4).
+ * no data, and nor does the sentence about the colours (spec §5.4). The sentence about a year published early is read from the periods the build
+ * knew as well, so the build of the whole year, which has no such year, leaves it out.
  */
 export default function RecapAboutPage() {
   // Each period goes down without its channel lists, which are most of the index and which nothing here reads.
   const builtPeriods = readRecapBuildData().index.periods.map(({ id, kind, from, to, rules }) => ({ id, kind, from, to, rules }));
+  const earlyYears = builtPeriods.filter(isPartialYear);
   return (
     <main className="glass mx-auto my-12 w-[calc(100%-2rem)] max-w-xl rounded-3xl p-6 sm:p-8">
       <h1 className="text-xl font-bold text-text-primary">直播回顧的統計方式</h1>
@@ -76,6 +92,11 @@ export default function RecapAboutPage() {
         <p className={BALANCED}>
           <NoBreakUnits text="年中才開始收錄的，會寫出從哪一天開始算，例如「3/2 起」。" />
         </p>
+        {earlyYears.map((period) => (
+          <p key={period.id} className={BALANCED}>
+            <NoBreakUnits text={earlyYearSentence(period)} />
+          </p>
+        ))}
       </Section>
 
       <Section id="numbers" title="每個數字怎麼算">

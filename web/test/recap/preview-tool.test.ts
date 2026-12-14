@@ -13,7 +13,7 @@ import {
   PreviewError, parsePeriodList, periodBounds, previewIndex, previewLines, readToken, redactToken, resolveInside, startPreview,
   tokenFilePath,
 } from "../../scripts/lib/recap-preview.mjs";
-import { MINA_ID, RULES, monthDocument, recapIndex, yearDocument } from "../fixtures/recap";
+import { MINA_ID, RULES, monthDocument, partialYearDocument, partialYearIndex, recapIndex, yearDocument } from "../fixtures/recap";
 
 const OTHER_ID = "UCotherFictional00000000";
 const HELD_ID = "UCheldFictional000000000";
@@ -79,6 +79,36 @@ describe("previewIndex", () => {
     const periods = ["2026-02", "2025", "2027-01", "2026", "2026-12"].map((id) => ({ id, channels: [] }));
     const index = previewIndex({ periods, rules: RULES, nowIso: NOW });
     expect(index.periods.map((p) => p.id)).toEqual(["2027-01", "2026", "2026-12", "2026-02", "2025"]);
+  });
+
+  it("lists a period with the dates its documents give, and an early year before the month it ends with", () => {
+    const channels = [{ id: MINA_ID, displayName: "汐月ミナ" }];
+    const index = previewIndex({
+      periods: [{ id: "2026-11", channels }, { id: "2026", from: "2026-01-01", to: "2026-11-30", channels }],
+      rules: RULES,
+      nowIso: NOW,
+    });
+    expect(index.periods[0]).toMatchObject({ id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" });
+    expect(index.periods[1]).toMatchObject({ id: "2026-11", kind: "month", from: "2026-11-01", to: "2026-11-30" });
+  });
+
+  it("orders by the dates it was given, so that an early year comes after a month that ends later", () => {
+    const periods = [{ id: "2026", from: "2026-01-01", to: "2026-11-30", channels: [] }, { id: "2026-12", channels: [] }];
+    const index = previewIndex({ periods, rules: RULES, nowIso: NOW });
+    expect(index.periods.map((p) => p.id)).toEqual(["2026-12", "2026"]);
+  });
+
+  // The web's tests read the early year through `partialYearIndex()`, and the preview shows the real one, so the two list its periods alike. The
+  // preview dates every period's publication to its own run, so that is left out.
+  it("lists the early year and its months with the dates and in the order of the fixture's index of the early year", () => {
+    const channels = [{ id: MINA_ID, displayName: "汐月ミナ" }];
+    const index = previewIndex({
+      periods: [{ id: "2026-10", channels }, { id: "2026-11", channels }, { id: "2026", from: "2026-01-01", to: "2026-11-30", channels }],
+      rules: RULES,
+      nowIso: NOW,
+    });
+    const dates = (periods: { id: string; kind: string; from: string; to: string }[]) => periods.map(({ id, kind, from, to }) => ({ id, kind, from, to }));
+    expect(dates(index.periods)).toEqual(dates(partialYearIndex().periods));
   });
 
   it("lists the channels of a period by channel id, with the two fields an index holds", () => {
@@ -297,9 +327,11 @@ function fakeFetch(handler: Handler) {
   return Object.assign(fetchImpl, { calls });
 }
 
-/** What a result in the Worker's answer looks like: the document is the public form, the rest is for the operator. */
-function entry(channelId: string, displayName: string, hold = false) {
-  const document = yearDocument();
+/**
+ * What a result in the Worker's answer looks like: the document is the public form, the rest is for the operator. The document is the
+ * year's unless another is given: the result of a month needs the month's, since a document says which period it was counted for.
+ */
+function entry(channelId: string, displayName: string, hold = false, document = yearDocument()) {
   document.channel = { ...document.channel, id: channelId, displayName };
   return { channelId, hold, hiddenCards: ["growth"], anomalies: [{ note: "operator only" }], document };
 }
@@ -323,7 +355,7 @@ function network(byPeriod: Record<string, unknown[]>): Handler {
 /** Two periods: the year has a channel that is held and one that has no slug; the month has the channel that has. */
 const defaultResults = () => ({
   "2026": [entry(MINA_ID, "汐月ミナ"), entry(HELD_ID, "止めてある人", true), entry(OTHER_ID, "別の誰か")],
-  "2026-11": [entry(MINA_ID, "汐月ミナ")],
+  "2026-11": [entry(MINA_ID, "汐月ミナ", false, monthDocument())],
 });
 
 type StartOptions = Partial<Parameters<typeof startPreview>[0]>;
@@ -431,7 +463,61 @@ describe("startPreview", () => {
     expect((await fetch(urlOf(preview, documentPath("2026", HELD_ID)))).status).toBe(404);
   });
 
-  it("reports each period: what it shows, and how many are held back", async () => {
+  it("lists a year with the dates its documents were counted for, so that an early year ends at its cutoff and comes before the month it ends with", async () => {
+    const results = {
+      "2026": [entry(MINA_ID, "汐月ミナ", false, partialYearDocument())],
+      "2026-11": [entry(MINA_ID, "汐月ミナ", false, monthDocument())],
+    };
+    const preview = await start(network(results), { periods: ["2026-11", "2026"] }).started;
+    const index = await (await fetch(urlOf(preview, INDEX_PATH))).json();
+    expect(index.periods).toMatchObject([
+      { id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" },
+      { id: "2026-11", kind: "month", from: "2026-11-01", to: "2026-11-30" },
+    ]);
+  });
+
+  it("dates a year by a document that is held back as well, so that a year whose channels are all held still ends at its cutoff", async () => {
+    const results = {
+      "2026": [entry(HELD_ID, "止めてある人", true, partialYearDocument())],
+      "2026-11": [entry(MINA_ID, "汐月ミナ", false, monthDocument())],
+    };
+    const preview = await start(network(results)).started;
+    const index = await (await fetch(urlOf(preview, INDEX_PATH))).json();
+    expect(index.periods).toMatchObject([
+      { id: "2026", from: "2026-01-01", to: "2026-11-30", channels: [] },
+      { id: "2026-11", from: "2026-11-01", to: "2026-11-30" },
+    ]);
+  });
+
+  it("lists a year with the dates its id names when its document gives none", async () => {
+    const dateless = entry(MINA_ID, "汐月ミナ", false, partialYearDocument());
+    // JSON leaves out what is undefined, so the answer holds a document with no dates, which the Worker never writes.
+    Object.assign(dateless.document.period, { from: undefined, to: undefined });
+    const preview = await start(network({ "2026": [dateless], "2026-11": [entry(MINA_ID, "汐月ミナ", false, monthDocument())] })).started;
+    const index = await (await fetch(urlOf(preview, INDEX_PATH))).json();
+    expect(index.periods).toMatchObject([
+      { id: "2026", from: "2026-01-01", to: "2026-12-31" },
+      { id: "2026-11", from: "2026-11-01", to: "2026-11-30" },
+    ]);
+  });
+
+  // A period block with one date is as malformed as one with none, so both dates come from the id and none from the document. The date that each
+  // document gives is not the one its id names, so a date taken from it alone would show.
+  it.each([
+    ["only its first day", { from: "2026-02-01", to: undefined }],
+    ["only its last day", { from: undefined, to: "2026-11-30" }],
+  ])("lists a year with the dates its id names when its document gives %s", async (_name, dates) => {
+    const halfDated = entry(MINA_ID, "汐月ミナ", false, partialYearDocument());
+    Object.assign(halfDated.document.period, dates);
+    const preview = await start(network({ "2026": [halfDated], "2026-11": [entry(MINA_ID, "汐月ミナ", false, monthDocument())] })).started;
+    const index = await (await fetch(urlOf(preview, INDEX_PATH))).json();
+    expect(index.periods).toMatchObject([
+      { id: "2026", from: "2026-01-01", to: "2026-12-31" },
+      { id: "2026-11", from: "2026-11-01", to: "2026-11-30" },
+    ]);
+  });
+
+  it("reports each period: what it shows, how many are held back, and the dates its documents give", async () => {
     const { started, log } = start();
     const preview = await started;
     expect(log.mock.calls.map(([message]) => message)).toEqual([
@@ -439,8 +525,8 @@ describe("startPreview", () => {
       "recap preview: 2026-11: 1 recap",
     ]);
     expect(preview.periods).toEqual([
-      { id: "2026", channels: [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: OTHER_ID, displayName: "別の誰か" }], held: 1 },
-      { id: "2026-11", channels: [{ id: MINA_ID, displayName: "汐月ミナ" }], held: 0 },
+      { id: "2026", channels: [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: OTHER_ID, displayName: "別の誰か" }], held: 1, from: "2026-01-01", to: "2026-12-31" },
+      { id: "2026-11", channels: [{ id: MINA_ID, displayName: "汐月ミナ" }], held: 0, from: "2026-11-01", to: "2026-11-30" },
     ]);
   });
 
@@ -597,6 +683,8 @@ describe("startPreview", () => {
     const preview = await start(network({ "2026": [entry(MINA_ID, "汐月ミナ")], "2026-11": [] })).started;
     const index = await (await fetch(urlOf(preview, INDEX_PATH))).json();
     expect(index.periods.map((period: { id: string; channels: unknown[] }) => [period.id, period.channels.length])).toEqual([["2026", 1], ["2026-11", 0]]);
+    // With no document to say what it was counted for, a period has the dates its id names.
+    expect(index.periods[1]).toMatchObject({ from: "2026-11-01", to: "2026-11-30" });
   });
 
   it("mirrors a month's document the way a year's is", async () => {
@@ -908,7 +996,7 @@ describe("scripts/recap-preview.mjs", { timeout: 30_000 }, () => {
   function twoPeriods() {
     answers = {
       "2026": [entry(REAL_ID, "仮の名前"), entry(MINA_ID, "汐月ミナ"), entry(HELD_ID, "止めてある人", true)],
-      "2026-11": [entry(REAL_ID, "仮の名前")],
+      "2026-11": [entry(REAL_ID, "仮の名前", false, monthDocument())],
     };
   }
 

@@ -19,10 +19,11 @@ const gluedParts = (container: HTMLElement) => [...container.querySelectorAll("s
 const NOT_PAIRS = ["週一到週日", "一起", "統一", "一樣", "一定", "一直", "一路", "兩邊", "一刻", "第一", "兩小朋友", "一 場", "最常幾點", "連續開了幾天", "幾個小時"];
 
 /**
- * The collector's note in each of the five shapes that `summaryView` writes (the coverage part is `coverageText`): the facts joined by 「 · 」. Each has
- * the phrases that a line may break between, a dot with the phrase before it, and the runs that it has without `phrases`, the dots with the word before
- * them and the numbers with their units. On real data a line broke inside a phrase, 「YouTube」 cut off from its date and 「僅」 alone at the end of a
- * line, and the card, its share images and the link preview all drew it so.
+ * The collector's note in each of the seven shapes that `summaryView` writes (the coverage part is `coverageText`), the last two only in a year that
+ * stops early, where a platform covered from the first day reads 「1/1 起」: the facts joined by 「 · 」. Each has the phrases that a line may break
+ * between, a dot with the phrase before it, and the runs that it has without `phrases`, the dots with the word before them and the numbers with their
+ * units. On real data a line broke inside a phrase, 「YouTube」 cut off from its date and 「僅」 alone at the end of a line, and the card, its share
+ * images and the link preview all drew it so.
  */
 const NOTES: Array<[note: string, phrases: string[], dotsAndNumbers: string[]]> = [
   [
@@ -49,6 +50,16 @@ const NOTES: Array<[note: string, phrases: string[], dotsAndNumbers: string[]]> 
     "非官方統計 · 算到 12/31 · YouTube 6/12 起 · Twitch 10/1 起",
     ["非官方統計 ·", "算到 12/31 ·", "YouTube 6/12 起 ·", "Twitch 10/1 起"],
     ["計 ·", "31 ·", "6/12 起 ·", "10/1 起"],
+  ],
+  [
+    "非官方統計 · 算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起",
+    ["非官方統計 ·", "算到 11/30 ·", "YouTube 1/1 起 ·", "Twitch 10/1 起"],
+    ["計 ·", "30 ·", "1/1 起 ·", "10/1 起"],
+  ],
+  [
+    "非官方統計 · 算到 11/30 · YouTube 和 Twitch 1/1 起",
+    ["非官方統計 ·", "算到 11/30 ·", "YouTube 和 Twitch 1/1 起"],
+    ["計 ·", "30 ·", "1/1 起"],
   ],
 ];
 
@@ -755,7 +766,7 @@ describe("heldRuns", () => {
 
   // A phrase does not wrap inside itself, so one wider than its line would run past it. The narrowest line that holds a note is the page's at 320 px: the
   // body of the collector's card (SummaryCard) is 232 px across there and its foot is set in 11 px type, which is about 21 em. The widest phrase of the
-  // notes is about 11 em (widthEm), a month's 「YouTube 和 Twitch 全月」.
+  // notes is about 12 em (widthEm), 「YouTube 和 Twitch 1/1 起」 of a year that stops early.
   it.each([...new Set(NOTES.flatMap(([, phrases]) => phrases))])("keeps the phrase 「%s」 inside the narrowest line that holds a note", (phrase) => {
     expect(widthEm(phrase)).toBeLessThan(232 / 11);
   });

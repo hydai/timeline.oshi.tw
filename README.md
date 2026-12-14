@@ -126,7 +126,7 @@ npm run deploy
 Worker 為每位 VTuber 產生每月與每年的直播回顧，發布到 R2。
 
 1. 先套用所有 migration（含 `0005_recap.sql`，即 `npm run db:migrate:remote`），再執行 `npm run deploy`。部署不會套用 migration；少了 `recap_dirty` 資料表，每次撤回 Twitch 同意都會失敗。
-2. 每日排程在台北時間 04:40（`40 20 * * *` UTC）執行。期間結束 72 小時後，先向 YouTube 重新確認該期間的影片，再凍結。凍結後，排程只會為撤回 Twitch 同意的頻道重算。
+2. 每日排程在台北時間 04:40（`40 20 * * *` UTC）執行。期間結束 72 小時後，先向 YouTube 重新確認該期間的影片，再凍結。凍結後，排程只會為撤回 Twitch 同意的頻道重算；提前公開的年度，從公開到凍結前也一樣。
 3. 2026-10 至 2026-12 的月份與每一年都要手動發布；2027-01 起的月份在凍結時自動發布。自動發布失敗會記錄期間與補救方式，該月維持凍結、未發布，用 `POST /recap/publish?period=…` 補發。
 
 管理端點都要帶 `X-Trigger-Token`，`period` 為 `YYYY` 或 `YYYY-MM`：
@@ -134,7 +134,7 @@ Worker 為每位 VTuber 產生每月與每年的直播回顧，發布到 R2。
 ```text
 POST /recap/run                              立即執行每日排程
 POST /recap/recompute?period=…[&recheck=1]   重算一個期間；recheck=1 先重新確認影片，未完成時回 202，重送可接續
-POST /recap/publish?period=…                 發布已凍結的期間
+POST /recap/publish?period=…                 發布已凍結的期間；年度可在凍結前先發布算到某月底的版本，該月須已凍結
 POST /recap/unpublish?period=…               從 R2 撤下期間
 GET  /recap/result?period=…[&channel=…]      查看已存的結果（移除隱藏卡片），不論是否發布
 POST /recap/prefs                            設定頻道的暫緩公開、退出與隱藏卡片
@@ -143,8 +143,9 @@ POST /recap/prefs                            設定頻道的暫緩公開、退�
 `POST /recap/prefs` 的內容為 `{ "channelId": "UC…", "hold": true, "optOut": false, "hiddenCards": ["calendar"] }`：三項設定至少給一項，未給的維持原值；`hiddenCards: []` 會恢復所有卡片。
 
 - 撤下、暫緩、退出或隱藏卡片後，CDN／瀏覽器快取最多要 5 分鐘才會更新。
-- 退出後再加入，已凍結的期間不會自動恢復，需逐一 `POST /recap/recompute?period=…`。
-- 重算已發布的期間會重新發布，並納入凍結後才加入的頻道。
+- 退出後再加入，已凍結的期間，以及提前公開的年度，不會自動恢復，需逐一 `POST /recap/recompute?period=…`。
+- 重算已發布的期間會重新發布，並納入凍結後（提前公開的年度則是公開後）才加入的頻道。
+- 提前公開的年度凍結時，D1 會換成整年的資料，公開的仍是算到截止日的版本，直到重新發布。在這之間，暫緩、退出、隱藏卡片、撤回 Twitch 同意或發布其他期間，都會依 D1 重寫 index，列出整年的日期和公開後才加入的頻道。凍結後請盡快做完上線檢查並重新發布年度，期間不要改設定，其他期間等年度發布後再發布。
 - 修改 [`worker/seed/recap-overrides.json`](worker/seed/recap-overrides.json) 後需重新部署，再重算受影響的期間。
 
 ### 前端 Web（`web/`）

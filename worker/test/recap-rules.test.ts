@@ -3,7 +3,7 @@ import seed from "../seed/recap-overrides.json";
 import { RECAP_RULES, RECAP_SCHEDULE, rulesSnapshot } from "../src/recap/config";
 import { EMPTY_OVERRIDES, parseRecapOverrides } from "../src/recap/overrides";
 import {
-  RecapInputError, daysInclusive, isFreezeDue, listStartedPeriods, parsePeriodId, periodEndMs, periodStartMs,
+  RecapInputError, countedPeriod, daysInclusive, isFreezeDue, listStartedPeriods, parsePeriodId, periodEndMs, periodStartMs,
 } from "../src/recap/period";
 import {
   channelNameParts, classifyRecord, extractTags, isGenericTag, isHashtagList, isKaraokeTitle, isMilestoneTitle,
@@ -207,6 +207,22 @@ describe("periods", () => {
     ]);
     expect(listStartedPeriods(Date.parse("2028-02-29T00:00:00Z"), schedule).at(-1)).toEqual(parsePeriodId("2028-02"));
   });
+  it("counts an open year to its early cutoff, and anything else whole", () => {
+    const early = { "2026": "2026-11-30" };
+    expect(countedPeriod(parsePeriodId("2026"), "open", early)).toEqual({ id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" });
+    expect(countedPeriod(parsePeriodId("2026"), "frozen", early)).toEqual(parsePeriodId("2026"));
+    expect(countedPeriod(parsePeriodId("2027"), "open", early)).toEqual(parsePeriodId("2027"));
+    expect(countedPeriod(parsePeriodId("2026-11"), "open", { "2026-11": "2026-11-15" })).toEqual(parsePeriodId("2026-11"));
+  });
+  it("cuts every early year on the last day of one of its months before December", () => {
+    expect(RECAP_SCHEDULE.earlyYears).toEqual({ "2026": "2026-11-30" });
+    for (const [id, to] of Object.entries(RECAP_SCHEDULE.earlyYears)) {
+      expect(parsePeriodId(id).kind).toBe("year");
+      expect(to.slice(0, 4)).toBe(id);
+      expect(to < `${id}-12-01`).toBe(true);
+      expect(parsePeriodId(to.slice(0, 7)).to).toBe(to);
+    }
+  });
   it("shifts to Taipei time", () => {
     expect(taipeiDate(Date.parse("2026-12-31T16:30:00Z"))).toBe("2027-01-01");
     expect(taipeiHour(Date.parse("2026-12-31T16:30:00Z"))).toBe(0);
@@ -234,6 +250,7 @@ describe("config", () => {
     expect(RECAP_SCHEDULE).toEqual({
       firstYear: 2026, firstMonth: "2026-10", freezeAfterHours: 72,
       autoPublishMonthsFrom: "2027-01", recheckMaxCallsPerRun: 200, lockSeconds: 600,
+      earlyYears: { "2026": "2026-11-30" },
     });
   });
   it("puts every clock hour in exactly one time band", () => {

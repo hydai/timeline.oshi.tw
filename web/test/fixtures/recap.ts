@@ -253,6 +253,25 @@ export function yearDebutDocument(): RecapDocument {
   return doc;
 }
 
+/**
+ * The 2026 recap of 汐月ミナ as it is published early, while the year is open and counted to 11/30: `yearDocument()` without December. It was
+ * generated on 12/14 and its period is open and ends on 11/30; its calendar runs 334 days over eleven months; nothing in it is dated after 11/30,
+ * so her last stream is on 11/29, and the windows of the platforms and of the archetype end on 11/30. Its numbers are still the whole year's, so the
+ * blocks do not add up with each other (the totals count 182 sessions, the eleven months of the calendar 168): a view reads its own.
+ */
+export function partialYearDocument(): RecapDocument {
+  const doc = yearDocument();
+  doc.generated_at = "2026-12-14T04:00:00Z";
+  doc.period = { ...doc.period, to: "2026-11-30", state: "open" };
+  // 1/1 to 11/30 is 334 days, and the months of the calendar are the first eleven.
+  doc.calendar!.dayMinutes = doc.calendar!.dayMinutes.slice(0, 334);
+  doc.calendar!.byMonth = doc.calendar!.byMonth!.slice(0, 11);
+  doc.last = youtube("minaLast011", "【雜談】十一月的最後一場", "2026-11-29T12:00:00Z", "2026-11-29T14:12:00Z");
+  doc.platforms!.window.to = "2026-11-30";
+  doc.archetype!.window.to = "2026-11-30";
+  return doc;
+}
+
 /** The 2026-11 recap of 汐月ミナ: the six cards of a month with 5 sessions or more. Every block of a card it does not list is null. */
 export function monthDocument(): RecapDocument {
   const longest = () => twitch("twitch:1101", "週日聊天台", "2026-11-22T12:00:00Z", "2026-11-22T20:00:00Z");
@@ -312,6 +331,20 @@ export function recapIndex(): RecapIndex {
       period("2026-10", "month", "2026-10-01", "2026-10-31"),
     ],
   };
+}
+
+/**
+ * The published periods while the 2026 year is counted to 11/30, in the order the Worker lists them (latest end first, and on the same last day a
+ * year before the month that ends with it): the year, then November and October. December is not published yet. The early year went out the day it
+ * was published, 12/14, so its window is open from then, and the index was written that day; the months keep the dates that `recapIndex()` gives them.
+ */
+export function partialYearIndex(): RecapIndex {
+  const index = recapIndex();
+  index.generated_at = "2026-12-14T04:00:00Z";
+  index.periods = index.periods
+    .filter((period) => period.id !== "2026-12")
+    .map((period) => (period.id === "2026" ? { ...period, to: "2026-11-30", publishedAt: "2026-12-14T04:00:00Z" } : period));
+  return index;
 }
 
 /** What a view is built from: a document, its period as the index lists it, the index, and the slug 「mina」 the page was reached by. */

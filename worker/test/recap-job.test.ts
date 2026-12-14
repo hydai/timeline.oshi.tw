@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from "cloudflare:test";
 import { upsertChannelId, upsertStream, upsertStreamsBatch } from "../src/db";
 import worker from "../src/index";
-import { deleteRecapObjects, listRecapKeys, SNAPSHOT_KEY, writeSnapshot } from "../src/r2";
-import { RECAP_SCHEDULE } from "../src/recap/config";
+import { deleteRecapObjects, listRecapKeys, RECAP_INDEX_KEY, SNAPSHOT_KEY, writeSnapshot } from "../src/r2";
+import { RECAP_SCHEDULE, type RecapSchedule } from "../src/recap/config";
 import { computePeriods, RecapLeaseLostError, recomputePeriod, runRecapJob, withRecapLock, type RecapDeps } from "../src/recap/job";
 import { EMPTY_OVERRIDES, parseRecapOverrides } from "../src/recap/overrides";
 import { parsePeriodId, RecapInputError } from "../src/recap/period";
+import { publishPeriod, syncChannelPublication } from "../src/recap/publish";
 import { ensurePeriodRows, getPeriodRow, getResult, listPeriodRows, listRecapNames, listResults, savePrefs } from "../src/recap/store";
-import type { Period, PeriodTarget, RecapDocument } from "../src/recap/types";
+import type { Period, PeriodTarget, RecapDocument, RecapIndex } from "../src/recap/types";
 import { acquireTwitchLease, releaseTwitchLease } from "../src/twitch-db";
 import { addDays } from "../src/time";
 import type { Snapshot, StreamRecord } from "../src/types";
@@ -34,12 +35,15 @@ const vtuber = (youtubeId: string | null, name: string): TwVtuber => ({
   id: "1", name, youtube_id: youtubeId, group_name: null, nationality: null, youtube_subs: null, img_url: null, debut_date: null, graduate_date: null,
 });
 
+/** The shipped schedule with no early year, so that a year is counted whole. A test that counts one to a cutoff sets its own. */
+const NO_EARLY_YEARS: RecapSchedule = { ...RECAP_SCHEDULE, earlyYears: {} };
+
 const deps = (over: Partial<RecapDeps> = {}): RecapDeps => ({
   fetchRoster: async () => [vtuber(CH, "澪Rei")],
   fetchVideoDetails: async (ids) => ids.map(video),
   now: () => NOW,
   overrides: EMPTY_OVERRIDES,
-  schedule: RECAP_SCHEDULE,
+  schedule: NO_EARLY_YEARS,
   ...over,
 });
 
@@ -105,14 +109,14 @@ describe("runRecapJob", () => {
     expect((await getResult(env.DB, "2026-10", CH))!.document.totals.sessions).toBe(6);
   });
   it("auto-publishes months from autoPublishMonthsFrom", async () => {
-    const report = await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule: { ...RECAP_SCHEDULE, autoPublishMonthsFrom: "2026-10" } }));
+    const report = await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule: { ...NO_EARLY_YEARS, autoPublishMonthsFrom: "2026-10" } }));
     expect(report.periods.find((p) => p.id === "2026-10")).toMatchObject({ state: "frozen", published: true });
     expect(await env.DATA_PUBLIC.get(`streams/v1/recap/2026-10/channels/${CH}.json`)).not.toBeNull();
     expect((await getPeriodRow(env.DB, "2026-10"))!.publishedAt).toBe(FREEZE_DUE);
   });
   it.each([
-    { name: "a month before autoPublishMonthsFrom", schedule: RECAP_SCHEDULE },
-    { name: "a run with autoPublishMonthsFrom null", schedule: { ...RECAP_SCHEDULE, autoPublishMonthsFrom: null } },
+    { name: "a month before autoPublishMonthsFrom", schedule: NO_EARLY_YEARS },
+    { name: "a run with autoPublishMonthsFrom null", schedule: { ...NO_EARLY_YEARS, autoPublishMonthsFrom: null } },
   ])("publishes nothing for $name", async ({ schedule }) => {
     const report = await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule }));
     expect(report.periods.find((p) => p.id === "2026-10")).toMatchObject({ state: "frozen", published: false });
@@ -121,7 +125,7 @@ describe("runRecapJob", () => {
   it("publishes months by themselves and never a year, even one that is past autoPublishMonthsFrom as a string", async () => {
     // 2027-01-04 04:40 Taipei: the year 2026 and the months 2026-10 to 2026-12 all freeze in this run. "2026" > "2025-01".
     await upsertStream(env.DB, { ...octStream, videoId: "dec-1", actualStart: "2026-12-10T13:00:00Z", actualEnd: "2026-12-10T15:00:00Z" }, NOW);
-    const report = await runRecapJob(env, deps({ now: () => "2027-01-03T20:40:00.000Z", schedule: { ...RECAP_SCHEDULE, autoPublishMonthsFrom: "2025-01" } }));
+    const report = await runRecapJob(env, deps({ now: () => "2027-01-03T20:40:00.000Z", schedule: { ...NO_EARLY_YEARS, autoPublishMonthsFrom: "2025-01" } }));
     expect(report.periods.filter((p) => p.state === "frozen").map((p) => [p.id, p.published])).toEqual([["2026", false], ["2026-10", true], ["2026-11", true], ["2026-12", true]]);
     expect((await listRecapKeys(env.DATA_PUBLIC, `${RECAP_PREFIX}2026/`))).toEqual([]);
     expect((await getPeriodRow(env.DB, "2026"))!.publishedAt).toBeNull();
@@ -135,7 +139,7 @@ describe("runRecapJob", () => {
     });
     // 2026-12-04 08:00 Taipei: 2026-10 and 2026-11 both freeze in this run, and both publish when they freeze.
     const now = "2026-12-04T00:00:00.000Z";
-    const report = await runRecapJob(env, deps({ now: () => now, schedule: { ...RECAP_SCHEDULE, autoPublishMonthsFrom: "2026-10" } }));
+    const report = await runRecapJob(env, deps({ now: () => now, schedule: { ...NO_EARLY_YEARS, autoPublishMonthsFrom: "2026-10" } }));
     expect(report.periods.filter((p) => p.state === "frozen").map((p) => [p.id, p.published, p.error])).toEqual([
       ["2026-10", false, "R2 is down"], ["2026-11", true, undefined],
     ]);
@@ -183,7 +187,7 @@ describe("runRecapJob", () => {
       await upsertStreamsBatch(env.DB, bulk, NOW);
       const asked: string[][] = [];
       const small = (now: string) => deps({
-        now: () => now, schedule: { ...RECAP_SCHEDULE, recheckMaxCallsPerRun: 1 },
+        now: () => now, schedule: { ...NO_EARLY_YEARS, recheckMaxCallsPerRun: 1 },
         fetchVideoDetails: async (ids) => { asked.push(ids); return ids.map(video); },
       });
 
@@ -200,13 +204,122 @@ describe("runRecapJob", () => {
     it("shares one budget between the periods that are due, in period order", async () => {
       const fetchVideoDetails = vi.fn(async (ids: string[]) => ids.map(video));
       // 2026-12-04 08:00 Taipei: 2026-10 and 2026-11 are both due
-      const report = await runRecapJob(env, deps({ now: () => "2026-12-04T00:00:00.000Z", fetchVideoDetails, schedule: { ...RECAP_SCHEDULE, recheckMaxCallsPerRun: 1 } }));
+      const report = await runRecapJob(env, deps({ now: () => "2026-12-04T00:00:00.000Z", fetchVideoDetails, schedule: { ...NO_EARLY_YEARS, recheckMaxCallsPerRun: 1 } }));
       expect(report.periods.map((p) => [p.id, p.state, p.action])).toEqual([
         ["2026", "open", "computed"], ["2026-10", "frozen", "frozen"], ["2026-11", "open", "rechecking"], ["2026-12", "open", "computed"],
       ]);
       expect(report.periods[1]!.recheck).toEqual({ done: true, checked: 6, missing: 0 });
       expect(report.periods[2]!.recheck).toEqual({ done: false, checked: 0, missing: 0 });
       expect(fetchVideoDetails).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("an early year", () => {
+    const EARLY_YEAR: RecapSchedule = { ...RECAP_SCHEDULE, earlyYears: { "2026": "2026-11-30" } };
+
+    // The setup's twelve sessions, the first six days of October and of November, are inside the cutoff, and a year
+    // shows its calendar from ten sessions. These two are added: one on 11/29, inside it, and one on 12/05, after it.
+    // The default stub answers every id the recheck of the due months asks about. One it left out would be marked taken
+    // down, and would empty a month and the year for a reason that has nothing to do with the cutoff.
+    beforeEach(async () => {
+      await upsertStreamsBatch(env.DB, [
+        { ...octStream, videoId: "nov-29", actualStart: "2026-11-29T12:00:00Z", actualEnd: "2026-11-29T14:00:00Z" },
+        { ...octStream, videoId: "dec-5", actualStart: "2026-12-05T12:00:00Z", actualEnd: "2026-12-05T14:00:00Z" },
+      ], NOW);
+    });
+
+    it("counts an open year that may publish early to its cutoff, and leaves it open and unrechecked (Review Focus 1)", async () => {
+      // 2026-12-14 12:00 Taipei: 2026-11 ended more than 72 hours ago, so it is due. The year's real end is not.
+      const report = await runRecapJob(env, deps({ now: () => "2026-12-14T04:00:00.000Z", schedule: EARLY_YEAR }));
+      expect(report.periods.find((p) => p.id === "2026")).toMatchObject({ state: "open", action: "computed" });
+      expect(await getPeriodRow(env.DB, "2026")).toMatchObject({ state: "open", recheckCursor: null, recheckedAt: null });
+      const { document } = (await getResult(env.DB, "2026", CH))!;
+      expect(document).toMatchObject({ period: { to: "2026-11-30", state: "open" }, totals: { sessions: 13 } });
+      expect(document.calendar?.dayMinutes).toHaveLength(334);
+    });
+    it("freezes an early year at the real end of the year and computes it whole", async () => {
+      // 2027-01-04 00:00 Taipei: 72 hours after 2026-12-31 ended.
+      const report = await runRecapJob(env, deps({ now: () => "2027-01-03T16:00:00.000Z", schedule: EARLY_YEAR }));
+      expect(report.periods.find((p) => p.id === "2026")).toMatchObject({ state: "frozen", action: "frozen" });
+      const { document } = (await getResult(env.DB, "2026", CH))!;
+      expect(document).toMatchObject({ period: { to: "2026-12-31", state: "frozen" }, totals: { sessions: 14 } });
+    });
+
+    describe("once it is published", () => {
+      /** 2026-12-14 12:00 Taipei: the run freezes 2026-10 and 2026-11 and counts the year to 11/30, which is then published. */
+      const RELEASED = "2026-12-14T04:00:00.000Z";
+      const YEAR_OBJECT = `${RECAP_PREFIX}2026/channels/${CH}.json`;
+      const readText = async (key: string) => (await env.DATA_PUBLIC.get(key))!.text();
+      const readIndex = async () => (await env.DATA_PUBLIC.get(RECAP_INDEX_KEY))!.json<RecapIndex>();
+
+      beforeEach(async () => {
+        await runRecapJob(env, deps({ now: () => RELEASED, schedule: EARLY_YEAR }));
+        await publishPeriod(env, "2026", RELEASED);
+      });
+
+      it("leaves a published early year as it was published, and lists no channel that joined after it", async () => {
+        const row = await getPeriodRow(env.DB, "2026");
+        const results = await listResults(env.DB, "2026");
+        const listed = async () => (await readIndex()).periods.find((p) => p.id === "2026")!.channels;
+        const published = await listed();
+
+        // A channel that joins after the release, with a session before the cutoff.
+        await upsertChannelId(env.DB, CH2, NOW);
+        await upsertStreamsBatch(env.DB, [stream("two-1", "2026-11-10", CH2)], NOW);
+        const report = await runRecapJob(env, deps({ now: () => "2026-12-15T04:00:00.000Z", schedule: EARLY_YEAR }));
+        expect(await getResult(env.DB, "2026", CH2)).toBeNull();
+        expect(report.periods.find((p) => p.id === "2026")).toEqual({ id: "2026", state: "open", action: "kept", channels: 0, published: false });
+        expect(await listResults(env.DB, "2026")).toEqual(results);
+        expect(await getPeriodRow(env.DB, "2026")).toEqual(row); // its rules, and when it was computed
+
+        // Another channel's preference change rewrites the index from D1, and the year still lists the channels it was published with.
+        const changed = "2026-12-16T04:00:00.000Z";
+        await savePrefs(env.DB, { channelId: CH, hold: false, optedOut: false, hiddenCards: ["calendar"] }, changed);
+        await syncChannelPublication(env, CH, changed);
+        expect((await readIndex()).generated_at).toBe(changed);
+        expect(await listed()).toEqual(published);
+      });
+      it("keeps a published early year as it was published while its January recheck is unfinished", async () => {
+        const row = await getPeriodRow(env.DB, "2026");
+        const results = await listResults(env.DB, "2026");
+
+        // A channel that joins after the release, with a session before the cutoff.
+        await upsertChannelId(env.DB, CH2, NOW);
+        await upsertStreamsBatch(env.DB, [stream("two-1", "2026-11-10", CH2)], NOW);
+        // 2027-01-04 00:00 Taipei: the year is due, but with no call to spend its recheck covers none of its ids, so it stays open.
+        const report = await runRecapJob(env, deps({ now: () => "2027-01-03T16:00:00.000Z", schedule: { ...EARLY_YEAR, recheckMaxCallsPerRun: 0 } }));
+        expect(report.periods.find((p) => p.id === "2026")).toEqual({
+          id: "2026", state: "open", action: "rechecking", channels: 0, published: false, recheck: { done: false, checked: 0, missing: 0 },
+        });
+        expect(await getResult(env.DB, "2026", CH2)).toBeNull();
+        expect(await listResults(env.DB, "2026")).toEqual(results);
+        expect(await getPeriodRow(env.DB, "2026")).toEqual(row); // its rules, and when it was computed
+      });
+      it("keeps a published early year's public copy and index as they are when it freezes", async () => {
+        const object = await readText(YEAR_OBJECT);
+        const index = await readText(RECAP_INDEX_KEY);
+        // 2027-01-04 00:00 Taipei: 72 hours after 2026-12-31 ended. The stub answers every id, so the year's recheck finishes in this run.
+        const frozen = "2027-01-03T16:00:00.000Z";
+        const report = await runRecapJob(env, deps({ now: () => frozen, schedule: EARLY_YEAR }));
+        expect(report.periods.find((p) => p.id === "2026")).toMatchObject({ state: "frozen", action: "frozen", published: false, recheck: { done: true } });
+        expect(await getPeriodRow(env.DB, "2026")).toMatchObject({ state: "frozen", frozenAt: frozen, publishedAt: RELEASED });
+        expect((await getResult(env.DB, "2026", CH))!.document.period).toMatchObject({ to: "2026-12-31", state: "frozen" });
+        // A year is not published when it freezes: its public copy and the index stay at 11/30 until the operator publishes it again.
+        expect(await readText(YEAR_OBJECT)).toBe(object);
+        expect(await readText(RECAP_INDEX_KEY)).toBe(index);
+      });
+      it("recomputes a published early year to its cutoff and republishes it", async () => {
+        // A session before the cutoff that the release did not count. The one on 12/05 stays out.
+        await upsertStreamsBatch(env.DB, [{ ...octStream, videoId: "nov-20", actualStart: "2026-11-20T12:00:00Z", actualEnd: "2026-11-20T14:00:00Z" }], NOW);
+        const recomputed = "2026-12-15T04:00:00.000Z";
+        const report = await recomputePeriod(env, deps({ now: () => recomputed, schedule: EARLY_YEAR }), "2026", { recheck: true });
+        expect(report).toMatchObject({ done: true, state: "open", channels: 1, published: true, recheck: { done: true } });
+        expect(await getPeriodRow(env.DB, "2026")).toMatchObject({ state: "open", publishedAt: RELEASED });
+        const { document } = (await getResult(env.DB, "2026", CH))!;
+        expect(document).toMatchObject({ generated_at: recomputed, period: { to: "2026-11-30", state: "open" }, totals: { sessions: 14 } });
+        expect(JSON.parse(await readText(YEAR_OBJECT))).toEqual(document);
+        expect((await readIndex()).periods.find((p) => p.id === "2026")).toMatchObject({ from: "2026-01-01", to: "2026-11-30" });
+      });
     });
   });
 
@@ -288,7 +401,7 @@ describe("runRecapJob", () => {
 
   describe("the run's log line (R23)", () => {
     it("is one JSON line: busy, the names, and each period's action, state, recheck counts and publication", async () => {
-      await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule: { ...RECAP_SCHEDULE, autoPublishMonthsFrom: "2026-10" } }));
+      await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule: { ...NO_EARLY_YEARS, autoPublishMonthsFrom: "2026-10" } }));
       expect(logged()).toEqual([{
         message: "recap run", busy: false, namesUpdated: true, periods: [
           { id: "2026", action: "computed", state: "open", published: false },
@@ -396,7 +509,7 @@ describe("recomputePeriod", () => {
     expect((await getResult(env.DB, "2026-10", CH))!.document.totals.sessions).toBe(7);
   });
   it("recomputes a frozen period as frozen, and rewrites its public objects when it is published", async () => {
-    await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule: { ...RECAP_SCHEDULE, autoPublishMonthsFrom: "2026-10" } }));
+    await runRecapJob(env, deps({ now: () => FREEZE_DUE, schedule: { ...NO_EARLY_YEARS, autoPublishMonthsFrom: "2026-10" } }));
     await upsertStream(env.DB, lateStream, NOW);
     expect(await recomputePeriod(env, deps({ now: () => LATER }), "2026-10", { recheck: false })).toEqual({ done: true, state: "frozen", channels: 1, published: true });
     expect(await getPeriodRow(env.DB, "2026-10")).toMatchObject({ state: "frozen", frozenAt: FREEZE_DUE, computedAt: LATER, publishedAt: FREEZE_DUE });
@@ -473,7 +586,7 @@ describe("recomputePeriod", () => {
       await upsertStreamsBatch(env.DB, Array.from({ length: 60 }, (_, i) => stream(`bulk-${String(i).padStart(2, "0")}`, "2026-10-15")), NOW);
       const asked: string[][] = [];
       const small = deps({
-        now: () => BEFORE_FREEZE, schedule: { ...RECAP_SCHEDULE, recheckMaxCallsPerRun: 1 },
+        now: () => BEFORE_FREEZE, schedule: { ...NO_EARLY_YEARS, recheckMaxCallsPerRun: 1 },
         fetchVideoDetails: async (ids) => { asked.push(ids); return ids.map(video); },
       });
 
@@ -496,7 +609,7 @@ describe("recomputePeriod", () => {
       await runRecapJob(env, deps({ now: () => FREEZE_DUE }));
       await upsertStreamsBatch(env.DB, Array.from({ length: 60 }, (_, i) => stream(`bulk-${String(i).padStart(2, "0")}`, "2026-10-15")), NOW);
       const before = await getResult(env.DB, "2026-10", CH);
-      const small = deps({ now: () => LATER, schedule: { ...RECAP_SCHEDULE, recheckMaxCallsPerRun: 1 } });
+      const small = deps({ now: () => LATER, schedule: { ...NO_EARLY_YEARS, recheckMaxCallsPerRun: 1 } });
       expect(await recomputePeriod(env, small, "2026-10", { recheck: true })).toMatchObject({ done: false, state: "frozen", channels: 0 });
       expect(await getResult(env.DB, "2026-10", CH)).toEqual(before);
       expect(await getPeriodRow(env.DB, "2026-10")).toMatchObject({ state: "frozen", frozenAt: FREEZE_DUE, computedAt: FREEZE_DUE });

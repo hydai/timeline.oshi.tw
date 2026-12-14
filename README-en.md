@@ -117,7 +117,7 @@ Preview without credentials using fictional data: run `NEXT_PUBLIC_SNAPSHOT_URL=
 The Worker builds each VTuber's monthly and yearly stream recaps and publishes them to R2.
 
 1. Apply all D1 migrations, including `0005_recap.sql` (`npm run db:migrate:remote`), **before** `npm run deploy`. Deploying does not apply migrations, and without the `recap_dirty` table every Twitch consent withdrawal fails.
-2. The daily recap cron runs at 04:40 Taipei (`40 20 * * *` UTC). 72 hours after a period ends, it rechecks the period's videos with YouTube, then freezes the period. After that, the cron recomputes it only for a channel whose Twitch consent is withdrawn.
+2. The daily recap cron runs at 04:40 Taipei (`40 20 * * *` UTC). 72 hours after a period ends, it rechecks the period's videos with YouTube, then freezes the period. After that, the cron recomputes it only for a channel whose Twitch consent is withdrawn. A year published early is likewise recomputed only for such a channel from its publication until it freezes.
 3. Months 2026-10 to 2026-12, and every year, are published by hand. Months from 2027-01 publish automatically when they freeze. A failed automatic publish is logged with the period and its remedy; the month stays frozen and unpublished until `POST /recap/publish?period=…`.
 
 Operator endpoints take `X-Trigger-Token`; `period` is `YYYY` or `YYYY-MM`:
@@ -125,7 +125,7 @@ Operator endpoints take `X-Trigger-Token`; `period` is `YYYY` or `YYYY-MM`:
 ```text
 POST /recap/run                              run the daily job now
 POST /recap/recompute?period=…[&recheck=1]   recompute one period; recheck=1 rechecks YouTube first and answers 202 until done (send it again to go on)
-POST /recap/publish?period=…                 publish a frozen period
+POST /recap/publish?period=…                 publish a frozen period, or an open year counted to the end of a frozen month
 POST /recap/unpublish?period=…               take a period off R2
 GET  /recap/result?period=…[&channel=…]      stored results with hidden cards removed, published or not
 POST /recap/prefs                            a channel's hold, opt-out and hidden cards
@@ -134,8 +134,9 @@ POST /recap/prefs                            a channel's hold, opt-out and hidde
 `POST /recap/prefs` takes `{ "channelId": "UC…", "hold": true, "optOut": false, "hiddenCards": ["calendar"] }`. Give at least one of the three settings; omitted ones keep their stored values, and `hiddenCards: []` shows every card again.
 
 - Removals, holds, opt-outs and hidden cards take up to 5 minutes to leave CDN/browser caches.
-- Opting back in does not restore frozen periods: recompute each with `POST /recap/recompute?period=…`.
-- Recomputing a published period republishes it, including channels onboarded since it froze.
+- Opting back in does not restore frozen periods, nor a year published early: recompute each with `POST /recap/recompute?period=…`.
+- Recomputing a published period republishes it, including channels onboarded since it froze, or, for a year published early, since it was published.
+- When a year published early freezes, D1 holds the whole year while the public copy still ends at the cutoff, until the year is republished. In between, a hold, an opt-out, hidden cards, a Twitch consent withdrawal or publishing another period rewrites the index from D1, listing the whole year's dates and channels onboarded since the year was published. Once it freezes, finish the release check and republish the year soon, change no settings meanwhile, and publish other periods after the year.
 - A change to [`worker/seed/recap-overrides.json`](worker/seed/recap-overrides.json) needs a deploy, then a recompute of the affected periods.
 
 ### Frontend (`web/`)
