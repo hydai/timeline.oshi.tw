@@ -7,7 +7,7 @@ import { indexRosterByYoutubeId, type TwVtuber } from "../twvtuber";
 import type { RecapSchedule } from "./config";
 import { computeChannelDocuments } from "./document";
 import type { RecapOverrides } from "./overrides";
-import { isFreezeDue, listStartedPeriods, parsePeriodId, periodStartMs, RecapInputError } from "./period";
+import { countedPeriod, isFreezeDue, listStartedPeriods, parsePeriodId, periodStartMs, RecapInputError } from "./period";
 import { publishPeriod, syncChannelPublication } from "./publish";
 import { IDS_PER_CALL, recheckPeriod, type RecheckResult } from "./recheck";
 import {
@@ -118,6 +118,11 @@ interface ResultRow { channelId: string; document: RecapDocument; anomalies: str
  * results of those periods. `channelIds` limits the computation, and the replacement, to those channels. Returns
  * how many channels got a document in each period. The period rows must exist (`ensurePeriodRows`).
  *
+ * An open year that the schedule's `earlyYears` lists is counted to its cutoff, and its documents carry that day as
+ * the `to` of their period. Any other target is counted whole. The daily run, an operator's recompute and the recompute
+ * after a Twitch withdrawal all come through here, so this is the one place the cutoff is applied. The results are
+ * keyed by the period's id, which counting does not change.
+ *
  * Every channel is loaded and computed before anything is stored, and an error from any of them rejects the
  * call. Do not catch it per channel: `replaceResults` removes the stored result of each in-scope channel that
  * has no new row, so a channel that failed and was skipped would lose the results it has.
@@ -130,6 +135,7 @@ export async function computePeriods(
   channelIds?: string[],
 ): Promise<Map<string, number>> {
   if (targets.length === 0) return new Map();
+  const counted = targets.map(({ period, state }): PeriodTarget => ({ period: countedPeriod(period, state, deps.schedule.earlyYears), state }));
   const channels = await listEnabledChannels(env.DB);
   const snapshot = await readSnapshot(env.DATA_PUBLIC);
   const names = await listRecapNames(env.DB);
@@ -137,22 +143,22 @@ export async function computePeriods(
   const only = channelIds === undefined ? null : new Set(channelIds);
   const context = { cutoffDate: taipeiDate(Date.parse(nowIso)), overrides: deps.overrides, generatedAt: nowIso };
 
-  const rows = new Map<string, ResultRow[]>(targets.map(({ period }) => [period.id, []]));
+  const rows = new Map<string, ResultRow[]>(counted.map(({ period }) => [period.id, []]));
   for (const channel of channels) {
     const id = channel.channel_id;
     if ((only !== null && !only.has(id)) || prefs.get(id)?.optedOut) continue;
     const input = await loadChannelRecapInput(env.DB, channel, {
       snapshotChannel: snapshot?.channels[id], twvtuberName: names.get(id), overrides: deps.overrides,
     });
-    const documents = computeChannelDocuments(input, targets, context);
-    for (const { period } of targets) {
+    const documents = computeChannelDocuments(input, counted, context);
+    for (const { period } of counted) {
       const computed = documents.get(period.id);
       if (computed) rows.get(period.id)?.push({ channelId: id, document: computed.document, anomalies: computed.anomalies });
     }
   }
 
   const counts = new Map<string, number>();
-  for (const { period } of targets) {
+  for (const { period } of counted) {
     const periodRows = rows.get(period.id) ?? [];
     await replaceResults(env.DB, period.id, periodRows, nowIso, channelIds ?? "all");
     counts.set(period.id, periodRows.length);

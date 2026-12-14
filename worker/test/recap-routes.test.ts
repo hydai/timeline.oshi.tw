@@ -43,7 +43,7 @@ const deps = (over: Partial<RecapDeps> = {}): RecapDeps => ({
   fetchVideoDetails: async (ids) => ids.map(video),
   now: () => LATER,
   overrides: EMPTY_OVERRIDES,
-  schedule: RECAP_SCHEDULE,
+  schedule: { ...RECAP_SCHEDULE, earlyYears: {} },
   ...over,
 });
 
@@ -345,7 +345,7 @@ describe("POST /recap/recompute", () => {
 
   describe("a recheck that does not finish in one run", () => {
     const bulk = Array.from({ length: 60 }, (_, i) => stream(`bulk-${String(i).padStart(2, "0")}`, "2026-10-15"));
-    const small = { schedule: { ...RECAP_SCHEDULE, recheckMaxCallsPerRun: 1 } };
+    const small = { schedule: { ...RECAP_SCHEDULE, earlyYears: {}, recheckMaxCallsPerRun: 1 } };
 
     it("answers 202 with done false and computes nothing, and the next call resumes and answers 200", async () => {
       await upsertStreamsBatch(env.DB, bulk, NOW);

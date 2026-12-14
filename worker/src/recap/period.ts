@@ -1,6 +1,6 @@
 import { addDays, taipeiDate, taipeiMidnightMs } from "../time";
 import type { RecapSchedule } from "./config";
-import type { Period } from "./types";
+import type { Period, PeriodState } from "./types";
 
 /** Input the recap code refuses, such as a period id that is not `YYYY` or `YYYY-MM`. */
 export class RecapInputError extends Error {
@@ -28,6 +28,17 @@ export function parsePeriodId(id: string): Period {
     return { id, kind: "month", from: `${id}-01`, to: `${id}-${last}` };
   }
   throw new RecapInputError("Period id must be YYYY or YYYY-MM");
+}
+
+/**
+ * The period a document is computed for: an open year that `earlyYears` lists, from its first day to the cutoff given
+ * there, and anything else, a frozen year and every month, whole. Only the computation takes this period: the freeze
+ * and the recheck keep the real one from `parsePeriodId`, or the year would fall due 72 hours after its cutoff and
+ * freeze without the months after it.
+ */
+export function countedPeriod(period: Period, state: PeriodState, earlyYears: Readonly<Record<string, string>>): Period {
+  const to = period.kind === "year" && state === "open" ? earlyYears[period.id] : undefined;
+  return to === undefined ? period : { ...period, to };
 }
 
 /** The first instant of the period. */

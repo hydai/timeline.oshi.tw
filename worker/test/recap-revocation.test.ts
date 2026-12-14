@@ -43,7 +43,7 @@ const deps = (over: Partial<RecapDeps> = {}): RecapDeps => ({
   fetchVideoDetails: async (ids) => ids.map(video),
   now: () => NOW,
   overrides: EMPTY_OVERRIDES,
-  schedule: RECAP_SCHEDULE,
+  schedule: { ...RECAP_SCHEDULE, earlyYears: {} },
   ...over,
 });
 
