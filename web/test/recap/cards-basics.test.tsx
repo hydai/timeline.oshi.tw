@@ -20,7 +20,7 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { bookendsView, coverView, teaseView, totalsView } from "@/lib/recap/views/basics";
 import { highlightView } from "@/lib/recap/views/highlight";
 import { cardViews, summaryView } from "@/lib/recap/views/labels";
-import { NAME_22, NAME_BEYOND, monthDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
+import { NAME_22, NAME_BEYOND, monthDocument, partialYearDocument, recapContext, recapIndex, twitch, yearDocument, youtube } from "../fixtures/recap";
 import { expectOnlyRolesAndFixedColours, sizeOf, sizesIn, stubBrowser, styleSizesIn } from "./card-helpers";
 import { BANNED_WORDS } from "./copy-guard";
 import { breaksBeforeHeld, byWholeText, textsOf } from "./text-queries";
@@ -433,8 +433,9 @@ describe("the cover card", () => {
     expect(page.classes).toContain("min-w-[150px]");
     expect(page.classes).toContain("max-w-[232px]");
     expect(page.classes).not.toMatch(/(^|\s)w-\[/);
-    // The width is the screen's height less what the rest of the cover takes (452 px: the bars, the paddings, the title, the note, the links
-    // and the hint), over the picture's height-to-width ratio (1.1776), and the frame's 18 px. A screen of 360 x 640 leaves (640 - 452) / 1.1776 + 18.
+    // The width is the screen's height less what the rest of the cover takes (452 px: the bars, the paddings, the title, a note of one line,
+    // the links and the hint), over the picture's height-to-width ratio (1.1776), and the frame's 18 px. A screen of 360 x 640 leaves
+    // (640 - 452) / 1.1776 + 18.
     expect(calcAt(page.inline, 640)).toBeCloseTo(177.65, 1);
     expect(calcAt(page.inline, 667)).toBeCloseTo(200.57, 1);
     expect(calcAt(page.inline, 660)).toBeCloseTo(194.63, 1);
@@ -450,6 +451,30 @@ describe("the cover card", () => {
     expect(Number(post![1])).toBeLessThan(232);
     expect(Number(post![1])).toBeGreaterThanOrEqual(150);
     expect(drawing("post").inline).toBe("");
+  });
+
+  // The 452 px that the rest of the page's cover takes hold a note of one line. A partial year's note says where its numbers stop, and takes
+  // two: its second line, 18 px (12 px at a leading of 1.5), is more than the 10 px that a cover with the number under the name has over, and
+  // on the data of 2026-11-30 such a cover ran 8 px past its card at 360 x 640, in Chromium and WebKit. So the second line asks the screen's
+  // height for its 18 px, like a name's second line, and the photo card gives that much up. A story and a post draw no note, and keep theirs.
+  it("leaves a partial year's note the room of its second line on the page, and draws the story and the post as before", () => {
+    const drawing = (doc: RecapDocument, mode: CardMode, name = "汐月ミナ") => {
+      doc.channel.displayName = name;
+      const { unmount } = render(<CoverCard view={coverView(recapContext(doc))} mode={mode} />);
+      const photo = screen.getByTestId("cover-photo");
+      const result = { classes: photo.className, inline: photo.style.width };
+      unmount();
+      return result;
+    };
+    expect(calcAt(drawing(partialYearDocument(), "page").inline, 640)).toBeCloseTo((640 - 452 - 18) / 1.1776 + 18, 1);
+    expect(calcAt(drawing(partialYearDocument(), "page").inline, 660)).toBeCloseTo((660 - 452 - 18) / 1.1776 + 18, 1);
+    expect(calcAt(drawing(partialYearDocument(), "page", NAME_22).inline, 640)).toBeCloseTo((640 - 468 - 18) / 1.1776 + 18, 1);
+    // A whole year keeps the room of one line.
+    expect(calcAt(drawing(yearDocument(), "page").inline, 640)).toBeCloseTo(177.65, 1);
+    for (const mode of ["story", "post"] as const) {
+      expect(drawing(partialYearDocument(), mode), mode).toEqual(drawing(yearDocument(), mode));
+      expect(drawing(partialYearDocument(), mode, NAME_22), mode).toEqual(drawing(yearDocument(), mode, NAME_22));
+    }
   });
 
   // The review of Task 15: WebKit draws a whole image at low resolution when anything in it has a box-shadow, so the frame of the

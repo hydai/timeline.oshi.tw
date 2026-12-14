@@ -14,8 +14,8 @@ import { PaletteAvatar } from "./PaletteAvatar";
  * between the bars on a screen as short as 640 px: the photo card is as tall as its width says (the picture is 214 : 252, and the face row
  * under it has the name), and the rest of the card takes 452 px of the screen's height with the bars and the paddings of the deck. That
  * leaves 24 px over for a name that shares its line with the number, and 10 px for one that has the number under it, a line of 14 px
- * (measured in Chromium 151 at 360 x 640, 375 x 667 and 390 x 660: 24.5 and 10.2). A frame is a picture of fixed size, so its width is a
- * fixed one (an image holds no unit of the viewport).
+ * (measured in Chromium 151 at 360 x 640, 375 x 667 and 390 x 660: 24.5 and 10.2). That is with a note of one line: a note of two asks for
+ * the second line's room (NOTE_LINE). A frame is a picture of fixed size, so its width is a fixed one (an image holds no unit of the viewport).
  *
  * A name that takes a second line (`long`, see NAME_SIZE) asks for 16 px more of the screen's height on the page: its second line, at the
  * smaller size, is 17.5 px, with the number under it, and that leaves 14 px over (measured with names of the longest published shape).
@@ -30,9 +30,17 @@ const PHOTO_WIDTH: Record<CardMode, Record<"full" | "long", string>> = {
 
 /**
  * What the rest of the page's cover takes of the screen's height, in px: the bars and the paddings of the deck, the face row under the picture,
- * the title, the note, the links and the hint. The photo card is given what is left. A name that takes a second line asks for 16 px more.
+ * the title, a note of one line, the links and the hint. The photo card is given what is left. A name that takes a second line asks for 16 px
+ * more, and so does a note that takes a second line, for NOTE_LINE.
  */
 const RESERVED_HEIGHT: Record<"full" | "long", number> = { full: 452, long: 452 + 16 };
+
+/**
+ * A line of the page's note: 12 px at a leading of 1.5. A partial year's note says where its numbers stop, and takes a second line
+ * (CoverView.noteLines). Its 18 px are more than the 10 px over that a cover has with the number under the name: on the data counted to
+ * 2026-11-30, such covers ran 8 px past their card at 360 x 640 (measured in Chromium and WebKit) until the second line asked for its room.
+ */
+const NOTE_LINE = 18;
 
 /** How much taller the picture is than it is wide, 252 : 214 in the mockup, as the number that turns a height into a width: 1.1776. */
 const PICTURE_RATIO = 1.1776;
@@ -45,7 +53,8 @@ const FRAME_WIDTH = 18;
  * round it. It is set inline: Tailwind reads a class from the source as it is spelled, and builds none from a template. The card is held to
  * 150 px at the least and to the mockup's 232 at the most by the classes of PHOTO_WIDTH.
  */
-const pageWidth = (fit: "full" | "long"): string => `calc((100dvh - ${RESERVED_HEIGHT[fit]}px) / ${PICTURE_RATIO} + ${FRAME_WIDTH}px)`;
+const pageWidth = (fit: "full" | "long", noteLines: CoverView["noteLines"]): string =>
+  `calc((100dvh - ${RESERVED_HEIGHT[fit] + (noteLines - 1) * NOTE_LINE}px) / ${PICTURE_RATIO} + ${FRAME_WIDTH}px)`;
 
 /**
  * The size of the VTuber's name, by its width (nameTier). The page sets it in the browser's own text size, like the rest of its type, at
@@ -98,10 +107,11 @@ export function CoverCard({ view, mode }: { view: CoverView; mode: CardMode }) {
   const page = mode === "page";
   const tier = nameTier(view.name);
   const fit = tier === "full" ? "full" : "long";
+  const photoStyle = page ? { width: pageWidth(fit, view.noteLines) } : undefined;
   return (
     <div data-testid="cover" className="flex w-full flex-col items-center text-center">
       <div className={`relative ${PHOTO_GAP[mode]}`}>
-        <div data-testid="cover-photo" className={`relative -rotate-4 ${PHOTO_WIDTH[mode][fit]}`} style={page ? { width: pageWidth(fit) } : undefined}>
+        <div data-testid="cover-photo" className={`relative -rotate-4 ${PHOTO_WIDTH[mode][fit]}`} style={photoStyle}>
           <span data-testid="cover-plate" aria-hidden="true" className="absolute inset-[9px_-9px_-9px_9px] rounded-[20px] bg-recap-base" />
           <div data-testid="cover-frame" className={`relative rounded-[20px] p-[9px] ${HOLOGRAPHIC_FRAME}`}>
             <PaletteAvatar src={view.avatar} name={view.name} lazy={page} className="aspect-[214/252] rounded-[13px]" initialSize="text-[72px]" />
