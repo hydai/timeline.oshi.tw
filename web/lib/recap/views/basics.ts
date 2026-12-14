@@ -15,6 +15,11 @@ export interface CoverView extends CardBase {
   /** The period over what it is, on two lines: 「2026 年 11 月」 and 「直播回顧」. */
   period: readonly [string, string];
   coverage: string; note: string;
+  /**
+   * The lines that the note takes on the page, where it is 300 px wide at most, 25 em of its 12 px: one for a whole period's, and two for a
+   * partial year's, which says where its numbers stop. The page's cover leaves the photo card the height that the rest of it does not take.
+   */
+  noteLines: 1 | 2;
   linksHeading: string | null; links: { label: string; href: string }[]; hint: string;
 }
 
@@ -43,6 +48,7 @@ export function coverView(ctx: RecapContext): CoverView {
   const { doc } = ctx;
   const words = periodWords(doc.period);
   const { heading, links } = coverLinks(ctx, words.isMonth);
+  const partial = isPartialYear(doc.period);
   return {
     id: "cover", label: "封面", headline: words.title, shareLine: null,
     avatar: doc.channel.avatar,
@@ -51,9 +57,10 @@ export function coverView(ctx: RecapContext): CoverView {
     period: [words.name, "直播回顧"],
     coverage: coverageText(doc.coverage, doc.period),
     // A year is read as a whole one, so one that stops early says where.
-    note: isPartialYear(doc.period)
+    note: partial
       ? `數字算到 ${monthDay(doc.period.to)}，是 timeline.oshi.tw 自己算的，只算有收錄到的直播`
       : "數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播",
+    noteLines: partial ? 2 : 1,
     linksHeading: links.length > 0 ? heading : null,
     links,
     hint: "往上滑，一張一張看",

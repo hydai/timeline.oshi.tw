@@ -303,6 +303,16 @@ describe("the cover", () => {
     expect(soloCover.coverage).toBe("僅 YouTube · Twitch 未收錄");
     expect(soloCover.note).toBe("數字算到 11/30，是 timeline.oshi.tw 自己算的，只算有收錄到的直播");
   });
+
+  // The page's cover gives its photo card the height that the rest of the cover leaves, and the rest holds the note in the lines that the view
+  // says it takes: a partial year's note, which says where its numbers stop, is longer than its 300 px, and the whole period's is not.
+  it("says that a partial year's note takes two lines, and a whole year's and a month's one", () => {
+    expect(coverView(recapContext(partialYearDocument(), partialYearIndex())).noteLines).toBe(2);
+    const late = partialYearDocument(); late.coverage = { youtube: { from: "2026-03-02" }, twitch: null, twitchAccountNotCovered: true };
+    expect(coverView(recapContext(late, partialYearIndex())).noteLines).toBe(2);
+    expect(coverView(recapContext()).noteLines).toBe(1);
+    expect(coverView(recapContext(monthDocument())).noteLines).toBe(1);
+  });
 });
 
 describe("the tease", () => {
