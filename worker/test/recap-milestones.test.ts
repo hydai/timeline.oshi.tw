@@ -3,6 +3,7 @@ import { streamRef } from "../src/recap/metrics";
 import { crossesNewYear, lifetimeOf, milestonesOf } from "../src/recap/milestones";
 import { parsePeriodId } from "../src/recap/period";
 import { buildSessions } from "../src/recap/sessions";
+import type { Period } from "../src/recap/types";
 import { addDays } from "../src/time";
 import { channelInput, rec } from "./recap-helpers";
 
@@ -214,5 +215,14 @@ describe("crossesNewYear", () => {
     const y2027 = parsePeriodId("2027");
     expect(crossesNewYear(buildSessions([rec("a", "2027-01-01 00:00", "2027-01-01 02:00")]), y2027)).toBe(false);
     expect(crossesNewYear(buildSessions([rec("b", "2027-12-31 23:00", "2028-01-01 01:00")]), y2027)).toBe(true);
+  });
+
+  it("judges New Year at the end of the real year when the year is counted to an earlier day", () => {
+    const early: Period = { id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30" };
+    // 11/30 23:30 to 12/1 01:00 runs past the day the year is counted to, but not past New Year.
+    expect(crossesNewYear(buildSessions([rec("a", "2026-11-30 23:30", "2026-12-01 01:00")]), early)).toBe(false);
+    // A stream live at 2027-01-01 00:00 still crosses it.
+    // It starts after the counted period on purpose: live at New Year and not at 12/1 00:00, it tells which instant is tested.
+    expect(crossesNewYear(buildSessions([rec("b", "2026-12-31 23:30", "2027-01-01 01:00")]), early)).toBe(true);
   });
 });
