@@ -1,7 +1,7 @@
 // The view models of the cover, the tease, the total hours and the first and last streams (UI §6.1, §6.2 and §6.6, spec §7.2 to §7.4, §7.8).
 // Each holds every string and chart value its card shows, so the page, the share images and the share text cannot disagree. Each view
 // narrows `id` to its own card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do.
-import { coverageText, daysAndHours, formatCount, monthDay, taipeiDate, totalHours, wholeHours } from "../format";
+import { coverageText, daysAndHours, formatCount, isPartialYear, monthDay, taipeiDate, totalHours, wholeHours } from "../format";
 import type { StreamRef } from "../types";
 import {
   channelPeriods, periodWords, recapPath, streamItem,
@@ -50,7 +50,10 @@ export function coverView(ctx: RecapContext): CoverView {
     no: words.no,
     period: [words.name, "直播回顧"],
     coverage: coverageText(doc.coverage, doc.period),
-    note: "數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播",
+    // A year is read as a whole one, so one that stops early says where.
+    note: isPartialYear(doc.period)
+      ? `數字算到 ${monthDay(doc.period.to)}，是 timeline.oshi.tw 自己算的，只算有收錄到的直播`
+      : "數字是 timeline.oshi.tw 自己算的，只算有收錄到的直播",
     linksHeading: links.length > 0 ? heading : null,
     links,
     hint: "往上滑，一張一張看",

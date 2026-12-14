@@ -12,8 +12,8 @@ export interface RecapContext { doc: RecapDocument; period: RecapPeriod; index: 
 
 /**
  * What a period is called, so a year and a month read the same way on every card, share image and preview (UI §10, §12).
- * A year's recap goes public the following January, so these words name the period (「這一年」, 「2026」) and none of
- * them leans on the current year.
+ * A year's recap goes public the following January, or sooner and counted only to the day its `to` gives (`isPartialYear`), so these words
+ * name the period (「這一年」, 「2026」) and none of them leans on the current year.
  */
 export interface PeriodWords {
   isMonth: boolean;

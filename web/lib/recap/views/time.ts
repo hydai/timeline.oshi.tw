@@ -268,9 +268,10 @@ export interface StampBookView extends CardBase {
 
 /**
  * The stamp book of a year. The days come from the dates that `dayMinutes` runs over, which start at the period's first day, and a row is each
- * month they run through: twelve for a year, which the Worker always runs from 1/1 to 12/31. A day has the marks of a stamp card's day (dayMarks)
- * and is covered from `coverage.youtube.from`. The busiest month is the month with the most sessions (busiestMonthOf), and its sentence has
- * Twitch's late start after it (twitchNote); a document without the months' counts has neither, and an empty table.
+ * month they run through: twelve for a year that runs to 12/31, and for one that stops early at its `to` only the months up to it, eleven to 11/30.
+ * A day has the marks of a stamp card's day (dayMarks) and is covered from `coverage.youtube.from`. The busiest month is the month with the most
+ * sessions (busiestMonthOf), and its sentence has Twitch's late start after it (twitchNote); a document without the months' counts has neither, and
+ * an empty table.
  */
 export function stampBookView(ctx: RecapContext): StampBookView {
   const { doc } = ctx;

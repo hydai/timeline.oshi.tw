@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { BOTH_SEGMENT_MIN_SHARE, TYPICAL_START_MIN_SHARE } from "@/lib/recap/config";
 import { taipeiDate } from "@/lib/recap/format";
 import type { BadgeId, RecapDocument } from "@/lib/recap/types";
-import { RULES, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { RULES, partialYearDocument, partialYearIndex, recapIndex, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 
-// The two other years of the fictional 汐月ミナ (release 2, Task 1): her year at the edges of what the year's cards draw, and a debut year. Each is
-// the 2026 recap (`yearDocument`) with the changes that the plan lists, and every expected value below is written out by hand from that list.
+// The three other years of the fictional 汐月ミナ: her year at the edges of what the year's cards draw and a debut year (release 2, Task 1), and her
+// year as it is published early, counted to 11/30. Each is the 2026 recap (`yearDocument`) with the changes that the plan lists, and every expected
+// value below is written out by hand from that list.
 // The edge year follows the Worker's rules wherever a label is derived from numbers that the document carries (what a hidden card takes with
 // it, a badge's tier, what 全天候 means, which thresholds exist), so that its labels and its numbers agree. Its blocks do not add up with each
 // other in other ways (its totals count 400 sessions, the months of its calendar 170): a view reads its own block.
@@ -172,5 +173,79 @@ describe("the debut year", () => {
     ]);
 
     expectAsInTheYear(doc, ["version", "generated_at", "period", "channel", "coverage", "totals", "rhythm", "calendar", "records", "last", "songs", "growth", "summary"]);
+  });
+});
+
+// The year as it is published early, counted to 11/30 (the early year): the 2026 recap (`yearDocument`) without December. Its numbers are still the
+// whole year's, so what is pinned here is what it says about where it stops.
+
+/** Every date that a document holds, in Taipei: the days it writes as dates, and the day that each of its instants falls on. */
+function datesIn(value: unknown): string[] {
+  if (typeof value === "string") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return [value];
+    return /^\d{4}-\d{2}-\d{2}T/.test(value) ? [taipeiDate(value)] : [];
+  }
+  if (Array.isArray(value)) return value.flatMap(datesIn);
+  if (typeof value === "object" && value !== null) return Object.values(value).flatMap(datesIn);
+  return [];
+}
+
+/** The dates that a document counts: every date it holds but the day it was generated, which says when it was written and not what it covers. */
+const countedDates = (doc: RecapDocument): string[] => datesIn({ ...doc, generated_at: null });
+
+describe("the year counted to 11/30", () => {
+  it("is the year without December: open, to 11/30, with 334 days over eleven months, and its last stream on 11/29", () => {
+    const doc = partialYearDocument();
+    const year = yearDocument();
+
+    expect(doc.generated_at).toBe("2026-12-14T04:00:00Z");
+    expect(doc.period).toEqual({ id: "2026", kind: "year", from: "2026-01-01", to: "2026-11-30", tz: "Asia/Taipei", state: "open" });
+
+    // The calendar keeps the days of 1/1 to 11/30 and the counts of the first eleven months; the streak is in March.
+    expect(doc.calendar!.dayMinutes).toHaveLength(334);
+    expect(doc.calendar!.dayMinutes).toEqual(year.calendar!.dayMinutes.slice(0, 334));
+    expect(doc.calendar!.byMonth).toHaveLength(11);
+    expect(doc.calendar!.byMonth).toEqual(year.calendar!.byMonth!.slice(0, 11));
+    expect(doc.calendar!.streak).toEqual(year.calendar!.streak);
+
+    // Her last stream is on 11/29, in the evening, and not the year's 跨年 stream on Twitch.
+    expect(doc.last).toEqual({
+      id: "minaLast011", platform: "youtube", title: "【雜談】十一月的最後一場", start: "2026-11-29T12:00:00Z", end: "2026-11-29T14:12:00Z", minutes: 132,
+      url: "https://www.youtube.com/watch?v=minaLast011", thumbnail: "https://i.ytimg.com/vi/minaLast011/hqdefault.jpg",
+    });
+    expect(taipeiDate(doc.last!.start)).toBe("2026-11-29");
+
+    // The windows of the platforms and of the archetype end where the numbers do, and start where they did.
+    expect(doc.platforms).toEqual({ ...year.platforms, window: { from: "2026-10-01", to: "2026-11-30" } });
+    expect(doc.archetype).toEqual({ ...year.archetype, window: { from: "2026-10-01", to: "2026-11-30" } });
+
+    expectAsInTheYear(doc, ["version", "channel", "cards", "coverage", "totals", "rhythm", "records", "first", "content", "songs", "milestones", "lifetime", "growth", "badges", "summary"]);
+  });
+
+  // The whole year's document has dates in December (its last stream, the windows of its platforms and of its archetype), so the scan can tell the two apart.
+  it("holds no date after 11/30, except the day it was generated", () => {
+    const dates = countedDates(partialYearDocument());
+    expect(dates.length).toBeGreaterThan(20);
+    expect(dates.filter((date) => date > "2026-11-30")).toEqual([]);
+    expect(countedDates(yearDocument()).filter((date) => date > "2026-11-30")).not.toEqual([]);
+  });
+});
+
+describe("the index while the year is counted to 11/30", () => {
+  it("lists the year first, to 11/30 and published on 12/14, then November and October, and no December, in an index written on 12/14", () => {
+    const whole = recapIndex();
+    const index = partialYearIndex();
+    expect(index.periods.map(({ id, kind, from, to }) => [id, kind, from, to])).toEqual([
+      ["2026", "year", "2026-01-01", "2026-11-30"],
+      ["2026-11", "month", "2026-11-01", "2026-11-30"],
+      ["2026-10", "month", "2026-10-01", "2026-10-31"],
+    ]);
+    // Everything else is the index of the whole year's: it was written on 12/14, the year differs by its end and by the day it went out, and the
+    // months keep their dates.
+    expect(index).toEqual({
+      ...whole,
+      generated_at: "2026-12-14T04:00:00Z",
+      periods: [{ ...whole.periods[0]!, to: "2026-11-30", publishedAt: "2026-12-14T04:00:00Z" }, ...whole.periods.slice(2)],
+    });
   });
 });

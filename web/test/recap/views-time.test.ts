@@ -3,7 +3,7 @@ import {
   longestView, nightView, rhythmView, stampBookView, stampsView,
   type LongestView, type NightView, type RhythmView, type StampBookView, type StampDay, type StampsView,
 } from "@/lib/recap/views/time";
-import { NAME_22, monthDocument, recapContext, twitch, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { NAME_22, monthDocument, partialYearDocument, partialYearIndex, recapContext, twitch, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.3 to §6.5, §10 and §12 and from plan decisions 7, 8 and 9, so a
@@ -568,6 +568,29 @@ describe("the stamp book of a year", () => {
       { month: "2 月", sessions: "1 場", hours: "不到 1 小時" },
       { month: "3 月", sessions: "0 場", hours: "0 小時" },
     ]);
+  });
+
+  // A year counted to 11/30 has the days of 1/1 to 11/30 and the counts of its first eleven months, so its book has a row for each month it runs through
+  // and no row for December, and the table that a screen reader gets lists the same eleven.
+  it("a year counted to 11/30 has a stamp book of eleven rows, 1 月 to 11 月, and a table of eleven months", () => {
+    const view = stampBookView(recapContext(partialYearDocument(), partialYearIndex()));
+    expect(view.rows.map((row) => [row.month, row.label, row.days.length])).toEqual([
+      [1, "1 月", 31], [2, "2 月", 28], [3, "3 月", 31], [4, "4 月", 30], [5, "5 月", 31], [6, "6 月", 30],
+      [7, "7 月", 31], [8, "8 月", 31], [9, "9 月", 30], [10, "10 月", 31], [11, "11 月", 30],
+    ]);
+    expect(daysOf(view)).toHaveLength(334);
+    expect(daysOf(view)[0]!.date).toBe("2026-01-01");
+    expect(daysOf(view).at(-1)!.date).toBe("2026-11-30");
+    expect(view.table).toEqual([
+      { month: "1 月", sessions: "12 場", hours: "25 小時" }, { month: "2 月", sessions: "13 場", hours: "37 小時" },
+      { month: "3 月", sessions: "15 場", hours: "54 小時" }, { month: "4 月", sessions: "14 場", hours: "39 小時" },
+      { month: "5 月", sessions: "16 場", hours: "43 小時" }, { month: "6 月", sessions: "15 場", hours: "48 小時" },
+      { month: "7 月", sessions: "14 場", hours: "32 小時" }, { month: "8 月", sessions: "17 場", hours: "52 小時" },
+      { month: "9 月", sessions: "16 場", hours: "45 小時" }, { month: "10 月", sessions: "22 場", hours: "59 小時" },
+      { month: "11 月", sessions: "14 場", hours: "33 小時" },
+    ]);
+    // The busiest month and Twitch's late start are said from the eleven months, as they are from twelve.
+    expect(view).toMatchObject({ month: "10 月開得最多，有 22 場。", twitchNote: "Twitch 從 10/1 起才算進來。" });
   });
 
   // The Worker writes the counts of the months for every year (metrics.ts calendarOf). A document without them is drawn all the same: the dots

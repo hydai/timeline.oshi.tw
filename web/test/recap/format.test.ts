@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, formatTotalHours, fullDate, hoursPhrase, largestRemainder,
+  coverageText, daysAndHours, displayUrl, formatCount, formatHours1, formatTotalHours, fullDate, hoursPhrase, isPartialYear, largestRemainder,
   monthDay, monthDayWeekday, mondayIndex, shownTenths, signOffLateness, signOffParts, spokenHour, spokenSignOff, spokenSlot, spokenTime,
   sundayIndex, taipeiClock, taipeiDate, tenthsWords, totalHours, untilPhrase, weekdayName, wholeHours,
 } from "@/lib/recap/format";
 import type { Coverage, Period, StreamRef } from "@/lib/recap/types";
 import { SITE_URL } from "@/lib/site";
-import { twitch, youtube } from "../fixtures/recap";
+import { partialYearDocument, twitch, yearDocument, youtube } from "../fixtures/recap";
 
 // Every expected string is written out by hand from UI §6 and §12 and from plan decisions 9 and 10, so a test never
 // repeats the code it checks. Dates and clocks are Asia/Taipei (UTC+8). Every instant below is written in UTC, so
@@ -602,6 +602,60 @@ describe("coverageText", () => {
   it("reads a start before the period as covering all of it", () => {
     expect(coverageText(cov("2025-06-01", null), year)).toBe("YouTube 全年");
     expect(coverageText(cov("2025-06-01", "2025-12-01"), nov)).toBe("YouTube 和 Twitch 全月");
+  });
+
+  // Review Focus 4: a year counted only to 11/30 is not covered 「全年」, so a platform that starts with it says its first day. A later start and
+  // 「未收錄」 are written as in a whole year.
+  describe("in a year counted to 11/30", () => {
+    const early = partialYearDocument().period;
+
+    it.each([
+      ["YouTube and Twitch from different days", cov("2026-01-01", "2026-10-01"), "YouTube 1/1 起 · Twitch 10/1 起"],
+      ["both platforms from the first day", cov("2026-01-01", "2026-01-01"), "YouTube 和 Twitch 1/1 起"],
+      ["Twitch with no data and no account to mention", cov("2026-01-01", null), "YouTube 1/1 起"],
+      ["Twitch known and not covered", cov("2026-01-01", null, true), "僅 YouTube · Twitch 未收錄"],
+      ["YouTube from 3/2", cov("2026-03-02", "2026-10-01"), "YouTube 3/2 起 · Twitch 10/1 起"],
+      ["YouTube from 5/27 and Twitch known and not covered", cov("2026-05-27", null, true), "僅 YouTube 5/27 起 · Twitch 未收錄"],
+    ])("reads %s", (_name, coverage, expected) => {
+      expect(coverageText(coverage, early)).toBe(expected);
+    });
+
+    it("reads a start before the year as its first day", () => {
+      expect(coverageText(cov("2025-06-01", "2025-12-01"), early)).toBe("YouTube 和 Twitch 1/1 起");
+    });
+
+    it("still reads 「全年」 in the whole year, and 「全月」 in the month that ends on the same day", () => {
+      const whole = yearDocument();
+      expect(coverageText(whole.coverage, whole.period)).toBe("YouTube 全年 · Twitch 10/1 起");
+      expect(coverageText(cov("2026-11-01", "2026-11-01"), nov)).toBe("YouTube 和 Twitch 全月");
+    });
+  });
+});
+
+// A year is partial when its numbers stop before its last day. Only the end tells: the Worker counts an open year to the day it is published for,
+// and the same year, frozen, is published whole.
+describe("isPartialYear", () => {
+  const period = (id: string, kind: Period["kind"], from: string, to: string): Period => ({ id, kind, from, to });
+
+  it("is a year that ends before 12/31", () => {
+    expect(isPartialYear(period("2026", "year", "2026-01-01", "2026-11-30"))).toBe(true);
+    expect(isPartialYear(period("2026", "year", "2026-01-01", "2026-06-30"))).toBe(true);
+    expect(isPartialYear(period("2026", "year", "2026-01-01", "2026-12-30"))).toBe(true);
+  });
+
+  it("is not a year that ends on 12/31", () => {
+    expect(isPartialYear(period("2026", "year", "2026-01-01", "2026-12-31"))).toBe(false);
+  });
+
+  it("is never a month, whatever day the month ends on", () => {
+    expect(isPartialYear(period("2026-11", "month", "2026-11-01", "2026-11-30"))).toBe(false);
+    expect(isPartialYear(period("2026-12", "month", "2026-12-01", "2026-12-31"))).toBe(false);
+    expect(isPartialYear(period("2026-02", "month", "2026-02-01", "2026-02-28"))).toBe(false);
+  });
+
+  it("tells the period of each fixture", () => {
+    expect(isPartialYear(partialYearDocument().period)).toBe(true);
+    expect(isPartialYear(yearDocument().period)).toBe(false);
   });
 });
 

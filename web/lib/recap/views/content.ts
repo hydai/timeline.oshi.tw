@@ -2,7 +2,7 @@
 // value its card shows, so the page, the share images and the share text cannot disagree. Each view narrows `id` to its own
 // card, so a union of views narrows on `view.id`, which `CardBase`'s `DeckCardId` alone cannot do.
 import { BOOK_MIN_HEIGHT, BOTH_SEGMENT_MIN_SHARE, SEGMENT_LABEL_MIN_PERCENT } from "../config";
-import { formatCount, fullDate, hoursPhrase, largestRemainder, monthDay, tenthsWords, totalHours, wholeHours } from "../format";
+import { formatCount, fullDate, hoursPhrase, isPartialYear, largestRemainder, monthDay, tenthsWords, totalHours, wholeHours } from "../format";
 import type { Crossed, Highlight, Period, PlatformCount } from "../types";
 import { periodWords, streamLink, windowStart, type CardBase, type RecapContext, type StreamLink } from "./context";
 import { highlightText, type MedalWords } from "./highlight";
@@ -204,10 +204,12 @@ export function platformsView(ctx: RecapContext): PlatformsView {
   const coverage = startsLate && doc.coverage.twitch?.from === compared.from
     ? `Twitch 從 ${monthDay(compared.from)} 才開始收錄，所以只比這段。`
     : null;
-  // Twitch's numbers are the window's already, since its data starts there, so only YouTube's whole period needs a note.
+  // Twitch's numbers are the window's already, since its data starts there, so only YouTube's whole period needs a note. A year that stops early is not
+  // whole, so its note counts from the year's first day.
   const whole = doc.totals.byPlatform.youtube;
+  const ifCounted = isPartialYear(doc.period) ? `從 ${monthDay(doc.period.from)} 算的話，` : `整${words.isMonth ? "個月" : "年"}算的話，`;
   const year = startsLate
-    ? `整${words.isMonth ? "個月" : "年"}算的話，YouTube 播了 ${formatCount(whole.sessions)} 場、${hoursPhrase(whole.minutes)}。`
+    ? `${ifCounted}YouTube 播了 ${formatCount(whole.sessions)} 場、${hoursPhrase(whole.minutes)}。`
     : null;
 
   return {

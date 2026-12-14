@@ -119,7 +119,8 @@ export const BOOK_ROW_MS = 60;
 
 /**
  * When each of `rows` rows of the 集點冊 starts to stamp, in ms: the first at once and each 60 ms after the one before, every dot of a row
- * with it. A year has twelve, so the last starts at 660 ms and has landed by 840, within the 900 ms of spec §10.
+ * with it. A year that runs to 12/31 has twelve, so the last starts at 660 ms and has landed by 840, within the 900 ms of spec §10; one counted
+ * only to an earlier day has fewer, and lands sooner.
  */
 export function bookRowDelays(rows: number): number[] {
   return Array.from({ length: rows }, (_, row) => row * BOOK_ROW_MS);

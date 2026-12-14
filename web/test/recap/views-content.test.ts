@@ -5,7 +5,7 @@ import {
   type MilestonesView, type PlatformsView, type SeriesView,
 } from "@/lib/recap/views/content";
 import { BOOK_MIN_HEIGHT, SEGMENT_LABEL_MIN_PERCENT } from "@/lib/recap/config";
-import { monthDocument, recapContext, recapIndex, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
+import { monthDocument, partialYearDocument, partialYearIndex, recapContext, recapIndex, yearDebutDocument, yearDocument, yearEdgeDocument } from "../fixtures/recap";
 import { BANNED_WORDS, wordsOf } from "./copy-guard";
 
 // Every expected string is written out by hand from UI §6.7, §6.9, §6.10 and §12 and from plan decision 11, so a test never
@@ -341,6 +341,24 @@ describe("the platforms card", () => {
     expect(platformsView(recapContext(whole)).notes.year).toBeNull();
   });
 
+  // A year counted to 11/30 is not a whole year, so its note does not say 「整年」: it counts from the year's first day. The window ends on 11/30, where the
+  // platforms block ends it, and the note on Twitch is as it is in a whole year. The numbers are the fixture's, which keeps the whole year's totals.
+  it("counts from the first day, and not the whole year, in a year that stops early", () => {
+    const early = platformsView(recapContext(partialYearDocument(), partialYearIndex()));
+    expect(early).toMatchObject({
+      lead: "10 月起，汐月ミナ有", headline: "10 月起，四成的時間在 Twitch", total: "10/1 到 11/30 一共播了 151 小時",
+      notes: { coverage: "Twitch 從 10/1 才開始收錄，所以只比這段。", year: "從 1/1 算的話，YouTube 播了 164 場、449 小時。" },
+    });
+    expect(platformsView(recapContext()).notes.year).toBe("整年算的話，YouTube 播了 164 場、449 小時。");
+  });
+
+  it("has nothing to explain when the window of a year that stops early starts with the year", () => {
+    const early = partialYearDocument(); early.platforms!.window.from = "2026-01-01";
+    expect(platformsView(recapContext(early, partialYearIndex()))).toMatchObject({
+      lead: "2026 年，汐月ミナ有", headline: "這一年，四成的時間在 Twitch", total: "這一年一共播了 151 小時", notes: { coverage: null, year: null },
+    });
+  });
+
   // Spec §8.5: the legend has each platform's hours, which the card sets large and writes 「小時」 after, and its sessions; the bar has the percents,
   // so the legend has none. The hours are written as a total is (totalHours): whole, with a comma, and with a tenth under an hour.
   it("puts each platform's hours and sessions in the legend, and no percent", () => {
@@ -615,7 +633,7 @@ describe("the views as one union", () => {
 });
 
 describe("the words on these cards", () => {
-  const makers: [string, () => RecapDocument][] = [["a year", yearDocument], ["a month", monthWithBlocks]];
+  const makers: [string, () => RecapDocument][] = [["a year", yearDocument], ["a partial year", partialYearDocument], ["a month", monthWithBlocks]];
 
   it.each(makers)("keep to the third person and to words that are fair to the VTuber in %s", (_name, make) => {
     const ctx = recapContext(make());
@@ -629,11 +647,13 @@ describe("the words on these cards", () => {
     const both = yearDocument(); both.platforms!.bothMinutes = 600;
     const late = yearDocument(); late.platforms!.window.from = "2026-10-15";
     const whole = yearDocument(); whole.platforms!.window.from = "2026-01-01";
+    const partialLate = partialYearDocument(); partialLate.platforms!.window.from = "2026-10-15";
     const debut = yearDocument(); debut.milestones = [debutEntry()]; debut.lifetime!.crossed = [];
     const hours = yearDocument(); hours.milestones = []; hours.lifetime!.crossed = [crossedAt("hours", 2000, "2026-08-03")];
     const bare = yearDocument(); bare.milestones = [{ type: "anniversary", date: "2026-08-20", years: 3, stream: null }]; bare.lifetime = null;
     const views = [
       seriesView(recapContext(twitchOnly)), platformsView(recapContext(both)), platformsView(recapContext(late)), platformsView(recapContext(whole)),
+      platformsView(recapContext(partialLate, partialYearIndex())),
       milestonesView(recapContext(debut)), milestonesView(recapContext(hours)), milestonesView(recapContext(bare)),
     ];
     const words = views.flatMap(wordsOf);
