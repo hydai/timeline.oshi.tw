@@ -13,7 +13,7 @@ import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
-import { MINA_ID, NAME_22, recapIndex } from "../fixtures/recap";
+import { MINA_ID, NAME_22, partialYearIndex, recapIndex } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText } from "./text-queries";
 
@@ -42,6 +42,7 @@ const NO_MATCH = "找不到符合的 VTuber";
 const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
 const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
 const YEAR_PILL = "YouTube 全年 · Twitch 10/1 起";
+const PARTIAL_YEAR_PILL = "算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起";
 const MONTH_PILL = "YouTube 和 Twitch 全月";
 
 const taipei = (iso: string) => Date.parse(`${iso}+08:00`);
@@ -77,8 +78,8 @@ const LISTS: Record<string, Who[]> = {
 // A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
 const YEAR_GRID = ["Hitomi", "Rei", "Sakuro", "銀河 Galaxy", "瓦西瓦瓦", NAME_22, "Otowa"];
 
-function hubIndex(): RecapIndex {
-  const index = recapIndex();
+/** The fixtures' index (or the one it is given) with the VTubers of `LISTS` in each of its periods. */
+function hubIndex(index: RecapIndex = recapIndex()): RecapIndex {
   for (const period of index.periods) period.channels = (LISTS[period.id] ?? []).map((who) => ({ ...WHO[who] }));
   return index;
 }
@@ -167,7 +168,7 @@ describe("the hub of a year", () => {
     expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
     expect(screen.getByText("直播回顧", { selector: "p" })).toBeInTheDocument();
     expect(byWholeText(YEAR_DESCRIPTION)).toBeInTheDocument();
-    expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
+    expect(byWholeText(YEAR_PILL)).toBeInTheDocument();
     const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button");
     expect(chips.map((button) => button.textContent)).toEqual(["2026 年度", "12 月", "11 月", "10 月"]);
     expect(chips.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
@@ -273,14 +274,53 @@ describe("choosing a period", () => {
   it("states the coverage of a year in its own words, and of a month as the whole month on both platforms", async () => {
     const user = userEvent.setup();
     await openHub();
-    expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
-    expect(screen.queryByText(MONTH_PILL)).toBeNull();
+    expect(byWholeText(YEAR_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(MONTH_PILL);
     await user.click(chip("11 月"));
-    expect(screen.getByText(MONTH_PILL)).toBeInTheDocument();
-    expect(screen.queryByText(YEAR_PILL)).toBeNull();
+    expect(byWholeText(MONTH_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(YEAR_PILL);
     await user.click(chip("2026 年度"));
-    expect(screen.getByText(YEAR_PILL)).toBeInTheDocument();
-    expect(screen.queryByText(MONTH_PILL)).toBeNull();
+    expect(byWholeText(YEAR_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(MONTH_PILL);
+  });
+
+  // The 2026 year is published on 12/14, counted to 11/30. A year that is not whole has no 「全年」 to say, so its pill says where its numbers stop and
+  // that YouTube is counted from 1/1. The month that ends on the same day, November, is a whole month and keeps its own pill.
+  it("says where a partial year's numbers stop on its pill", async () => {
+    const user = userEvent.setup();
+    vi.setSystemTime(Date.parse("2026-12-14T04:00:00Z"));
+    const early = await openHub(published({ [INDEX_URL]: json(hubIndex(partialYearIndex())) }));
+    expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(byWholeText(PARTIAL_YEAR_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(YEAR_PILL);
+    const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button");
+    expect(chips.map((button) => button.textContent)).toEqual(["2026 年度", "11 月", "10 月"]);
+    expect(chips.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+
+    await user.click(chip("11 月"));
+    expect(byWholeText(MONTH_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("算到");
+    await user.click(chip("2026 年度"));
+    expect(byWholeText(PARTIAL_YEAR_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(MONTH_PILL);
+
+    // A whole year is as it was: 「全年」, and nothing about where it stops.
+    early.unmount();
+    localStorage.clear();
+    await openHub();
+    expect(byWholeText(YEAR_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(PARTIAL_YEAR_PILL);
+    expect(document.body.textContent).not.toContain("算到");
+  });
+
+  it("says only where a partial year's numbers stop when its wording for the platforms is not decided yet", async () => {
+    const index = hubIndex(partialYearIndex());
+    index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-05-31" });
+    vi.setSystemTime(Date.parse("2027-06-10T04:00:00Z"));
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    expect(screen.getByRole("heading", { level: 1, name: "2027 直播回顧" })).toBeInTheDocument();
+    expect(byWholeText("算到 5/31")).toBeInTheDocument();
+    expect(screen.queryByText(/YouTube/)).toBeNull();
   });
 
   it("says 「全月」, never 「全年」, for every month", async () => {
@@ -288,7 +328,7 @@ describe("choosing a period", () => {
     await openHub();
     for (const month of ["12 月", "11 月", "10 月"]) {
       await user.click(chip(month));
-      expect(screen.getByText(MONTH_PILL)).toBeInTheDocument();
+      expect(byWholeText(MONTH_PILL)).toBeInTheDocument();
       expect(screen.queryByText(/全年/)).toBeNull();
     }
   });
@@ -341,8 +381,8 @@ describe("choosing a period", () => {
     index.periods = index.periods.filter((period) => period.kind === "month");
     await openHub(published({ [INDEX_URL]: json(index) }));
     expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
-    expect(screen.getByText(MONTH_PILL)).toBeInTheDocument();
-    expect(screen.queryByText(YEAR_PILL)).toBeNull();
+    expect(byWholeText(MONTH_PILL)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(YEAR_PILL);
   });
 
   it("states no coverage for a year whose wording is not decided yet", async () => {
@@ -573,6 +613,31 @@ describe("where its lines break", () => {
     const month = byWholeText(MONTH_DESCRIPTION);
     expect(month).toHaveClass("text-balance", "break-keep");
     expect(month.querySelectorAll("wbr")).toHaveLength(0);
+  });
+
+  // The pill is a note of facts joined by dots, held as the notes of the cover and of the share images are (NoBreakUnits `phrases`): each phrase is a span that
+  // does not wrap, with its dot at the end of it, and a line breaks only at the plain space after a dot, never inside a phrase. Held by its dots alone, such a note
+  // broke 「YouTube」 from its date. The pill of a year counted to 11/30 is 250 px of text and the line of a 320 px page, the pill's padding and border taken off, is
+  // 246: a plain line left 「起」 alone, and it now breaks as 「算到 11/30 · YouTube 1/1 起 ·」 over 「Twitch 10/1 起」 (measured in Chromium, WebKit and Firefox with
+  // DM Sans at 13 px). The pill is inline-flex, which makes each child element a flex item and drops the spaces between them, so its text is one flex item: the
+  // span that balances it. jsdom lays out no lines, so what is pinned is the markup.
+  it.each<[whose: string, index: () => RecapIndex, month: string | null, pill: string, phrases: string[]]>([
+    ["a partial year's", () => hubIndex(partialYearIndex()), null, PARTIAL_YEAR_PILL, ["算到 11/30 ·", "YouTube 1/1 起 ·", "Twitch 10/1 起"]],
+    ["a whole year's", () => hubIndex(), null, YEAR_PILL, ["YouTube 全年 ·", "Twitch 10/1 起"]],
+    ["a month's", () => hubIndex(), "11 月", MONTH_PILL, [MONTH_PILL]],
+  ])("holds each phrase of %s pill whole and balances it, so that a line breaks only after a dot", async (_whose, index, month, pill, phrases) => {
+    const user = userEvent.setup();
+    await openHub(published({ [INDEX_URL]: json(index()) }));
+    if (month) await user.click(chip(month));
+    const element = byWholeText(pill).closest("p")!;
+    // One flex item, and nothing beside it: the text, with its words as they were.
+    expect(element.childNodes).toHaveLength(1);
+    const text = element.firstElementChild as HTMLElement;
+    expect(text).toHaveClass("text-balance");
+    expect(text.textContent).toBe(pill);
+    expect(held(text)).toEqual(phrases);
+    // What the text is made of, in order: the phrases, and the plain spaces between them.
+    expect([...text.childNodes].map((node) => node.textContent)).toEqual(phrases.flatMap((phrase, at) => (at === 0 ? [phrase] : [" ", phrase])));
   });
 
   it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {

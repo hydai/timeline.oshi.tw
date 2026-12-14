@@ -3,9 +3,10 @@
 import { Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import ChannelAvatar from "@/app/components/ChannelAvatar";
-import { SITE_COVERAGE, SITE_MONTH_COVERAGE } from "@/lib/recap/config";
+import { SITE_COVERAGE, SITE_COVERAGE_PARTIAL, SITE_MONTH_COVERAGE } from "@/lib/recap/config";
 import { fetchRecapIndex, findPeriod, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
 import { defaultHubPeriod, hubChannels, hubPeriods, matchesHubQuery } from "@/lib/recap/entries";
+import { isPartialYear } from "@/lib/recap/format";
 import type { RecapIndex } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
 import { fetchSnapshot, SNAPSHOT_URL } from "@/lib/snapshot";
@@ -111,8 +112,13 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
     ?? periods[0]!;
   const period = findPeriod(index, chosen.id)!;
   const words = periodWords(period);
-  // A year says what it covers once its wording is decided (plan decision 12). A month always says both platforms, whole (UI §10).
-  const coverage = chosen.month === null ? SITE_COVERAGE[chosen.year] : SITE_MONTH_COVERAGE;
+  // A year says what it covers once its wording is decided (plan decision 12). A year counted only to part of its length (`isPartialYear`) has no 「全年」
+  // to say, so it says where its numbers stop first. A month always says both platforms, whole (UI §10), the one that ends on the day an early year does too.
+  const coverage = chosen.month !== null
+    ? SITE_MONTH_COVERAGE
+    : isPartialYear(period)
+      ? [words.cutoffDay, SITE_COVERAGE_PARTIAL[chosen.year]].filter(Boolean).join(" · ")
+      : SITE_COVERAGE[chosen.year];
   const channels = useMemo(() => hubChannels(period, snapshot), [period, snapshot]);
   const shown = channels.filter((channel) => matchesHubQuery(channel, query));
 
@@ -123,9 +129,14 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
       <p className="mt-3 text-[15px] leading-relaxed text-balance break-keep text-[#E2E8F0]">
         <NoBreakUnits text={words.isMonth ? MONTH_DESCRIPTION : YEAR_DESCRIPTION} />
       </p>
+      {/* A note of facts joined by dots, so it is held phrase by phrase and balanced, as the notes of the cards are: a line breaks only after a dot. The pill of a
+          year that stops early is longer than the line of a 320 px page, where a plain line left its last word alone. The pill is inline-flex, which would make each
+          phrase a flex item of its own and drop the spaces between them, so its text is inside one span, which balances it. */}
       {coverage && (
         <p className="mt-4 inline-flex min-h-8 items-center rounded-[28px] border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)] px-4 text-[13px] font-semibold text-[#CBD5E1]">
-          {coverage}
+          <span className="text-balance">
+            <NoBreakUnits text={coverage} phrases />
+          </span>
         </p>
       )}
 

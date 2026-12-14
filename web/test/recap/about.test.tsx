@@ -9,7 +9,7 @@ import type { RecapBuildData } from "@/lib/recap/build-data";
 import { EMPTY_RECAP_INDEX, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
 import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex, RecapRulesSnapshot } from "@/lib/recap/types";
-import { recapIndex } from "../fixtures/recap";
+import { partialYearIndex, recapIndex } from "../fixtures/recap";
 import { BANNED_WORDS } from "./copy-guard";
 
 // /recap/about (UI §9.4): how the numbers are counted. Its copy is Appendix A of the frontend plan, which the strings below repeat, so
@@ -53,6 +53,8 @@ const COVERAGE_PILLS = [
   "「YouTube 全年」：只在 YouTube 開台。",
 ];
 const COVERAGE_TAIL = "年中才開始收錄的，會寫出從哪一天開始算，例如「3/2 起」。";
+// What the page says of a year that is published early, counted to 11/30: the rest comes when the whole year replaces it in January.
+const EARLY_YEAR = "2026 年度回顧先算到 11/30，12 月的直播會在 2027 年 1 月換成整年版時一起算進去。";
 const NUMBERS = [
   "場：同一位 VTuber 時間重疊的直播算一場，例如 YouTube 和 Twitch 同時開。前後接著開、但沒有重疊的，算兩場。",
   "時數：每場從開始到結束的時間加起來，寫到整數小時；不到 1 小時，或整數會比最長一場還少的時候，才寫到小數一位。Twitch 的結束時間是估計的。",
@@ -164,6 +166,18 @@ async function openAbout(answers: Answers = published()) {
   return { ...view, fetchMock };
 }
 
+/**
+ * The page of a build that knew `index`, with the data host answering the same. The thresholds are in the first render then, and there is no 「載入中」
+ * to wait out, so the page is open once the answer has been taken up.
+ */
+async function openBuilt(index: RecapIndex) {
+  build.data = built(index);
+  stubFetch(published(index));
+  const view = render(<RecapAboutPage />);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  return view;
+}
+
 beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-01-10T12:00:00+08:00") });
@@ -204,6 +218,67 @@ describe("the page", () => {
     await openAbout();
     expect(paragraphs("算了哪些直播")).toEqual([COVERAGE_LEAD, COVERAGE_TAIL]);
     expect(items("算了哪些直播")).toEqual(COVERAGE_PILLS);
+  });
+
+  // The 2026 year is published on 12/14, counted to 11/30, and the whole year replaces it once it has frozen in January. The page is built from the index
+  // the build read, so the sentence is in the exported HTML, and the next build leaves it out when the year is whole.
+  it("says that an early year counts to 11/30 and becomes whole in January", async () => {
+    const early = await openBuilt(partialYearIndex());
+    // The last of the section's paragraphs, after the one about a start in the middle of the year.
+    expect(paragraphs("算了哪些直播")).toEqual([COVERAGE_LEAD, COVERAGE_TAIL, EARLY_YEAR]);
+    expect(items("算了哪些直播")).toEqual(COVERAGE_PILLS);
+    early.unmount();
+
+    build.data = built(partialYearIndex());
+    expect(renderToString(<RecapAboutPage />).replace(/<[^>]*>/g, "")).toContain(EARLY_YEAR);
+
+    // A whole year, which is the 2026 year once the whole of it is there, has no such sentence.
+    localStorage.clear();
+    await openBuilt(recapIndex());
+    expect(paragraphs("算了哪些直播")).toEqual([COVERAGE_LEAD, COVERAGE_TAIL]);
+    expect(document.body.textContent).not.toContain("先算到");
+    expect(renderToString(<RecapAboutPage />)).not.toContain("先算到");
+  });
+
+  // The months that are left run from the one after the cutoff's to December: December alone when the cutoff is in November, as it is for 2026.
+  it.each<[string, string, string]>([
+    ["11/30", "2026-11-30", "2026 年度回顧先算到 11/30，12 月的直播會在 2027 年 1 月換成整年版時一起算進去。"],
+    ["10/31", "2026-10-31", "2026 年度回顧先算到 10/31，11 到 12 月的直播會在 2027 年 1 月換成整年版時一起算進去。"],
+    ["2/28", "2026-02-28", "2026 年度回顧先算到 2/28，3 到 12 月的直播會在 2027 年 1 月換成整年版時一起算進去。"],
+  ])("names the months that are left after a cutoff of %s", async (_cutoff, to, sentence) => {
+    const index = partialYearIndex();
+    index.periods.find((period) => period.id === "2026")!.to = to;
+    await openBuilt(index);
+    expect(paragraphs("算了哪些直播")).toEqual([COVERAGE_LEAD, COVERAGE_TAIL, sentence]);
+  });
+
+  it("says it of every year that stops early, in the order of the index", async () => {
+    const index = partialYearIndex();
+    index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-05-31" });
+    await openBuilt(index);
+    expect(paragraphs("算了哪些直播")).toEqual([
+      COVERAGE_LEAD, COVERAGE_TAIL,
+      "2027 年度回顧先算到 5/31，6 到 12 月的直播會在 2028 年 1 月換成整年版時一起算進去。",
+      EARLY_YEAR,
+    ]);
+  });
+
+  // The sentence is a paragraph of the page like the ones beside it: balanced, with each number held to its unit. The 「11/30」 has no unit to be held to.
+  it("balances the sentence about an early year and holds its numbers to their units", async () => {
+    await openBuilt(partialYearIndex());
+    const sentence = [...region("算了哪些直播").querySelectorAll("p")].find((paragraph) => paragraph.textContent === EARLY_YEAR)!;
+    expect(sentence).toHaveClass("text-balance");
+    expect([...sentence.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 年", "12 月", "2027 年", "1 月"]);
+    // Every paragraph of the page is balanced, this one with them.
+    expect([...screen.getByRole("main").querySelectorAll("p, ul, ol")].filter((element) => !element.classList.contains("text-balance"))).toEqual([]);
+  });
+
+  it("uses no word the recap may not in the sentence about an early year, and none that leans on the current year", async () => {
+    await openBuilt(partialYearIndex());
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(EARLY_YEAR);
+    for (const word of BANNED_WORDS.filter((banned) => banned !== "你")) expect(text).not.toContain(word);
+    expect(text.replaceAll("你推", "").replaceAll("你的", "")).not.toContain("你");
   });
 
   it("explains each number the pages show", async () => {
