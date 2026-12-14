@@ -176,21 +176,26 @@ export function rhythmOf(sessions: RecapSession[]): Rhythm {
 /**
  * One entry per date of the period. A session's minutes all go to the date it started on, even if
  * it runs past midnight, so a day can hold more than 24 hours. A session that starts outside the
- * period is not on its calendar. `byMonth` is `[sessions, minutes]` by start month, for a year only.
- * `streak` is the longest run of dates with a session, the earlier one when two are equally long.
- * The period must have at least one session.
+ * period is not on its calendar. `byMonth` is `[sessions, minutes]` by start month, for a year only,
+ * one entry for each month from the year's first to the one it is counted to: twelve for a whole
+ * year, eleven for a year counted to 11/30. `streak` is the longest run of dates with a session,
+ * the earlier one when two are equally long. The period must have at least one session.
  */
 export function calendarOf(sessions: RecapSession[], period: Period): Calendar {
   const days = daysInclusive(period.from, period.to);
   const dayMs = zeros(days);
-  const monthSessions = zeros(12);
-  const monthMs = zeros(12);
+  // A slot for each month from the period's first to its last. Only a year lists them, but a
+  // month's single slot keeps every write below in range.
+  const firstMonth = Number(period.from.slice(5, 7));
+  const months = Number(period.to.slice(5, 7)) - firstMonth + 1;
+  const monthSessions = zeros(months);
+  const monthMs = zeros(months);
   const active = new Set<number>(); // the 0-based days that have a session, however short
   for (const session of sessions) {
     const date = taipeiDate(session.startMs);
     if (date < period.from || date > period.to) continue;
     const day = daysInclusive(period.from, date) - 1;
-    const month = Number(date.slice(5, 7)) - 1;
+    const month = Number(date.slice(5, 7)) - firstMonth;
     add(dayMs, day, session.ms);
     add(monthSessions, month, 1);
     add(monthMs, month, session.ms);
