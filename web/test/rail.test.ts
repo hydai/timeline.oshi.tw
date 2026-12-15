@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { buildRail, railTime } from "@/lib/rail";
+import { buildRail, railDay, railTime } from "@/lib/rail";
+import { taipeiDayKey } from "@/lib/time";
 import type { SnapshotChannel, TimelineItem } from "@/lib/types";
+// The shared builders go by their namespace: this file has its own `channel`, `milestone` and `NOW` for the tests of buildRail.
+import * as fixture from "./fixtures/timeline";
 
 const channel: SnapshotChannel = {
   name: "水樹",
@@ -62,6 +65,35 @@ describe("railTime", () => {
   it("falls back to the end time when a finished stream has no start", () => {
     const noStart = stream("recent", "no-start", { actualEnd: "2026-08-22T06:00:00Z" });
     expect(railTime(noStart)).toBe(Date.parse("2026-08-22T06:00:00Z"));
+  });
+});
+
+describe("railDay", () => {
+  // Taipei's Tuesday 2026-12-15, the day the items are hung on.
+  const TODAY = "2026-12-15";
+
+  it("hangs a stream that went live before midnight on today", () => {
+    expect(railDay(fixture.live("c01", "2026-12-14T23:40:00+08:00"), TODAY)).toBe("2026-12-15");
+  });
+
+  it("hangs an upcoming stream that is late from yesterday on today", () => {
+    expect(railDay(fixture.upcoming("c01", "2026-12-14T23:30:00+08:00"), TODAY)).toBe("2026-12-15");
+  });
+
+  it("leaves a stream that has finished on the day it started", () => {
+    expect(railDay(fixture.recent("c01", "2026-12-14T21:00:00+08:00", "2026-12-14T23:50:00+08:00"), TODAY)).toBe("2026-12-14");
+  });
+
+  it("leaves a milestone on its own date, at 07:00 in Taipei when UTC is still on the day before", () => {
+    const sevenInTaipei = new Date("2026-12-15T07:00:00+08:00").toISOString();
+    expect(sevenInTaipei.slice(0, 10)).toBe("2026-12-14");
+    expect(taipeiDayKey(sevenInTaipei)).toBe("2026-12-15");
+    expect(railDay(fixture.milestone("c01", "2026-12-15"), taipeiDayKey(sevenInTaipei))).toBe("2026-12-15");
+  });
+
+  it("leaves what is still to come, and a milestone that has gone by, on their own days", () => {
+    expect(railDay(fixture.upcoming("c01", "2026-12-17T20:00:00+08:00"), TODAY)).toBe("2026-12-17");
+    expect(railDay(fixture.milestone("c01", "2026-12-14"), TODAY)).toBe("2026-12-14");
   });
 });
 

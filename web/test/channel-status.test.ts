@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildChannelStatuses, describeChannelStatus } from "@/lib/channel-status";
+import { buildChannelStatuses, describeChannelStatus, isScheduledStart } from "@/lib/channel-status";
 import type { SnapshotChannel, TimelineItem } from "@/lib/types";
 
 const channel: SnapshotChannel = {
@@ -24,6 +24,22 @@ const stream = (
   sortAt: 0,
   stream: { videoId: `${channelId}-${kind}-${times.scheduledStart ?? ""}`, channelId, title: "t", thumbnail: null, url: "u", ...times },
   channel,
+});
+
+describe("isScheduledStart", () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  // The start `offset` milliseconds from NOW, as the ISO string the data holds.
+  const startAt = (offset: number) => new Date(NOW + offset).toISOString();
+
+  it("believes a start up to an hour late and up to 90 days ahead, and nothing else", () => {
+    expect(isScheduledStart(startAt(-HOUR), NOW)).toBe(true);
+    expect(isScheduledStart(startAt(90 * DAY), NOW)).toBe(true);
+    expect(isScheduledStart(startAt(-HOUR - 1), NOW)).toBe(false);
+    expect(isScheduledStart(startAt(90 * DAY + 1), NOW)).toBe(false);
+    expect(isScheduledStart(undefined, NOW)).toBe(false);
+    expect(isScheduledStart("soon", NOW)).toBe(false);
+  });
 });
 
 describe("buildChannelStatuses", () => {

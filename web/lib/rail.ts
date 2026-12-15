@@ -40,6 +40,16 @@ export function railTime(item: TimelineItem): number {
   return ms(actualStart) || ms(scheduledStart) || ms(actualEnd ?? estimatedEnd);
 }
 
+/**
+ * The Taipei day an item hangs on: the day of its railTime, except that what is live or upcoming from before today hangs on today. A stream that
+ * began at 23:50 is still on air after midnight and one that is an hour late is still due, so neither is yesterday's; a finished stream and a
+ * milestone keep their own day. `todayKey` is Taipei's today (`taipeiDayKey`), so the day does not depend on the clock or the zone of the viewer.
+ */
+export function railDay(item: TimelineItem, todayKey: string): string {
+  const day = taipeiDayKey(new Date(railTime(item)).toISOString());
+  return day < todayKey && (item.kind === "live" || item.kind === "upcoming") ? todayKey : day;
+}
+
 function toDated(item: TimelineItem): Dated {
   const at = railTime(item);
   return {
