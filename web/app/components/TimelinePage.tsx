@@ -74,7 +74,8 @@ function isUpcomingMilestone(item: TimelineItem, today: string): boolean {
  * `channelId` is the VTuber of a `/v/<slug>` page, whose colours the exported HTML has. A page with one VTuber selected is in that VTuber's look when
  * the build has a palette for them, and in the house look otherwise, as the home page, a group and a search are: the root says which (`data-look`) and
  * carries the palette's roles, which globals.css turns into the tokens of the page. A link with `?channel=` is read in the browser, so the content
- * reports the VTuber that it has read, and the page takes their colours from then on.
+ * reports the VTuber that it has read, and the page takes their colours from then on. The top bar follows the same selection, in whatever look: with one
+ * VTuber selected it has the way back to all of them where the home page has its wordmark.
  */
 export default function TimelinePage({ name, channelId, recapIndex: builtRecapIndex, looks = NO_LOOKS }: {
   name?: string;
@@ -146,8 +147,8 @@ export default function TimelinePage({ name, channelId, recapIndex: builtRecapIn
       <div className="tl-page tl-type" data-look={look} style={palette ? lookVars(palette) : (paletteVars(NEUTRAL_PALETTE) as CSSProperties)}>
         {look === "house" && <NightBackground className="pointer-events-none fixed inset-0 -z-10 hidden dark:block" />}
         {looks.font && <style href="timeline-huninn" precedence="default">{timelineFontFace(looks.font)}</style>}
-        <div className="mx-auto max-w-[760px] px-4 py-6">
-          <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} />
+        <div className="mx-auto max-w-[760px] px-4 pb-6">
+          <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} page={selectedId ? "vtuber" : "home"} />
           {snap && error && (
             <p role="status" className="mb-3 text-xs text-text-secondary">
               資料更新失敗，暫時顯示上次載入的資料。

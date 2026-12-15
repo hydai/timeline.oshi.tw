@@ -367,6 +367,50 @@ describe("Home page", () => {
     });
   });
 
+  describe("the top bar of the page", () => {
+    // A page with one VTuber selected has the way back to all of them where the wordmark is, whichever way the VTuber was chosen: a /v/ page, a ?channel=
+    // link, or the picker. The two channels of the filter fixture, each with a stream to come, give the picker someone to choose.
+    const stubSnapshot = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })));
+    const wordmark = () => screen.queryByRole("link", { name: "timeline.oshi.tw 首頁" });
+    const wayBack = () => screen.queryByRole("link", { name: "所有 VTuber" });
+
+    it("gives a VTuber's view the way back, from a ?channel= link too", async () => {
+      stubSnapshot();
+      window.history.replaceState(null, "", "/?channel=channel-mizuki");
+      render(<TimelinePage looks={NO_LOOKS} />);
+
+      await waitFor(() => expect(pickerTrigger()).toHaveTextContent("水樹"));
+      expect(wayBack()).toHaveAttribute("href", "/");
+      expect(wordmark()).not.toBeInTheDocument();
+    });
+
+    it("has the way back in the static HTML of a /v/ page, and the wordmark in the home page's", () => {
+      const vtuber = renderToString(<TimelinePage channelId="channel-mizuki" name="水樹" looks={NO_LOOKS} />);
+      expect(vtuber).toContain("所有 VTuber");
+      expect(vtuber).not.toContain("timeline.oshi.tw 首頁");
+
+      const home = renderToString(<TimelinePage looks={NO_LOOKS} />);
+      expect(home).toContain("timeline.oshi.tw 首頁");
+      expect(home).not.toContain("所有 VTuber");
+    });
+
+    it("turns into the way back as the reader picks a VTuber, and into the wordmark again as they let them go", async () => {
+      stubSnapshot();
+      render(<TimelinePage looks={NO_LOOKS} />);
+      await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+      expect(wordmark()).toBeInTheDocument();
+      expect(wayBack()).not.toBeInTheDocument();
+
+      await pickVTuber("水樹");
+      await waitFor(() => expect(wayBack()).toBeInTheDocument());
+      expect(wordmark()).not.toBeInTheDocument();
+
+      await pickVTuber("全部 VTuber");
+      await waitFor(() => expect(wordmark()).toBeInTheDocument());
+      expect(wayBack()).not.toBeInTheDocument();
+    });
+  });
+
   it("returns to the top of the results after a filter change made far down the rail", async () => {
     vi.stubGlobal(
       "fetch",
