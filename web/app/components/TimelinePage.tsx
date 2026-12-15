@@ -184,6 +184,8 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const { selection, update } = useTimelineUrl();
   const { query, selectedGroup, selectedChannelId, selectedKind, month: linkedMonth } = selection;
   useEffect(() => { onSelectedChange(selectedChannelId); }, [onSelectedChange, selectedChannelId]);
+  // The cards name the platform on a VTuber's page and the VTuber on the others.
+  const cardPage = selectedChannelId ? "vtuber" : "home";
   const [archiveCache, setArchiveCache] = useState<Record<string, ArchiveMonth>>({});
   const [monthRetry, setMonthRetry] = useState(0);
   const previousRetry = useRef(0);
@@ -466,6 +468,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                   items={currentItems}
                   nowMs={nowMs}
                   mode="forward"
+                  page={cardPage}
                   debutYears={channelDebutYears}
                   onShowFinished={() => update({ selectedKind: "recent" })}
                 />
@@ -509,6 +512,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                       items={items}
                       nowMs={nowMs}
                       mode={railMode}
+                      page={cardPage}
                       debutYears={channelDebutYears}
                       emptyActions={emptyActions}
                       onShowFinished={() => update({ selectedKind: "recent" })}

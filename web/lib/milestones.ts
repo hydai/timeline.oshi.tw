@@ -21,12 +21,22 @@ export function debutYears(index: ArchiveIndex | null): Map<string, number> {
   return years;
 }
 
+/**
+ * Which anniversary an anniversary is: the years from the channel's debut year to the year of the milestone, once there is at least one. It is null for a
+ * debut or a graduation, for an anniversary of a channel whose debut year is not known, and for one that falls in the debut year or before it.
+ */
+export function anniversaryYears(milestone: Milestone, debutYear: number | undefined): number | null {
+  if (milestone.type !== "anniversary" || debutYear === undefined) return null;
+  const years = Number(milestone.date.slice(0, 4)) - debutYear;
+  return years >= 1 ? years : null;
+}
+
 /** What the milestone is: 出道, 畢業, or which anniversary — 出道 3 週年. */
 export function milestoneLabel(milestone: Milestone, debutYear: number | undefined): string {
   if (milestone.type === "debut") return "出道";
   if (milestone.type === "graduate") return "畢業";
-  const years = debutYear === undefined ? 0 : Number(milestone.date.slice(0, 4)) - debutYear;
-  return years >= 1 ? `出道 ${years} 週年` : "出道週年";
+  const years = anniversaryYears(milestone, debutYear);
+  return years === null ? "出道週年" : `出道 ${years} 週年`;
 }
 
 /** Whole Taipei calendar days from today until `date` (YYYY-MM-DD); negative once past. */
@@ -35,9 +45,10 @@ export function daysUntil(date: string, nowMs: number): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY);
 }
 
-/** A countdown to a day still ahead; callers show nothing once it has passed. */
-export function describeDaysUntil(days: number): string {
-  if (days === 0) return "今天";
+/** The second line of a milestone's card, the countdown to its day: 就是今天, 明天 or 還有 3 天. A day that has passed has none. */
+export function milestoneCountdown(days: number): string | null {
+  if (days < 0) return null;
+  if (days === 0) return "就是今天";
   if (days === 1) return "明天";
   return `還有 ${days} 天`;
 }

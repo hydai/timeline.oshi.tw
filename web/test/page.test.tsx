@@ -718,7 +718,8 @@ describe("Home page", () => {
 
   it("shows the VTubers of an archive month by their recap names too", async () => {
     stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-gabu&month=2026-06");
+    // Not a VTuber's page, where a card names the platform and not the VTuber.
+    window.history.replaceState(null, "", "/?type=recent&month=2026-06");
     render(<TimelinePage looks={{ names: { "channel-gabu": "測試用名字" }, palettes: {}, font: null }} />);
 
     // The snapshot has nothing of June, so the card is the archive month's own.
@@ -879,7 +880,8 @@ describe("Home page", () => {
     }));
     window.history.replaceState(null, "", "/?channel=channel-gabu");
     render(<Home />);
-    await waitFor(() => expect(screen.getByText("出道 2 週年")).toBeInTheDocument());
+    // The card's first line is the name and the milestone, whose number is set apart in Nunito, so it is read as one line of text.
+    await waitFor(() => expect(screen.getByText((_, element) => element?.classList.contains("tl-card-title") === true && element.textContent === "Gabu 出道 2 週年")).toBeInTheDocument());
     expect(screen.queryByRole("region", { name: "歷史封存" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "歷史紀錄2026 年 6 月" })).toBeInTheDocument();
     expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
@@ -1027,6 +1029,23 @@ describe("Home page", () => {
     expect(screen.getByText("6/10").closest("li")).toHaveTextContent("出道 2 週年");
     expect(screen.getByRole("button", { name: "2026 年 6 月" })).toHaveAttribute("aria-pressed", "true");
     expect(monthRequests(fetchMock, FUTURE_MILESTONE_DATE.slice(0, 7))).toBe(0);
+  });
+
+  it("names the VTuber on a card of the home page and the platform on a card of a VTuber's page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })));
+    render(<Home />);
+
+    await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+    const onHome = screen.getByRole("link", { name: /水樹的直播/ });
+    expect(onHome).toHaveAttribute("data-page", "home");
+    expect(within(onHome).getByText("水樹")).toBeInTheDocument();
+
+    await pickVTuber("水樹");
+
+    const onPage = screen.getByRole("link", { name: /水樹的直播/ });
+    expect(onPage).toHaveAttribute("data-page", "vtuber");
+    expect(within(onPage).queryByText("水樹")).not.toBeInTheDocument();
+    expect(within(onPage).getByText("YouTube")).toBeInTheDocument();
   });
 
   it("lists today's milestone once, as today's, when history opens on this month", async () => {

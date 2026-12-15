@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { buildRail, type RailMode, type RailRow } from "@/lib/rail";
 import { timelineItemKey } from "@/lib/timeline";
 import type { TimelineItem } from "@/lib/types";
-import StreamCard from "./StreamCard";
+import StreamCard, { type CardPage } from "./StreamCard";
 import MilestoneCard from "./MilestoneCard";
 import ChannelAvatar from "./ChannelAvatar";
 import EmptyState from "./EmptyState";
@@ -128,9 +128,10 @@ function FoldRow({ row, onOpen }: { row: Extract<RailRow, { type: "fold" }>; onO
   );
 }
 
-function ItemRow({ row, nowMs, debutYears }: {
+function ItemRow({ row, nowMs, page, debutYears }: {
   row: Extract<RailRow, { type: "item" }>;
   nowMs: number;
+  page: CardPage;
   debutYears?: Map<string, number>;
 }) {
   const { item } = row;
@@ -165,16 +166,18 @@ function ItemRow({ row, nowMs, debutYears }: {
           nowMs={nowMs}
         />
       ) : (
-        <StreamCard kind={item.kind} stream={item.stream} channel={item.channel} nowMs={nowMs} />
+        <StreamCard kind={item.kind} stream={item.stream} channel={item.channel} nowMs={nowMs} page={page} />
       )}
     </Row>
   );
 }
 
-export default function Timeline({ items, nowMs, mode, onShowFinished, emptyActions, debutYears }: {
+export default function Timeline({ items, nowMs, mode, page = "home", onShowFinished, emptyActions, debutYears }: {
   items: TimelineItem[];
   nowMs: number;
   mode: RailMode;
+  /** The page that the rail is on, which the cards of its streams read: a VTuber's page names the platform, and the others the VTuber. */
+  page?: CardPage;
   onShowFinished: () => void;
   emptyActions?: ReactNode;
   /** Each channel's debut year, so an anniversary can say which one it is. */
@@ -196,7 +199,7 @@ export default function Timeline({ items, nowMs, mode, onShowFinished, emptyActi
           case "fold":
             return <FoldRow key={row.key} row={row} onOpen={onShowFinished} />;
           case "item":
-            return <ItemRow key={row.key} row={row} nowMs={nowMs} debutYears={debutYears} />;
+            return <ItemRow key={row.key} row={row} nowMs={nowMs} page={page} debutYears={debutYears} />;
           case "tail":
             return (
               <div key={row.key} className={GRID}>

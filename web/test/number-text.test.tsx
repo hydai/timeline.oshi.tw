@@ -37,6 +37,25 @@ describe("NumberText", () => {
     expect(texts(container, ".whitespace-pre")).toEqual(["1,620 場", "11.6 天"]);
   });
 
+  it("writes a date as one number, and a clock time that a unit follows as one as well", () => {
+    const { container } = render(<NumberText text="12/17 20:00 開台" />);
+    expect(container.textContent).toBe("12/17 20:00 開台");
+    // The 「20:00」 is one run in Nunito, the colon in it too, though the pair 「00 開」 begins inside it: the pair takes the whole number.
+    expect(texts(container, ".tl-num")).toEqual(["12/17", "20:00"]);
+    expect(texts(container, ".whitespace-pre")).toEqual(["20:00 開"]);
+    for (const number of container.querySelectorAll(".tl-num")) {
+      if (number.textContent === "20:00") expect(number.closest(".whitespace-pre")).not.toBeNull();
+    }
+  });
+
+  it("leaves a comma, a point or a colon at the end of a number out of it", () => {
+    for (const text of ["第 1,", "約 2.", "比 3:", "共 4 場,"]) {
+      const { container } = render(<NumberText text={text} />);
+      expect(container.textContent).toBe(text);
+      expect(texts(container, ".tl-num")).toEqual([text.match(/\d/)![0]]);
+    }
+  });
+
   it("sets every digit of a text in Nunito, a clock time that a unit follows as well as one that none does", () => {
     const { container } = render(<NumberText text="20:04 開台，已經播了 26 分" />);
     expect(container.textContent).toBe("20:04 開台，已經播了 26 分");

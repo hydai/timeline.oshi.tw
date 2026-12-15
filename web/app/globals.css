@@ -737,6 +737,156 @@ html.dark .tl-page[data-look="vtuber"] {
   border-radius: 18px;
 }
 
+/* The cards of the timeline (site redesign §5.3 and §7.7). A card carries the palette of its VTuber as `--recap-*` on itself, and the class of its kind says
+   which role is its background, its border, its shadow, its title and its other text: five custom properties, `--card-bg`, `--card-border`, `--card-shadow`,
+   `--card-title` and `--card-text`, which `.tl-card` and `.tl-card-title` read. A dark rule names `html.dark` before the class, which makes it the more
+   specific of the two, so that it wins from wherever it stands in the file. A card that is over has no shadow, which is a shadow that is clear: it still has
+   one for a hover to move. A past card on a VTuber's page, in light, takes the tokens of the page, which are the VTuber's there. These rules are in no
+   layer, so they beat a colour, a border, a radius or a shadow utility on the same element: put only layout in the classes next to them. */
+.tl-card {
+  /* The ring of an avatar on the card: a gap round it, and a line round the gap. The gap is white, and in dark the card's own colour. */
+  --ring-gap: #FFFFFF;
+  --ring-line: var(--recap-base);
+  background-color: var(--card-bg);
+  border: 1.5px solid var(--card-border);
+  border-radius: 18px;
+  box-shadow: 4px 4px 0 var(--card-shadow);
+  color: var(--card-text);
+}
+
+html.dark .tl-card {
+  --ring-gap: var(--card-bg);
+}
+
+.tl-card-title {
+  color: var(--card-title);
+}
+
+/* A stream that is on air: the light of its VTuber for paper, and in dark their deep, ringed and shadowed in their base. */
+.tl-card-live {
+  --card-bg: var(--recap-light);
+  --card-border: var(--recap-line);
+  --card-shadow: var(--recap-soft);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+}
+
+html.dark .tl-card-live {
+  --card-bg: var(--recap-deep);
+  --card-border: color-mix(in srgb, var(--recap-base) 75%, transparent);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* A stream that is ahead: white, and in dark the card of the house, or on the page of a VTuber their ink. */
+.tl-card-ahead {
+  --card-bg: #FFFFFF;
+  --card-border: var(--recap-line);
+  --card-shadow: var(--recap-soft);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+}
+
+html.dark .tl-card-ahead {
+  --card-bg: #1D1A38;
+  --card-border: color-mix(in srgb, var(--recap-base) 60%, transparent);
+  --card-shadow: var(--recap-deep);
+  --card-title: #F3F1F8;
+  --card-text: var(--recap-soft);
+}
+
+html.dark .tl-card-ahead[data-page="vtuber"] {
+  --card-bg: var(--recap-ink);
+  --card-border: color-mix(in srgb, var(--recap-soft) 22%, transparent);
+  --card-shadow: var(--recap-strong);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* A stream that is over: white with the line of the page, and no shadow. */
+.tl-card-past {
+  --card-bg: #FFFFFF;
+  --card-border: var(--tl-line);
+  --card-shadow: transparent;
+  --card-title: var(--tl-fg);
+  --card-text: var(--tl-muted);
+}
+
+html.dark .tl-card-past {
+  --card-bg: #1D1A38;
+  --card-border: rgba(255, 255, 255, 0.14);
+  --card-shadow: transparent;
+  --card-title: #FFFFFF;
+  --card-text: rgba(255, 255, 255, 0.72);
+}
+
+html.dark .tl-card-past[data-page="vtuber"] {
+  --card-bg: color-mix(in srgb, var(--recap-deep) 50%, var(--recap-ink));
+  --card-border: color-mix(in srgb, var(--recap-soft) 16%, transparent);
+  --card-shadow: transparent;
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* A milestone: the light of its VTuber with the dots of a paper, and in dark their deep with white dots. */
+.tl-card-milestone {
+  --card-bg: var(--recap-light);
+  --card-border: var(--recap-line);
+  --card-shadow: var(--recap-soft);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+  --card-dots: var(--recap-light-dots);
+  background-image: radial-gradient(circle, var(--card-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+html.dark .tl-card-milestone {
+  --card-bg: var(--recap-deep);
+  --card-border: color-mix(in srgb, var(--recap-base) 60%, transparent);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+  --card-dots: rgba(255, 255, 255, 0.07);
+}
+
+/* An avatar on a card, ringed: the gap and the line of the ring are shadows, so that the ring has no room of its own, and the margin is the room that it
+   takes. The card says the colours of the ring (`--ring-gap`, `--ring-line`). */
+.tl-avatar-ring {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ring-gap), 0 0 0 3.5px var(--ring-line);
+  margin: 3.5px;
+}
+
+/* The medal of a milestone: two rings, a gap of the colour that the avatars' rings have, and then the border of the card. They are shadows too, 5 px
+   out in all. */
+.tl-medal {
+  box-shadow: 0 0 0 3px var(--ring-gap), 0 0 0 5px var(--card-border);
+}
+
+/* A thumbnail that a stream has none of: the soft of its VTuber with white dots, and their avatar in the middle, on a white ring. */
+.tl-thumb-blank {
+  --ring-gap: var(--recap-soft);
+  --ring-line: #FFFFFF;
+  background-color: var(--recap-soft);
+  background-image: radial-gradient(circle, color-mix(in srgb, #FFFFFF 45%, transparent) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* A card lifts 2 px under a pointer, and its shadow stays where it was: the shadow's offset grows by what the card rises. It does so where there is a pointer
+   that hovers, as a Tailwind hover utility does (a tap on a phone is no hover, and would leave the card lifted), and where motion is welcome: a reader who has
+   asked for less sees the card where it is. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tl-card-lift {
+    transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+  }
+
+  .tl-card-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 4px 6px 0 var(--card-shadow);
+  }
+}
+
 /* The body shows past the ends of the page when it is pulled, and it carries the gradient of the pages that have no paper of their own. A page that
    has the timeline's takes the colour of its paper there, and in dark the colour of the night that is drawn over it, so that no gradient shows. The
    page of not-found keeps the gradient. */

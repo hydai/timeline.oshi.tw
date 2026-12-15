@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { daysUntil, debutYears, describeDaysUntil, milestoneLabel } from "@/lib/milestones";
+import { anniversaryYears, daysUntil, debutYears, milestoneCountdown, milestoneLabel } from "@/lib/milestones";
 import type { ArchiveIndex } from "@/lib/types";
 
 const index: ArchiveIndex = {
@@ -42,6 +42,24 @@ describe("milestoneLabel", () => {
   });
 });
 
+describe("anniversaryYears", () => {
+  it("is the years from the debut year to the year of an anniversary", () => {
+    expect(anniversaryYears({ channelId: "hitomi", type: "anniversary", date: "2026-10-06" }, 2025)).toBe(1);
+    expect(anniversaryYears({ channelId: "rei", type: "anniversary", date: "2028-02-11" }, 2024)).toBe(4);
+  });
+
+  it("is not known without a debut year, or when the year does not come after it", () => {
+    expect(anniversaryYears({ channelId: "x", type: "anniversary", date: "2026-10-06" }, undefined)).toBeNull();
+    expect(anniversaryYears({ channelId: "x", type: "anniversary", date: "2026-10-06" }, 2026)).toBeNull();
+    expect(anniversaryYears({ channelId: "x", type: "anniversary", date: "2026-10-06" }, 2027)).toBeNull();
+  });
+
+  it("is not known for a debut or a graduation, which are no anniversary", () => {
+    expect(anniversaryYears({ channelId: "x", type: "debut", date: "2026-09-20" }, 2021)).toBeNull();
+    expect(anniversaryYears({ channelId: "x", type: "graduate", date: "2026-09-20" }, 2021)).toBeNull();
+  });
+});
+
 describe("daysUntil", () => {
   // 2026-09-27 22:00 in Taipei.
   const NOW = Date.parse("2026-09-27T14:00:00Z");
@@ -59,10 +77,16 @@ describe("daysUntil", () => {
   });
 });
 
-describe("describeDaysUntil", () => {
-  it("reads like a countdown", () => {
-    expect(describeDaysUntil(0)).toBe("今天");
-    expect(describeDaysUntil(1)).toBe("明天");
-    expect(describeDaysUntil(6)).toBe("還有 6 天");
+describe("milestoneCountdown", () => {
+  it("reads like the second line of a milestone's card", () => {
+    expect(milestoneCountdown(0)).toBe("就是今天");
+    expect(milestoneCountdown(1)).toBe("明天");
+    expect(milestoneCountdown(3)).toBe("還有 3 天");
+    expect(milestoneCountdown(6)).toBe("還有 6 天");
+  });
+
+  it("says nothing of a day that has passed", () => {
+    expect(milestoneCountdown(-1)).toBeNull();
+    expect(milestoneCountdown(-30)).toBeNull();
   });
 });

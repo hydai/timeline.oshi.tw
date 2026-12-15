@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkPalette, contrastRatio } from "@/lib/recap/palette";
-import { VIVID } from "./fixtures/timeline";
-import { allDeclarationsOf, customPropertiesOf, declarationsOf, propertyOf } from "./recap/css";
+import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
+import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf } from "./recap/css";
 
 // What globals.css makes of a page's look (site redesign §5.2, §5.3 and §7.1): the tokens that the page's root sets for each of the four looks it
 // can be in, the rules that paint the page and its panels, and the ring of a focused control. jsdom reads no stylesheet, so these read it as text.
@@ -130,5 +130,113 @@ describe("the page's paper, in globals.css", () => {
 
   it("draws the focus ring in the look's colour", () => {
     expect(declarationsOf(".tl-page :focus-visible")).toBe("outline: 2px solid var(--tl-focus); outline-offset: 2px;");
+  });
+});
+
+// The cards (site redesign §5.3 and §7.7). A card writes its VTuber's roles on itself, and the class of its kind says which role is its background, its
+// border, its shadow, its title and its other text: five custom properties, which `.tl-card` reads. A dark rule names `html.dark` before the class,
+// which makes it the more specific of the two, so that it wins from wherever it stands in the file. A percentage is `color-mix(in srgb, X N%, transparent)`.
+const CARD_PROPERTIES = ["--card-bg", "--card-border", "--card-shadow", "--card-title", "--card-text"] as const;
+/** What a card class sets, from the five values of its table row: background, border, shadow, title and other text. */
+const card = (...values: [string, string, string, string, string]) => Object.fromEntries(CARD_PROPERTIES.map((name, at) => [name, values[at]]));
+const mix = (role: string, percent: number) => `color-mix(in srgb, var(--recap-${role}) ${percent}%, transparent)`;
+
+describe("the cards, in globals.css", () => {
+  it("gives a card the radius, the border and the offset shadow of spec §7.7, from the five properties of its class", () => {
+    expect(propertyOf(".tl-card", "background-color")).toBe("var(--card-bg)");
+    expect(propertyOf(".tl-card", "border")).toBe("1.5px solid var(--card-border)");
+    expect(propertyOf(".tl-card", "border-radius")).toBe("18px");
+    expect(propertyOf(".tl-card", "box-shadow")).toBe("4px 4px 0 var(--card-shadow)");
+    expect(propertyOf(".tl-card", "color")).toBe("var(--card-text)");
+    expect(propertyOf(".tl-card-title", "color")).toBe("var(--card-title)");
+    // The class is the colour role of a title and nothing else: it is on the time of a live card, which is no title, so the title's balance is a class of the title (`text-balance`) and no rule here.
+    expect(declarationsOf(".tl-card-title")).toBe("color: var(--card-title);");
+  });
+
+  it("sets each card's roles, light and dark, as spec §5.3 says", () => {
+    // The stream that is on air: the VTuber's own light as the paper, in dark their deep, ringed and shadowed in their base.
+    expect(customPropertiesOf(".tl-card-live")).toEqual(card("var(--recap-light)", "var(--recap-line)", "var(--recap-soft)", "var(--recap-ink)", "var(--recap-strong)"));
+    expect(customPropertiesOf("html.dark .tl-card-live")).toEqual(
+      card("var(--recap-deep)", mix("base", 75), "var(--recap-base)", "var(--recap-light)", "var(--recap-soft)"));
+
+    // A stream that is ahead: white, and in dark the site's own card, or on a VTuber's page the VTuber's ink.
+    expect(customPropertiesOf(".tl-card-ahead")).toEqual(card("#FFFFFF", "var(--recap-line)", "var(--recap-soft)", "var(--recap-ink)", "var(--recap-strong)"));
+    expect(customPropertiesOf("html.dark .tl-card-ahead")).toEqual(
+      card("#1D1A38", mix("base", 60), "var(--recap-deep)", "#F3F1F8", "var(--recap-soft)"));
+    expect(customPropertiesOf('html.dark .tl-card-ahead[data-page="vtuber"]')).toEqual(
+      card("var(--recap-ink)", mix("soft", 22), "var(--recap-strong)", "var(--recap-light)", "var(--recap-soft)"));
+
+    // A stream that is over takes the page's own tokens in light, which are the VTuber's on their page (the line, the ink and the strong), and has no
+    // shadow: a shadow that is clear, so that the lift of a hover has one to move.
+    expect(customPropertiesOf(".tl-card-past")).toEqual(card("#FFFFFF", "var(--tl-line)", "transparent", "var(--tl-fg)", "var(--tl-muted)"));
+    expect(customPropertiesOf("html.dark .tl-card-past")).toEqual(
+      card("#1D1A38", "rgba(255, 255, 255, 0.14)", "transparent", "#FFFFFF", "rgba(255, 255, 255, 0.72)"));
+    expect(customPropertiesOf('html.dark .tl-card-past[data-page="vtuber"]')).toEqual(
+      card("color-mix(in srgb, var(--recap-deep) 50%, var(--recap-ink))", mix("soft", 16), "transparent", "var(--recap-light)", "var(--recap-soft)"));
+
+    // A milestone: the VTuber's light with dots, in dark their deep with white dots at 7%.
+    expect(customPropertiesOf(".tl-card-milestone")).toEqual({
+      ...card("var(--recap-light)", "var(--recap-line)", "var(--recap-soft)", "var(--recap-ink)", "var(--recap-strong)"),
+      "--card-dots": "var(--recap-light-dots)",
+    });
+    expect(customPropertiesOf("html.dark .tl-card-milestone")).toEqual({
+      ...card("var(--recap-deep)", mix("base", 60), "var(--recap-base)", "var(--recap-light)", "var(--recap-soft)"),
+      "--card-dots": "rgba(255, 255, 255, 0.07)",
+    });
+    expect(propertyOf(".tl-card-milestone", "background-image")).toBe("radial-gradient(circle, var(--card-dots) 1.5px, transparent 1.6px)");
+    expect(propertyOf(".tl-card-milestone", "background-size")).toBe("18px 18px");
+  });
+
+  // The palette check reads the soft text on deep, on ink and on the home page's dark card. The past card of a VTuber's page in dark is on the middle of
+  // their deep and their ink, which the check does not read, so this does, for a palette of each route.
+  it("keeps the light and soft text of a past card on a VTuber's page legible, for the palette of every route", () => {
+    const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    for (const palette of [VIVID, BRIGHT, PASTEL]) {
+      const [deep, ink] = [channels(palette.deep), channels(palette.ink)];
+      // What `color-mix(in srgb, deep 50%, ink)` gives, as the page shows it: each channel halfway, rounded to a byte.
+      const middle = `#${deep.map((value, at) => Math.round((value + ink[at]!) / 2).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+      expect(contrastRatio(palette.light, middle)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.soft, middle)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("lifts a card 2 px on hover where motion is welcome, and keeps its shadow where it was", () => {
+    expect(propertyOf(".tl-card-lift:hover", "transform")).toBe("translateY(-2px)");
+    // The shadow's y offset grows by the 2 px that the card rises, so that the block behind it does not move.
+    expect(propertyOf(".tl-card-lift:hover", "box-shadow")).toBe("4px 6px 0 var(--card-shadow)");
+    // Both rules, and the transition, are inside one query, which asks for a pointer that hovers and for a reader who has not asked for less motion.
+    // A tap on a phone is no hover, and without the first a tapped card would stay lifted; Tailwind gates its own hover utilities, which the old card
+    // had, in the same way. Nothing outside a query lifts a card.
+    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ condition: match[1]!, body: match[2]! }));
+    const lifting = queries.filter(({ body }) => body.includes(".tl-card-lift"));
+    expect(lifting).toHaveLength(1);
+    expect(lifting[0]!.condition).toMatch(/\(hover: hover\)/);
+    expect(lifting[0]!.condition).toMatch(/\(prefers-reduced-motion: no-preference\)/);
+    expect(lifting[0]!.condition).toMatch(/\band\b/);
+    expect(lifting[0]!.body).toContain(".tl-card-lift:hover");
+    expect(lifting[0]!.body).toContain(".tl-card-lift {");
+    expect(GLOBALS_CSS.replace(/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, "")).not.toContain(".tl-card-lift");
+  });
+
+  it("rings an avatar on a card in the VTuber's base, with a gap of white, or in dark of the card's own colour", () => {
+    expect(customPropertiesOf(".tl-card")).toEqual({ "--ring-gap": "#FFFFFF", "--ring-line": "var(--recap-base)" });
+    expect(customPropertiesOf("html.dark .tl-card")).toEqual({ "--ring-gap": "var(--card-bg)" });
+    // The gap and the line are shadows, which take no room, and the margin is the room that they take: 3.5 px is the gap and the line together.
+    expect(propertyOf(".tl-avatar-ring", "box-shadow")).toBe("0 0 0 1.5px var(--ring-gap), 0 0 0 3.5px var(--ring-line)");
+    expect(propertyOf(".tl-avatar-ring", "margin")).toBe("3.5px");
+    expect(propertyOf(".tl-avatar-ring", "border-radius")).toBe("50%");
+  });
+
+  it("rings the medal of a milestone twice: a gap of the avatar ring's colour, then the card's own border", () => {
+    expect(propertyOf(".tl-medal", "box-shadow")).toBe("0 0 0 3px var(--ring-gap), 0 0 0 5px var(--card-border)");
+  });
+
+  it("sets a thumbnail that a stream has none of on the soft of its VTuber, with white dots and a white ring, in light and in dark alike", () => {
+    expect(propertyOf(".tl-thumb-blank", "background-color")).toBe("var(--recap-soft)");
+    expect(propertyOf(".tl-thumb-blank", "background-image")).toBe("radial-gradient(circle, color-mix(in srgb, #FFFFFF 45%, transparent) 1.5px, transparent 1.6px)");
+    expect(propertyOf(".tl-thumb-blank", "background-size")).toBe("18px 18px");
+    // The ring's gap is the tile's own colour, and its line is white. The tile is no card, so that dark's gap for a card does not reach its avatar.
+    expect(customPropertiesOf(".tl-thumb-blank")).toEqual({ "--ring-gap": "var(--recap-soft)", "--ring-line": "#FFFFFF" });
+    expect(allDeclarationsOf("html.dark .tl-thumb-blank")).toEqual([]);
   });
 });
