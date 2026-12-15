@@ -240,3 +240,46 @@ describe("the cards, in globals.css", () => {
     expect(allDeclarationsOf("html.dark .tl-thumb-blank")).toEqual([]);
   });
 });
+
+// The rail (site redesign §7.5 and §7.6): the bead on its line, the sticker of a day, and the pill of a button. The line itself is no rule of globals.css:
+// it is a bar of utilities in the look's line colour, and timeline-component.test.tsx pins it with the places where it stops. These are the rules that
+// globals.css holds.
+describe("the rail and its stickers, in globals.css", () => {
+  it("makes a bead a disc of 12 px in the base of its VTuber, ringed in the colour that the look gives it", () => {
+    expect(propertyOf(".tl-bead", "width")).toBe("12px");
+    expect(propertyOf(".tl-bead", "height")).toBe("12px");
+    expect(propertyOf(".tl-bead", "border-radius")).toBe("50%");
+    expect(propertyOf(".tl-bead", "background-color")).toBe("var(--recap-base)");
+    expect(propertyOf(".tl-bead", "box-shadow")).toBe("0 0 0 3px var(--tl-bead-ring)");
+  });
+
+  it("makes a sticker a hollow pill tilted 3 degrees to the left, in the colour of a card with the look's line round it", () => {
+    expect(propertyOf(".tl-sticker", "background-color")).toBe("var(--tl-card)");
+    expect(propertyOf(".tl-sticker", "color")).toBe("var(--tl-fg)");
+    expect(propertyOf(".tl-sticker", "border")).toBe("1px solid var(--tl-line)");
+    expect(propertyOf(".tl-sticker", "border-radius")).toBe("999px");
+    expect(propertyOf(".tl-sticker", "transform")).toBe("rotate(-3deg)");
+    expect(propertyOf(".tl-sticker", "white-space")).toBe("nowrap");
+    // The border is 1 px and the padding the rest of the 3 px and the 11 px of the design.
+    expect(propertyOf(".tl-sticker", "padding")).toBe("2px 10px");
+  });
+
+  it("fills today's sticker in the colour of a filled control, border and all", () => {
+    expect(propertyOf(".tl-sticker-solid", "background-color")).toBe("var(--tl-solid-bg)");
+    expect(propertyOf(".tl-sticker-solid", "color")).toBe("var(--tl-solid-fg)");
+    expect(propertyOf(".tl-sticker-solid", "border-color")).toBe("var(--tl-solid-bg)");
+    // It comes after the hollow rule that it overrides: the two have the same weight, and the later wins.
+    expect(GLOBALS_CSS.indexOf(".tl-sticker-solid {")).toBeGreaterThan(GLOBALS_CSS.indexOf(".tl-sticker {"));
+  });
+
+  it("keeps a sticker still: no animation and no transition", () => {
+    for (const selector of [".tl-sticker", ".tl-sticker-solid", ".tl-bead"]) {
+      expect(propertyOf(selector, "animation")).toBeUndefined();
+      expect(propertyOf(selector, "transition")).toBeUndefined();
+    }
+  });
+
+  it("gives a pill the colour of a card, the look's line round it and half its 44 px of radius", () => {
+    expect(declarationsOf(".tl-pill")).toBe("background-color: var(--tl-card); border: 1.5px solid var(--tl-line); border-radius: 22px; color: var(--tl-fg);");
+  });
+});

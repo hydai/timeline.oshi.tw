@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
 import Home from "@/app/page";
 import TimelinePage from "@/app/components/TimelinePage";
-import type { Snapshot } from "@/lib/types";
+import type { Snapshot, SnapshotStream } from "@/lib/types";
 import { taipeiDayKey } from "@/lib/time";
 import fixture from "./fixtures/snapshot.json";
 import { BRIGHT, PASTEL, channel } from "./fixtures/timeline";
@@ -106,6 +106,8 @@ const filterFixture = {
 
 /** Three days out, so it stays on the forward rail rather than falling into history. */
 const FUTURE_MILESTONE_DATE = at(3 * 24 * HOUR).slice(0, 10);
+/** Tomorrow in Taipei, a day that the home page lists ahead: it shows today's and tomorrow's, and no more. */
+const TOMORROW_MILESTONE_DATE = taipeiDayKey(at(24 * HOUR));
 
 const typeFilterFixture = {
   ...filterFixture,
@@ -137,7 +139,7 @@ const typeFilterFixture = {
   milestones: [{
     channelId: "channel-gabu",
     type: "anniversary",
-    date: FUTURE_MILESTONE_DATE,
+    date: TOMORROW_MILESTONE_DATE,
   }],
 } satisfies Snapshot;
 
@@ -590,12 +592,349 @@ describe("Home page", () => {
     render(<Home />);
 
     await waitFor(() => expect(screen.getByRole("button", { name: "正在直播" })).toBeInTheDocument());
-    expect(screen.getByText("現在正在直播")).toBeInTheDocument();
-    expect(screen.getByText("稍後預定直播")).toBeInTheDocument();
-    expect(screen.getByText("出道週年")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("已完成的直播")).toBeInTheDocument());
-    expect(screen.getByRole("region", { name: /直播與預定活動/ })).toBeInTheDocument();
+    // Three sections, in this order: what is live, what is ahead, and history.
+    const live = screen.getByRole("region", { name: /正在直播/ });
+    const ahead = screen.getByRole("region", { name: /接下來/ });
+    expect(within(live).getByText("現在正在直播")).toBeInTheDocument();
+    expect(within(ahead).getByText("稍後預定直播")).toBeInTheDocument();
+    expect(within(ahead).getByText("出道週年")).toBeInTheDocument();
+    const history = await screen.findByRole("region", { name: /歷史紀錄/ });
+    expect(within(history).getByText("已完成的直播")).toBeInTheDocument();
+    expect(live.compareDocumentPosition(ahead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ahead.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // What these three replace: one section for both, and the rows that folded a day's finished streams away.
+    expect(screen.queryByRole("region", { name: /直播與預定活動/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /今天稍早/ })).not.toBeInTheDocument();
+  });
+
+  // The sections of the rail (site redesign §8): what is live, what is ahead, and history. The clock is the moment of the mockups, Tuesday 2026-12-15 at
+  // 20:30 in Taipei, so that the day a test names is the day it gets whenever the suite runs, and every time below is written in Taipei's.
+  describe("the sections of the rail", () => {
+    const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
+    const company = { group: "測試用團體" };
+    const channels = { c01: channel("c01", company), c02: channel("c02", company), c03: channel("c03") };
+    const snapshotOf = (parts: Partial<Snapshot>): Snapshot => ({
+      version: "1.0.0", generated_at: "2026-12-15T12:30:00.000Z", heavy_refreshed_at: "2026-12-15T12:30:00.000Z",
+      channels, groups: [company.group], live: [], upcoming: [], recent: [], milestones: [], ...parts,
+    });
+    /** A stream of the channel. Its title names it, so that a test reads which one it is, and its video's id is made of the title. */
+    const listed = (id: string, fields: Partial<SnapshotStream> & { title: string }): SnapshotStream => ({
+      videoId: `v-${fields.title}`, channelId: id, thumbnail: null, url: `https://example.test/${id}`, ...fields,
+    });
+    const stubSnapshot = (snapshot: Snapshot) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(snapshot), { status: 200 })));
+    /** The words on the stickers of a section, in order. */
+    const stickers = (section: HTMLElement) => [...section.querySelectorAll(".tl-sticker")].map((sticker) => sticker.textContent);
+    /** The titles of the streams that a section lists, in order. */
+    const titles = (section: HTMLElement) => within(section).getAllByRole("link").map((link) => link.querySelector(".tl-card-title")!.textContent);
+    /** The title of a milestone's card: the VTuber and what the day is. */
+    const milestoneCard = (text: string) => (_: string, element: Element | null) => element?.classList.contains("tl-card-title") === true && element.textContent === text;
+
+    it("lists what is live under 正在直播, the latest start first, with how many are live", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [
+          // The one with the most watching began first: the order is by start, and not by who is watching.
+          listed("c01", { title: "最早開的直播", actualStart: "2026-12-15T18:26:00+08:00", concurrentViewers: 900 }),
+          listed("c02", { title: "最晚開的直播", actualStart: "2026-12-15T20:04:00+08:00", concurrentViewers: 10 }),
+          listed("c03", { title: "中間開的直播", actualStart: "2026-12-15T19:10:00+08:00", concurrentViewers: 300 }),
+        ],
+      }));
+      render(<Home />);
+
+      const live = await screen.findByRole("region", { name: /正在直播/ });
+      expect(titles(live)).toEqual(["最晚開的直播", "中間開的直播", "最早開的直播"]);
+      // Each row says when its stream began, and the heading says how many are live.
+      expect(within(live).getAllByText(/^\d\d:\d\d$/).map((clock) => clock.textContent)).toEqual(["20:04", "19:10", "18:26"]);
+      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播3");
+      expect(within(live).getByText("3")).toHaveClass("tl-num-big");
+      // What is live is live now, so no day is written on it.
+      expect(stickers(live)).toEqual([]);
+    });
+
+    it("keeps 正在直播 and says nobody is live when nobody is", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({ upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })] }));
+      render(<Home />);
+
+      const live = await screen.findByRole("region", { name: "正在直播" });
+      expect(within(live).getByText("現在沒有人在播")).toBeInTheDocument();
+      // The words alone: a sticker would count nobody.
+      expect(live.querySelector(".tl-num-big")).toBeNull();
+      expect(within(live).queryByRole("link")).not.toBeInTheDocument();
+    });
+
+    it("counts what is live in the site's pink on the home page, and in the VTuber's base on their page", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({ live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })] }));
+      const home = render(<Home />);
+      const onHome = (await screen.findByRole("region", { name: /正在直播/ })).querySelector(".tl-num-big");
+      expect(onHome).toHaveClass("bg-[var(--tl-count-bg)]", "text-[var(--tl-count-fg)]");
+      home.unmount();
+
+      window.history.replaceState(null, "", "/?channel=c01");
+      render(<Home />);
+      const onPage = (await screen.findByRole("region", { name: /正在直播/ })).querySelector(".tl-num-big");
+      expect(onPage).toHaveClass("bg-recap-base", "text-recap-on-base");
+    });
+
+    it("shows only today and tomorrow ahead on the home page, and a way to the rest that keeps the group", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        upcoming: [
+          listed("c01", { title: "今晚的直播", scheduledStart: "2026-12-15T21:00:00+08:00" }),
+          listed("c02", { title: "明晚的直播", scheduledStart: "2026-12-16T22:00:00+08:00" }),
+          listed("c01", { title: "週五的直播", scheduledStart: "2026-12-18T20:00:00+08:00" }),
+          // Another company's, which the group leaves out, so that the button does not count it.
+          listed("c03", { title: "別的團體的直播", scheduledStart: "2026-12-19T20:00:00+08:00" }),
+        ],
+      }));
+      // A search as well as the group: both narrow what the home page lists, and both are kept.
+      window.history.replaceState(null, "", `/?group=${encodeURIComponent(company.group)}&q=c0`);
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      expect(stickers(ahead)).toEqual(["今天", "明天"]);
+      expect(titles(ahead)).toEqual(["今晚的直播", "明晚的直播"]);
+      // The home page counts no streams in the heading, and says how many more there are on the button.
+      expect(ahead.querySelector(".tl-num-big")).toBeNull();
+      await userEvent.click(within(ahead).getByRole("button", { name: "看之後的 1 場" }));
+
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get("type")).toBe("upcoming");
+      expect(params.get("group")).toBe(company.group);
+      expect(params.get("q")).toBe("c0");
+      const all = await screen.findByRole("region", { name: /接下來/ });
+      expect(titles(all)).toEqual(["今晚的直播", "明晚的直播", "週五的直播"]);
+      expect(stickers(all)).toEqual(["今天", "明天", "12/18"]);
+      expect(screen.queryByText("別的團體的直播")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /看之後的/ })).not.toBeInTheDocument();
+    });
+
+    it("lists the nearest day that has anything when today and tomorrow have nothing, and a button for the days after it", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        upcoming: [
+          listed("c01", { title: "週五的直播", scheduledStart: "2026-12-18T20:00:00+08:00" }),
+          listed("c02", { title: "週六的直播", scheduledStart: "2026-12-19T20:00:00+08:00" }),
+        ],
+      }));
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      expect(titles(ahead)).toEqual(["週五的直播"]);
+      expect(stickers(ahead)).toEqual(["12/18"]);
+      expect(within(ahead).getByRole("button", { name: "看之後的 1 場" })).toBeInTheDocument();
+    });
+
+    it("keeps undated streams off the home page, and lists them last under 時間未定 in 預定", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        upcoming: [
+          listed("c01", { title: "沒公布時間的直播" }),
+          // A weekly schedule's post, parked far out, and a stream that was due two hours ago and never began: neither says when it will be on.
+          listed("c02", { title: "放了半年的直播", scheduledStart: "2027-06-01T20:00:00+08:00" }),
+          listed("c03", { title: "兩小時前就該開的直播", scheduledStart: "2026-12-15T18:30:00+08:00" }),
+          listed("c01", { title: "今晚的直播", scheduledStart: "2026-12-15T21:00:00+08:00" }),
+        ],
+      }));
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      expect(titles(ahead)).toEqual(["今晚的直播"]);
+      expect(screen.queryByText("時間未定")).not.toBeInTheDocument();
+      // They are not counted in the way to the rest either: it is for the streams that are scheduled.
+      expect(screen.queryByRole("button", { name: /看之後的/ })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "預定直播" }));
+
+      const all = await screen.findByRole("region", { name: /接下來/ });
+      // What is scheduled first. Then the group with no believable time: by the time that it was announced for, and the stream with none last.
+      expect(stickers(all)).toEqual(["今天", "時間未定"]);
+      expect(titles(all)).toEqual(["今晚的直播", "兩小時前就該開的直播", "放了半年的直播", "沒公布時間的直播"]);
+      // Their axis says 待定, and the sticker has no date after it.
+      expect(within(all).getAllByText("待定")).toHaveLength(3);
+      expect(within(all).getByText("時間未定").parentElement!.querySelector(".tl-num")).toBeNull();
+    });
+
+    it("says nothing is scheduled when nothing is", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({ live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })] }));
+      const home = render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: "接下來" });
+      expect(within(ahead).getByText("還沒有排定的直播")).toBeInTheDocument();
+      expect(within(ahead).queryByRole("button")).not.toBeInTheDocument();
+      home.unmount();
+
+      // A VTuber's page says it too, and a count of none is no sticker.
+      window.history.replaceState(null, "", "/?channel=c01");
+      render(<Home />);
+      const onPage = await screen.findByRole("region", { name: "接下來" });
+      expect(within(onPage).getByText("還沒有排定的直播")).toBeInTheDocument();
+      expect(onPage.querySelector(".tl-num-big")).toBeNull();
+    });
+
+    it("says nothing is scheduled on the home page that has only streams with no believable time, and shows them in 預定", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({ upcoming: [listed("c01", { title: "沒公布時間的直播" })] }));
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: "接下來" });
+      expect(within(ahead).getByText("還沒有排定的直播")).toBeInTheDocument();
+      expect(screen.queryByText("沒公布時間的直播")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "預定直播" }));
+
+      const all = await screen.findByRole("region", { name: /接下來/ });
+      expect(stickers(all)).toEqual(["時間未定"]);
+      expect(titles(all)).toEqual(["沒公布時間的直播"]);
+      expect(screen.queryByText("還沒有排定的直播")).not.toBeInTheDocument();
+    });
+
+    it("lists everything ahead on a VTuber's page, counts only what is scheduled, and shows 正在直播 only while the VTuber is live", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        upcoming: [
+          listed("c01", { title: "今晚的直播", scheduledStart: "2026-12-15T21:00:00+08:00" }),
+          listed("c01", { title: "下週的直播", scheduledStart: "2026-12-22T21:00:00+08:00" }),
+          listed("c01", { title: "沒公布時間的直播" }),
+          listed("c02", { title: "別人的直播", scheduledStart: "2026-12-15T22:00:00+08:00" }),
+        ],
+        milestones: [{ channelId: "c01", type: "anniversary", date: "2026-12-20" }],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01");
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      // Not live, so there is no 正在直播.
+      expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
+      // The sticker counts the scheduled streams: not the milestone, and not the stream with no time.
+      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來2");
+      expect(ahead.querySelector(".tl-num-big")).toHaveClass("bg-recap-base", "text-recap-on-base");
+      // Everything is listed, later days too, and the streams with no time last.
+      expect(stickers(ahead)).toEqual(["今天", "12/20", "12/22", "時間未定"]);
+      expect(within(ahead).getByText("今晚的直播")).toBeInTheDocument();
+      expect(within(ahead).getByText("下週的直播")).toBeInTheDocument();
+      expect(within(ahead).getByText("沒公布時間的直播")).toBeInTheDocument();
+      expect(within(ahead).getByText(milestoneCard("c01 出道週年"))).toBeInTheDocument();
+      expect(screen.queryByText("別人的直播")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /看之後的/ })).not.toBeInTheDocument();
+    });
+
+    it("lists what is live in 直播中 and nothing else", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c02", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", "/?type=live");
+      render(<Home />);
+
+      const live = await screen.findByRole("region", { name: /正在直播/ });
+      expect(titles(live)).toEqual(["正在播的直播"]);
+      expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: /歷史紀錄/ })).not.toBeInTheDocument();
+      expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
+    });
+
+    it("moves today's milestone from history to 接下來", async () => {
+      // At 07:30 in Taipei it is still the day before in UTC, which is not today's.
+      clockAt("2026-12-15T07:30:00+08:00");
+      const yesterdays = { channelId: "c02", type: "anniversary" as const, date: "2026-12-14" };
+      const todays = { channelId: "c01", type: "anniversary" as const, date: "2026-12-15" };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const body = url.endsWith("/archive/index.json") ? {
+          // Written this morning, so that the archive holds today's milestone already.
+          version: "1.0.0", generated_at: "2026-12-14T23:30:00Z", facets: "channel",
+          months: [{ month: "2026-12", streams: 0, milestones: 2, by_channel: { c01: { streams: 0, milestones: 1 }, c02: { streams: 0, milestones: 1 } } }],
+        } : url.endsWith("/archive/2026-12.json") ? {
+          version: "1.0.0", month: "2026-12", channels, streams: [], milestones: [yesterdays, todays],
+        } : snapshotOf({ milestones: [yesterdays, todays] });
+        return new Response(JSON.stringify(body), { status: 200 });
+      }));
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      expect(stickers(ahead)).toEqual(["今天"]);
+      expect(within(ahead).getByText(milestoneCard("c01 出道週年"))).toBeInTheDocument();
+      expect(within(ahead).getByText("全天")).toBeInTheDocument();
+      const history = await screen.findByRole("region", { name: /歷史紀錄/ });
+      expect(within(history).getByText(milestoneCard("c02 出道週年"))).toBeInTheDocument();
+      // Once, and as today's: history no longer has it.
+      expect(within(history).queryByText(milestoneCard("c01 出道週年"))).not.toBeInTheDocument();
+      expect(screen.getAllByText(milestoneCard("c01 出道週年"))).toHaveLength(1);
+    });
+
+    it("takes a stream that has ended out of 正在直播 on the next snapshot", async () => {
+      const now = Date.parse("2026-12-15T20:30:00+08:00");
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      let page: ReturnType<typeof render> | undefined;
+      try {
+        const ending = listed("c01", { title: "要結束的直播", actualStart: "2026-12-15T19:00:00+08:00" });
+        const staying = listed("c02", { title: "還在播的直播", actualStart: "2026-12-15T20:00:00+08:00" });
+        let snapshot = snapshotOf({ live: [ending, staying] });
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(snapshot), { status: 200 })));
+        page = render(<Home />);
+
+        const live = await screen.findByRole("region", { name: /正在直播/ });
+        expect(titles(live)).toEqual(["還在播的直播", "要結束的直播"]);
+        expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2");
+
+        // A minute on, the next snapshot has the stream among the finished ones.
+        snapshot = snapshotOf({
+          generated_at: "2026-12-15T12:31:00.000Z",
+          live: [staying],
+          recent: [{ ...ending, actualEnd: "2026-12-15T20:30:30+08:00" }],
+        });
+        clock.mockReturnValue(now + 60_000);
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+
+        await waitFor(() => expect(titles(screen.getByRole("region", { name: /正在直播/ }))).toEqual(["還在播的直播"]));
+        expect(screen.getByRole("region", { name: /正在直播/ })).toHaveAccessibleName("正在直播1");
+        // The finished stream is history now.
+        expect(titles(await screen.findByRole("region", { name: /歷史紀錄/ }))).toEqual(["要結束的直播"]);
+
+        // And when the next snapshot has nobody live, the section stays and says so.
+        snapshot = snapshotOf({ generated_at: "2026-12-15T12:32:00.000Z", recent: [{ ...ending, actualEnd: "2026-12-15T20:30:30+08:00" }, { ...staying, actualEnd: "2026-12-15T20:31:30+08:00" }] });
+        clock.mockReturnValue(now + 120_000);
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+
+        await waitFor(() => expect(screen.getByRole("region", { name: "正在直播" })).toHaveTextContent("現在沒有人在播"));
+      } finally {
+        page?.unmount();
+        vi.useRealTimers();
+      }
+    });
+
+    it("regroups at midnight", async () => {
+      const before = Date.parse("2026-12-15T23:59:00+08:00");
+      const clock = vi.spyOn(Date, "now").mockReturnValue(before);
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      let page: ReturnType<typeof render> | undefined;
+      try {
+        stubSnapshot(snapshotOf({ upcoming: [listed("c01", { title: "午夜過後的直播", scheduledStart: "2026-12-16T00:30:00+08:00" })] }));
+        page = render(<Home />);
+
+        const tomorrow = await screen.findByRole("region", { name: /接下來/ });
+        expect(stickers(tomorrow)).toEqual(["明天"]);
+        expect(within(tomorrow).getByText("12/16 週三")).toBeInTheDocument();
+        expect(titles(tomorrow)).toEqual(["午夜過後的直播"]);
+
+        // A minute later it is past midnight: the day that was tomorrow is today, and the page left open says so.
+        clock.mockReturnValue(before + 60_000);
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+
+        await waitFor(() => expect(stickers(screen.getByRole("region", { name: /接下來/ }))).toEqual(["今天"]));
+        const today = screen.getByRole("region", { name: /接下來/ });
+        expect(within(today).getByText("12/16 週三")).toBeInTheDocument();
+        expect(titles(today)).toEqual(["午夜過後的直播"]);
+      } finally {
+        page?.unmount();
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("loads archive history even when recent snapshot streams already match the selected channel", async () => {
@@ -914,7 +1253,8 @@ describe("Home page", () => {
     render(<Home />);
     await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
     expect(screen.getByText("現在正在直播")).toBeInTheDocument();
-    expect(screen.getByText("出道週年")).toBeInTheDocument();
+    // The home page lists only today and tomorrow ahead, so a milestone in 2099 is not on it (a VTuber's page lists it: the next test).
+    expect(screen.queryByText("出道週年")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "2099 年" })).not.toBeInTheDocument();
     expect(monthRequests(fetchMock, "2099-01")).toBe(0);
     const counts = screen.getByRole("region", { name: "依內容類型篩選" }).textContent;
@@ -927,6 +1267,21 @@ describe("Home page", () => {
     expect(screen.getByRole("region", { name: "依內容類型篩選" }).textContent).toBe(counts);
     expect(screen.getByRole("button", { name: "全部類型" })).toHaveAttribute("aria-pressed", "true");
     expect(window.location.search).toBe("?month=2026-06");
+  });
+
+  it("lists a milestone that is far ahead on a VTuber's page, and opens no month for it", async () => {
+    const futureMilestone = { channelId: "channel-mizuki", type: "anniversary" as const, date: "2099-01-01" };
+    const fetchMock = stubArchive({ ...typeFilterFixture, milestones: [futureMilestone] });
+    window.history.replaceState(null, "", "/?channel=channel-mizuki");
+    render(<Home />);
+
+    await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+    const ahead = screen.getByRole("region", { name: /接下來/ });
+    expect(within(ahead).getByText("出道週年")).toBeInTheDocument();
+    // A day of another year carries the year, so that it does not read as one that has gone by.
+    expect(within(ahead).getByText("2099/1/1")).toHaveClass("tl-sticker");
+    expect(screen.queryByRole("button", { name: "2099 年" })).not.toBeInTheDocument();
+    expect(monthRequests(fetchMock, "2099-01")).toBe(0);
   });
 
   it("opens completed history at the newest archived month, and loads only that month", async () => {

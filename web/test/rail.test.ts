@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { buildRail, railDay, railTime } from "@/lib/rail";
 import { taipeiDayKey } from "@/lib/time";
 import type { SnapshotChannel, TimelineItem } from "@/lib/types";
-// The shared builders go by their namespace: this file has its own `channel`, `milestone` and `NOW` for the tests of buildRail.
+// The shared builders go by their namespace: this file has its own `channel` and `NOW` for the tests of railTime and of the history rail.
 import * as fixture from "./fixtures/timeline";
 
 const channel: SnapshotChannel = {
@@ -31,29 +31,20 @@ function stream(
   } as TimelineItem;
 }
 
-function milestone(date: string): TimelineItem {
-  return {
-    kind: "milestone",
-    sortAt: 0,
-    channel,
-    milestone: { channelId: "c", type: "anniversary", date },
-  };
-}
-
 const finishedToday = stream("recent", "finished", {
   actualStart: "2026-08-22T05:00:00Z", // 13:00
   actualEnd: "2026-08-22T06:00:00Z",
 });
-const liveNow = stream("live", "live", { actualStart: "2026-08-22T11:50:00Z" }); // 19:50
 const laterToday = stream("upcoming", "later", { scheduledStart: "2026-08-22T13:00:00Z" }); // 21:00
-const tomorrow = stream("upcoming", "tomorrow", { scheduledStart: "2026-08-23T13:00:00Z" });
-const nextWeek = stream("upcoming", "next-week", { scheduledStart: "2026-08-28T12:00:00Z" });
 const oldStream = stream("recent", "old", {
   actualStart: "2026-08-20T05:00:00Z",
   actualEnd: "2026-08-20T06:00:00Z",
 });
 
-const types = (rows: ReturnType<typeof buildRail>) => rows.map((row) => row.type);
+type Rows = ReturnType<typeof buildRail>;
+const types = (rows: Rows) => rows.map((row) => row.type);
+const itemRows = (rows: Rows) => rows.flatMap((row) => (row.type === "item" ? [row] : []));
+const dayRows = (rows: Rows) => rows.flatMap((row) => (row.type === "day" ? [row] : []));
 
 describe("railTime", () => {
   it("anchors a stream at its start, not its end", () => {
@@ -95,177 +86,140 @@ describe("railDay", () => {
     expect(railDay(fixture.upcoming("c01", "2026-12-17T20:00:00+08:00"), TODAY)).toBe("2026-12-17");
     expect(railDay(fixture.milestone("c01", "2026-12-14"), TODAY)).toBe("2026-12-14");
   });
+
+  it("tells Taipei's day from UTC's: 03:00 in Taipei is 19:00 in UTC on the day before", () => {
+    const threeInTaipei = fixture.upcoming("c01", "2026-12-16T03:00:00+08:00");
+    expect(new Date(railTime(threeInTaipei)).toISOString().slice(0, 10)).toBe("2026-12-15");
+    expect(railDay(threeInTaipei, "2026-12-15")).toBe("2026-12-16");
+  });
 });
 
-describe("buildRail — forward mode", () => {
-  it("places a live stream above the now marker, because it started before now", () => {
-    const rows = buildRail([liveNow, laterToday], NOW, "forward");
-    const nowIndex = rows.findIndex((row) => row.type === "now");
-    const liveIndex = rows.findIndex((row) => row.type === "item" && row.item === liveNow);
-    const laterIndex = rows.findIndex((row) => row.type === "item" && row.item === laterToday);
+describe("buildRail, live", () => {
+  it("lays what is live out by start, with no days", () => {
+    const newest = fixture.live("c01", "2026-12-15T20:04:00+08:00");
+    const earlier = fixture.live("c02", "2026-12-15T18:26:00+08:00");
+    // It began before midnight, and is still on air: it keeps its own start, since no day is drawn for it to be pinned to.
+    const overnight = fixture.live("c03", "2026-12-14T23:40:00+08:00");
+    const rows = buildRail([newest, earlier, overnight], fixture.NOW, "live");
 
-    expect(liveIndex).toBeLessThan(nowIndex);
-    expect(nowIndex).toBeLessThan(laterIndex);
-  });
-
-  it("orders every item row by ascending wall-clock time", () => {
-    const rows = buildRail([laterToday, liveNow, tomorrow], NOW, "forward");
-    const clocks = rows.flatMap((row) => (row.type === "item" ? [railTime(row.item)] : []));
-
-    expect(clocks).toEqual([...clocks].sort((a, b) => a - b));
-  });
-
-  it("emits one day divider per Taipei day", () => {
-    const rows = buildRail([liveNow, tomorrow], NOW, "forward");
-    const days = rows.flatMap((row) => (row.type === "day" ? [row.dayKey] : []));
-
-    expect(days).toEqual(["2026-08-22", "2026-08-23"]);
-  });
-
-  it("flags which day divider is today, so the rail can mark the present", () => {
-    const rows = buildRail([liveNow, tomorrow], NOW, "forward");
-    const days = rows.flatMap((row) => (row.type === "day" ? [{ key: row.dayKey, isToday: row.isToday }] : []));
-
-    expect(days).toEqual([
-      { key: "2026-08-22", isToday: true },
-      { key: "2026-08-23", isToday: false },
+    expect(types(rows)).toEqual(["item", "item", "item", "tail"]);
+    expect(itemRows(rows).map(({ item, clock, undated }) => [item, clock, undated])).toEqual([
+      [newest, "20:04", false],
+      [earlier, "18:26", false],
+      [overnight, "23:40", false],
     ]);
   });
 
-  it("folds streams that already finished today into a single row", () => {
-    const rows = buildRail([finishedToday, liveNow], NOW, "forward");
-    const fold = rows.find((row) => row.type === "fold");
+  it("leaves the clock of a stream on air with no known start empty", () => {
+    const rows = buildRail([fixture.live("c01", "2026-12-15T20:04:00+08:00", { actualStart: undefined })], fixture.NOW, "live");
 
-    expect(fold).toMatchObject({ count: 1, clock: "13:00" });
-    expect(rows.some((row) => row.type === "item" && row.item === finishedToday)).toBe(false);
-  });
-
-  it("keeps a live stream that started before midnight on today's rail", () => {
-    // 8/21 22:00 in Taipei — yesterday's calendar day, but still on air right now.
-    const overnight = stream("live", "overnight", { actualStart: "2026-08-21T14:00:00Z" });
-    const rows = buildRail([overnight], NOW, "forward");
-    const dayIndex = rows.findIndex((row) => row.type === "day");
-    const itemIndex = rows.findIndex((row) => row.type === "item" && row.item === overnight);
-    const nowIndex = rows.findIndex((row) => row.type === "now");
-
-    expect(rows[dayIndex]).toMatchObject({ dayKey: "2026-08-22" });
-    expect(itemIndex).toBeGreaterThan(dayIndex);
-    expect(itemIndex).toBeLessThan(nowIndex);
-  });
-
-  it("keeps an overdue upcoming stream rather than silently dropping it", () => {
-    const overdue = stream("upcoming", "overdue", { scheduledStart: "2026-08-21T14:00:00Z" });
-    const rows = buildRail([overdue], NOW, "forward");
-
-    expect(rows.some((row) => row.type === "item" && row.item === overdue)).toBe(true);
-  });
-
-  it("leaves the clock empty when a stream has no announced time", () => {
-    const undated = stream("upcoming", "undated", {});
-    const rows = buildRail([undated], NOW, "forward");
-    const item = rows.find((row) => row.type === "item");
-
-    expect(item).toMatchObject({ clock: "" });
-  });
-
-  it("sorts a stream with no announced time after everything scheduled today", () => {
-    const undated = stream("upcoming", "undated", {});
-    const rows = buildRail([undated, laterToday], NOW, "forward");
-    const undatedIndex = rows.findIndex((row) => row.type === "item" && row.item === undated);
-    const laterIndex = rows.findIndex((row) => row.type === "item" && row.item === laterToday);
-    const nowIndex = rows.findIndex((row) => row.type === "now");
-
-    expect(nowIndex).toBeLessThan(laterIndex);
-    expect(laterIndex).toBeLessThan(undatedIndex);
-  });
-
-  it("folds finished streams from earlier days into a row above today", () => {
-    const rows = buildRail([oldStream, liveNow], NOW, "forward");
-    const foldIndex = rows.findIndex((row) => row.type === "fold");
-    const dayIndex = rows.findIndex((row) => row.type === "day");
-
-    expect(rows[foldIndex]).toMatchObject({ scope: "earlier", count: 1 });
-    // Earlier days precede today, so the row that stands in for them does too.
-    expect(foldIndex).toBeLessThan(dayIndex);
-  });
-
-  it("keeps the earlier fold separate from today's fold", () => {
-    const rows = buildRail([oldStream, finishedToday, liveNow], NOW, "forward");
-    const folds = rows.flatMap((row) => (row.type === "fold" ? [row.scope] : []));
-
-    expect(folds).toEqual(["earlier", "today"]);
-  });
-
-  it("emits no earlier fold when nothing older is hidden", () => {
-    const rows = buildRail([finishedToday, liveNow], NOW, "forward");
-    const folds = rows.flatMap((row) => (row.type === "fold" ? [row.scope] : []));
-
-    expect(folds).toEqual(["today"]);
-  });
-
-  it("still builds a rail when every matching stream is already over", () => {
-    // A company whose whole schedule is in the past must not render as empty.
-    const rows = buildRail([oldStream], NOW, "forward");
-
-    expect(rows.find((row) => row.type === "fold")).toMatchObject({ scope: "earlier", count: 1 });
-  });
-
-  it("drops days that are already over", () => {
-    const rows = buildRail([oldStream, liveNow], NOW, "forward");
-
-    expect(rows.some((row) => row.type === "item" && row.item === oldStream)).toBe(false);
-    expect(rows.flatMap((row) => (row.type === "day" ? [row.dayKey] : []))).toEqual(["2026-08-22"]);
-  });
-
-  it("says nothing about empty days — the day dividers already carry the dates", () => {
-    const rows = buildRail([tomorrow, nextWeek], NOW, "forward");
-
-    expect(types(rows)).not.toContain("gap");
-    // The jump from 8/23 to 8/28 stays legible because both dividers are dated.
-    expect(rows.flatMap((row) => (row.type === "day" ? [row.dayKey] : []))).toEqual([
-      "2026-08-22",
-      "2026-08-23",
-      "2026-08-28",
-    ]);
-  });
-
-  it("still shows today and the now marker when nothing is scheduled", () => {
-    const rows = buildRail([], NOW, "forward");
-
-    expect(rows.find((row) => row.type === "day")).toMatchObject({ dayKey: "2026-08-22" });
-    expect(rows.find((row) => row.type === "now")).toMatchObject({ clock: "20:40", liveCount: 0 });
-  });
-
-  it("counts the live streams on the now marker", () => {
-    const rows = buildRail([liveNow, laterToday], NOW, "forward");
-
-    expect(rows.find((row) => row.type === "now")).toMatchObject({ liveCount: 1 });
-  });
-
-  it("counts a day's milestones apart from its streams, since a milestone is not a stream", () => {
-    const sameDay = stream("upcoming", "anniversary-stream", { scheduledStart: "2026-08-29T12:00:00Z" });
-    for (const mode of ["forward", "history"] as const) {
-      const rows = buildRail([milestone("2026-08-29"), sameDay], NOW, mode);
-      expect(rows.find((row) => row.type === "day" && row.dayKey === "2026-08-29"))
-        .toMatchObject({ count: 2, milestones: 1 });
-    }
-  });
-
-  it("gives a milestone no clock, since it is a dated all-day event", () => {
-    const rows = buildRail([milestone("2026-08-29")], NOW, "forward");
-    const item = rows.find((row) => row.type === "item");
-
-    expect(item).toMatchObject({ clock: "" });
+    expect(itemRows(rows)).toMatchObject([{ clock: "" }]);
   });
 
   it("ends with a tail row so the rail terminates", () => {
-    const rows = buildRail([liveNow], NOW, "forward");
-
-    expect(rows.at(-1)).toMatchObject({ type: "tail" });
+    expect(buildRail([fixture.live("c01", "2026-12-15T20:04:00+08:00")], fixture.NOW, "live").at(-1)).toEqual({ type: "tail", key: "tail" });
   });
 });
 
-describe("buildRail — history mode", () => {
+describe("buildRail, ahead", () => {
+  it("groups what is ahead by day, today first, with no now row, no folds and no counts", () => {
+    const anniversary = fixture.milestone("c01", "2026-12-15");
+    const tonight = fixture.upcoming("c02", "2026-12-15T21:00:00+08:00");
+    const tomorrow = fixture.upcoming("c03", "2026-12-16T22:00:00+08:00");
+    const later = fixture.upcoming("c01", "2026-12-18T20:00:00+08:00");
+    const rows = buildRail([anniversary, tonight, tomorrow, later], fixture.NOW, "ahead");
+
+    expect(types(rows)).toEqual(["day", "item", "item", "day", "item", "day", "item", "tail"]);
+    // Exactly these fields: a day has no count of its streams or of its milestones.
+    expect(dayRows(rows)).toEqual([
+      { type: "day", key: "day:2026-12-15", dayKey: "2026-12-15", title: "今天", date: "12/15 週二", isToday: true },
+      { type: "day", key: "day:2026-12-16", dayKey: "2026-12-16", title: "明天", date: "12/16 週三", isToday: false },
+      { type: "day", key: "day:2026-12-18", dayKey: "2026-12-18", title: "12/18", date: "週五", isToday: false },
+    ]);
+    // A milestone is an all-day event: it has no clock.
+    expect(itemRows(rows).map(({ item, clock, undated }) => [item, clock, undated])).toEqual([
+      [anniversary, "", false],
+      [tonight, "21:00", false],
+      [tomorrow, "22:00", false],
+      [later, "20:00", false],
+    ]);
+  });
+
+  it("lays the items out in the order it is given, which is the page's to choose", () => {
+    const second = fixture.upcoming("c01", "2026-12-16T22:00:00+08:00");
+    const first = fixture.upcoming("c02", "2026-12-16T21:00:00+08:00");
+    const rows = buildRail([second, first], fixture.NOW, "ahead");
+
+    expect(itemRows(rows).map(({ item }) => item)).toEqual([second, first]);
+  });
+
+  it("adds the undated last, under 時間未定, with no clock", () => {
+    const scheduled = fixture.upcoming("c01", "2026-12-15T21:00:00+08:00");
+    // A start that nobody believes, which tells no more than none: neither is given a clock.
+    const parked = fixture.upcoming("c02", "2027-06-01T20:00:00+08:00");
+    const unannounced = fixture.upcoming("c03", undefined);
+    const rows = buildRail([scheduled], fixture.NOW, "ahead", [parked, unannounced]);
+
+    expect(types(rows)).toEqual(["day", "item", "undated", "item", "item", "tail"]);
+    expect(rows[2]).toEqual({ type: "undated", key: "undated" });
+    expect(itemRows(rows).map(({ item, clock, undated }) => [item, clock, undated])).toEqual([
+      [scheduled, "21:00", false],
+      [parked, "", true],
+      [unannounced, "", true],
+    ]);
+  });
+
+  it("has only the undated group when nothing is scheduled, and no day before it", () => {
+    const rows = buildRail([], fixture.NOW, "ahead", [fixture.upcoming("c01", undefined)]);
+
+    expect(types(rows)).toEqual(["undated", "item", "tail"]);
+  });
+
+  it("pins a late stream from yesterday to today", () => {
+    // Ten past midnight: the stream was due at 23:30, so it is forty minutes late and is still to come, and it is not yesterday's.
+    const justAfterMidnight = Date.parse("2026-12-15T00:10:00+08:00");
+    const late = fixture.upcoming("c01", "2026-12-14T23:30:00+08:00");
+    const rows = buildRail([late], justAfterMidnight, "ahead");
+
+    expect(types(rows)).toEqual(["day", "item", "tail"]);
+    expect(rows[0]).toMatchObject({ dayKey: "2026-12-15", title: "今天", isToday: true });
+    // It keeps the time that it was announced for.
+    expect(rows[1]).toMatchObject({ clock: "23:30" });
+  });
+
+  it("reads today as Taipei's, at 07:00 when UTC is still on the day before", () => {
+    const sevenInTaipei = Date.parse("2026-12-15T07:00:00+08:00");
+    const rows = buildRail([fixture.milestone("c01", "2026-12-15"), fixture.milestone("c02", "2026-12-16")], sevenInTaipei, "ahead");
+
+    expect(dayRows(rows).map(({ dayKey, title, isToday }) => [dayKey, title, isToday])).toEqual([
+      ["2026-12-15", "今天", true],
+      ["2026-12-16", "明天", false],
+    ]);
+  });
+
+  it("ends with a tail row so the rail terminates", () => {
+    expect(buildRail([fixture.upcoming("c01", "2026-12-15T21:00:00+08:00")], fixture.NOW, "ahead").at(-1)).toEqual({ type: "tail", key: "tail" });
+  });
+});
+
+describe("buildRail, history", () => {
+  it("keeps history newest first, its days without counts", () => {
+    const older = fixture.recent("c01", "2026-12-13T20:00:00+08:00", "2026-12-13T22:00:00+08:00");
+    const newer = fixture.recent("c02", "2026-12-14T21:00:00+08:00", "2026-12-14T23:00:00+08:00");
+    // A milestone is at the start of its date, so on its day it comes after the streams.
+    const anniversary = fixture.milestone("c03", "2026-12-14");
+    const rows = buildRail([older, anniversary, newer], fixture.NOW, "history");
+
+    expect(types(rows)).toEqual(["day", "item", "item", "day", "item", "tail"]);
+    expect(itemRows(rows).map(({ item }) => item)).toEqual([newer, anniversary, older]);
+    // Exactly these fields: a day has no count of its streams or of its milestones.
+    expect(dayRows(rows)).toEqual([
+      { type: "day", key: "day:2026-12-14", dayKey: "2026-12-14", title: "12/14", date: "週一", isToday: false },
+      { type: "day", key: "day:2026-12-13", dayKey: "2026-12-13", title: "12/13", date: "週日", isToday: false },
+    ]);
+    expect(itemRows(rows).every(({ undated }) => !undated)).toBe(true);
+  });
+
   it("orders item rows newest first", () => {
     const rows = buildRail([oldStream, finishedToday], NOW, "history");
     const clocks = rows.flatMap((row) => (row.type === "item" ? [railTime(row.item)] : []));
@@ -279,15 +233,27 @@ describe("buildRail — history mode", () => {
     expect(rows.some((row) => row.type === "item" && row.item === oldStream)).toBe(true);
   });
 
-  it("has no now marker, no fold row and no gap rows", () => {
-    const rows = buildRail([oldStream, finishedToday, liveNow], NOW, "history");
+  it("is days, items and a tail: no now row, no fold row and no gap rows", () => {
+    const rows = buildRail([oldStream, finishedToday], NOW, "history");
 
-    expect(types(rows)).not.toContain("now");
-    expect(types(rows)).not.toContain("fold");
-    expect(types(rows)).not.toContain("gap");
+    expect(new Set(types(rows))).toEqual(new Set(["day", "item", "tail"]));
+  });
+});
+
+describe("buildRail", () => {
+  it.each(["live", "ahead", "history"] as const)("returns nothing at all when there is nothing to lay out (%s)", (mode) => {
+    expect(buildRail([], fixture.NOW, mode)).toEqual([]);
+    expect(buildRail([], fixture.NOW, mode, [])).toEqual([]);
   });
 
-  it("returns nothing at all when there are no items", () => {
-    expect(buildRail([], NOW, "history")).toEqual([]);
+  it("keys each row by what it is, so that no two of a rail share a key", () => {
+    // The same video can surface as live and as recent.
+    const repeated = [
+      fixture.live("c01", "2026-12-15T20:04:00+08:00", { videoId: "same" }),
+      fixture.recent("c01", "2026-12-15T10:00:00+08:00", "2026-12-15T11:00:00+08:00", { videoId: "same" }),
+    ];
+    const keys = buildRail(repeated, fixture.NOW, "history").map((row) => row.key);
+
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });
