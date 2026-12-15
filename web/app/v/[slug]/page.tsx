@@ -30,6 +30,7 @@ export default async function ChannelAliasPage({ params }: Props) {
   return (
     <TimelinePage
       name={looks.names[channelId] ?? channelProfiles[channelId]!.name}
+      channelId={channelId}
       recapIndex={withChannelOnly(data.index, channelId)}
       looks={looks}
     />

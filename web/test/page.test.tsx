@@ -2,12 +2,15 @@ import "./next-navigation";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import Home from "@/app/page";
 import TimelinePage from "@/app/components/TimelinePage";
 import type { Snapshot } from "@/lib/types";
 import { taipeiDayKey } from "@/lib/time";
 import fixture from "./fixtures/snapshot.json";
-import { channelProfiles } from "@/lib/channel-aliases";
+import { BRIGHT, PASTEL, channel } from "./fixtures/timeline";
+import { channelPath, channelProfiles } from "@/lib/channel-aliases";
+import { NO_LOOKS } from "@/lib/channel-looks";
 import twitchSnapshot from "../public/twitch-sample/snapshot.json";
 import twitchIndex from "../public/twitch-sample/archive/index.json";
 import twitchMonth from "../public/twitch-sample/archive/2026-10.json";
@@ -251,6 +254,116 @@ describe("Home page", () => {
       window.history.replaceState(null, "", `/?channel=${id}`);
       render(<TimelinePage looks={{ names: {}, palettes: {}, font: null }} />);
       expect(await screen.findByRole("heading", { name: channelProfiles[id]!.name })).toBeInTheDocument();
+    });
+  });
+
+  describe("the look of the page", () => {
+    // Two channels, c01 and c02, each with a stream to come, so that the page has VTubers to pick between.
+    const lookSnapshot = {
+      version: "1.0.0",
+      generated_at: "2026-12-15T12:30:00.000Z",
+      heavy_refreshed_at: "2026-12-15T12:30:00.000Z",
+      channels: { c01: channel("c01"), c02: channel("c02") },
+      groups: [],
+      live: [],
+      upcoming: [
+        { videoId: "v-c01", channelId: "c01", title: "測試用直播一", thumbnail: null, url: "https://example.test/c01", scheduledStart: at(3 * HOUR) },
+        { videoId: "v-c02", channelId: "c02", title: "測試用直播二", thumbnail: null, url: "https://example.test/c02", scheduledStart: at(4 * HOUR) },
+      ],
+      recent: [],
+      milestones: [],
+    } satisfies Snapshot;
+    const stubLookSnapshot = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(lookSnapshot), { status: 200 })));
+    /** The page of c01 has a palette, and c02 has none. */
+    const looks = { names: {}, palettes: { c01: BRIGHT }, font: null };
+    const rootOf = (container: HTMLElement) => container.firstElementChild as HTMLElement;
+
+    it("paints the home page on the house paper, with the night ready behind it for dark mode", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
+      const { container } = render(<Home />);
+      const root = rootOf(container);
+      expect(root).toHaveAttribute("data-look", "house");
+      expect(root).toHaveClass("tl-page", "tl-type");
+      // The night is the first thing in the page and stands fixed behind it; only the dark theme shows it.
+      const night = root.querySelector(".recap-night")!;
+      expect(night).toBe(root.firstElementChild);
+      expect(night).toHaveClass("pointer-events-none", "fixed", "inset-0", "-z-10", "hidden", "dark:block");
+      expect(night.querySelectorAll("[data-star]")).toHaveLength(9);
+      // The roles of the page are the house's, so that what is painted in the base has a colour.
+      expect(root.style.getPropertyValue("--recap-base")).toBe("#6B6375");
+      expect(root.style.getPropertyValue("--recap-light")).toBe("#F7F5F2");
+      await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+    });
+
+    it("paints a VTuber page in the VTuber's colours in its first render, before any data", () => {
+      const html = renderToString(<TimelinePage channelId="c01" name="c01" looks={looks} />);
+      expect(html).toContain('data-look="vtuber"');
+      expect(html).toContain(`--recap-light:${BRIGHT.light}`);
+      expect(html).toContain(`--tl-count-bg:${BRIGHT.strong}`);
+      expect(html).not.toContain("recap-night");
+    });
+
+    it("keeps the house look for a VTuber without a palette, with the neutral roles on the root", () => {
+      const html = renderToString(<TimelinePage channelId="c01" name="c01" looks={NO_LOOKS} />);
+      expect(html).toContain('data-look="house"');
+      expect(html).toContain("--recap-base:#6B6375");
+      expect(html).toContain("recap-night");
+    });
+
+    it("does not take a property that every object has for the palette of the VTuber", () => {
+      for (const id of ["constructor", "toString"]) {
+        expect(renderToString(<TimelinePage channelId={id} name={id} looks={looks} />)).toContain('data-look="house"');
+      }
+    });
+
+    it("takes the colours of the VTuber a ?channel= link picks, once the page reads the link", async () => {
+      stubLookSnapshot();
+      window.history.replaceState(null, "", "/?channel=c01");
+      // The address is read in the browser, so the exported page has no VTuber's colours in it.
+      expect(renderToString(<TimelinePage looks={looks} />)).toContain('data-look="house"');
+      const { container } = render(<TimelinePage looks={looks} />);
+      const root = rootOf(container);
+      await waitFor(() => expect(root).toHaveAttribute("data-look", "vtuber"));
+      expect(root.style.getPropertyValue("--recap-light")).toBe(BRIGHT.light);
+      expect(root.style.getPropertyValue("--tl-count-bg")).toBe(BRIGHT.strong);
+      expect(root.querySelector(".recap-night")).toBeNull();
+      await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+    });
+
+    it("keeps the house look when the VTuber a ?channel= link picks has no palette", async () => {
+      stubLookSnapshot();
+      window.history.replaceState(null, "", "/?channel=c02");
+      const { container } = render(<TimelinePage looks={looks} />);
+      await waitFor(() => expect(pickerTrigger()).toHaveTextContent("c02"));
+      expect(rootOf(container)).toHaveAttribute("data-look", "house");
+      expect(rootOf(container).style.getPropertyValue("--recap-base")).toBe("#6B6375");
+      expect(rootOf(container).querySelector(".recap-night")).not.toBeNull();
+    });
+
+    it("goes back to the house look when the reader lets the VTuber go, and into another's colours when they pick one", async () => {
+      stubLookSnapshot();
+      window.history.replaceState(null, "", "/?channel=c01");
+      const { container } = render(<TimelinePage looks={{ ...looks, palettes: { c01: BRIGHT, c02: PASTEL } }} />);
+      await waitFor(() => expect(rootOf(container).style.getPropertyValue("--recap-light")).toBe(BRIGHT.light));
+
+      await pickVTuber("c02");
+      await waitFor(() => expect(rootOf(container).style.getPropertyValue("--recap-light")).toBe(PASTEL.light));
+      expect(rootOf(container)).toHaveAttribute("data-look", "vtuber");
+
+      await pickVTuber("全部 VTuber");
+      await waitFor(() => expect(rootOf(container)).toHaveAttribute("data-look", "house"));
+      expect(rootOf(container).style.getPropertyValue("--recap-light")).toBe("#F7F5F2");
+      expect(rootOf(container).querySelector(".recap-night")).not.toBeNull();
+    });
+
+    it("keeps a VTuber page in the VTuber's colours once it has read its own address", async () => {
+      stubLookSnapshot();
+      const [id] = Object.keys(channelProfiles);
+      window.history.replaceState(null, "", channelPath(id!)!);
+      const { container } = render(<TimelinePage channelId={id} looks={{ ...looks, palettes: { [id!]: BRIGHT } }} />);
+      await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+      expect(rootOf(container)).toHaveAttribute("data-look", "vtuber");
+      expect(rootOf(container).style.getPropertyValue("--recap-light")).toBe(BRIGHT.light);
     });
   });
 

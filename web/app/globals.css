@@ -626,3 +626,124 @@ body:has(.tl-type) {
 .tl-num-big {
   font-weight: 900;
 }
+
+/* The look of the timeline's page (site redesign §5). The root of the page, `.tl-page`, says which look it is in. `data-look="house"` is the site's
+   own: the home page, a group, a search, and a VTuber that the build has no colour for. `data-look="vtuber"` is the page of one VTuber who has a
+   palette, which the root then also carries as `--recap-*` (lookVars in look.ts), so that the page is in their colours in the exported HTML, before
+   any script has run. These rules turn the look into the tokens that what is drawn on the page reads, in light and in dark: `--tl-bg` is the paper
+   and `--tl-dots` its dots, `--tl-fg` the text and `--tl-muted` the quieter text, `--tl-line` the borders, `--tl-card` a card or a panel and
+   `--tl-card-shadow` the block that stands behind it, `--tl-solid-bg` and `--tl-solid-fg` a button that is filled, `--tl-pink` the site's own
+   pink, `--tl-bead-ring` the ring round a bead of the rail, and `--tl-focus` the ring of a focused control. The count sticker of the type filter
+   has two more, `--tl-count-bg` and `--tl-count-fg`: the house look sets them here, and a VTuber's look does not, since lookVars writes them on
+   the root, where it knows which route the palette is on. A dark rule names `html.dark` before the same attribute selector, which makes it the
+   more specific of the two, so that it wins from wherever it stands in the file. The house colours are the ones that the design names in §5.2
+   and §5.3: they are written out here and in look.ts's NEUTRAL_PALETTE, and what is drawn on the page reads the tokens. */
+.tl-page[data-look="house"] {
+  --tl-bg: #F7F5F2;
+  --tl-dots: #E6E1D9;
+  --tl-fg: #2A2233;
+  --tl-muted: #6B6375;
+  --tl-line: #E6E1D9;
+  --tl-card: #FFFFFF;
+  --tl-card-shadow: #E6E1D9;
+  --tl-solid-bg: #2A2233;
+  --tl-solid-fg: #FFFFFF;
+  --tl-pink: #D33086;
+  --tl-count-bg: #D33086;
+  --tl-count-fg: #FFFFFF;
+  --tl-bead-ring: #FFFFFF;
+  --tl-focus: #2A2233;
+}
+
+html.dark .tl-page[data-look="house"] {
+  --tl-bg: #0B0818;
+  --tl-dots: transparent;
+  --tl-fg: #FFFFFF;
+  --tl-muted: rgba(255, 255, 255, 0.72);
+  --tl-line: rgba(255, 255, 255, 0.14);
+  --tl-card: #1D1A38;
+  --tl-card-shadow: #0A0818;
+  --tl-solid-bg: #FFFFFF;
+  --tl-solid-fg: #1D1A38;
+  --tl-pink: #F472B6;
+  --tl-count-bg: #F472B6;
+  --tl-count-fg: #1D1A38;
+  --tl-bead-ring: #141130;
+  --tl-focus: #FFFFFF;
+}
+
+.tl-page[data-look="vtuber"] {
+  --tl-bg: var(--recap-light);
+  --tl-dots: var(--recap-light-dots);
+  --tl-fg: var(--recap-ink);
+  --tl-muted: var(--recap-strong);
+  --tl-line: var(--recap-line);
+  --tl-card: #FFFFFF;
+  --tl-card-shadow: var(--recap-soft);
+  --tl-solid-bg: var(--recap-ink);
+  --tl-solid-fg: #FFFFFF;
+  --tl-pink: #D33086;
+  --tl-bead-ring: #FFFFFF;
+  --tl-focus: var(--recap-ink);
+}
+
+html.dark .tl-page[data-look="vtuber"] {
+  --tl-bg: var(--recap-deep);
+  --tl-dots: rgba(255, 255, 255, 0.07);
+  --tl-fg: var(--recap-light);
+  --tl-muted: var(--recap-soft);
+  --tl-line: color-mix(in srgb, var(--recap-soft) 22%, transparent);
+  --tl-card: var(--recap-ink);
+  --tl-card-shadow: var(--recap-strong);
+  --tl-solid-bg: var(--recap-light);
+  --tl-solid-fg: var(--recap-ink);
+  --tl-pink: #F472B6;
+  --tl-bead-ring: var(--recap-deep);
+  --tl-focus: var(--recap-light);
+}
+
+/* The night behind the house's page is the recap's, and the rule for `.recap-night` gives it DM Sans. It has no text, and in light it is not drawn at all, but WebKit fetches the file of a web
+   font for an element that is styled with it all the same (see the rule for <html> and <body> in the type of the timeline), so on the page the night takes the page's type. This rule has the more
+   specific selector of the two, so it wins from wherever it stands; the recap's own night is in no `.tl-page`, and keeps its DM Sans. */
+.tl-page .recap-night {
+  font-family: inherit;
+}
+
+/* The page: its paper, a screen high at least, in a stacking context of its own, so that the night that stands fixed behind it in the house look
+   (NightBackground, shown by the dark theme only) is in front of the paper and behind everything that is drawn on the page, whatever is stacked
+   outside it. The dots are 3 px across every 18 px, as on the paper of a recap. */
+.tl-page {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  color: var(--tl-fg);
+  background-color: var(--tl-bg);
+  background-image: radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* The ring of a focused control on the timeline: 2 px wide and 2 px out, in the colour of the look. The rule is in no layer, so its outline wins over
+   one that a control still asks for with a utility; a part of the page that has a ring of its own, a box-shadow, drops it when it takes its look. */
+.tl-page :focus-visible {
+  outline: 2px solid var(--tl-focus);
+  outline-offset: 2px;
+}
+
+/* A panel: the colour of a card, the line of the look round it, and the radius of a card. The rule is in no layer, so it beats a background, a border
+   or a radius utility on the same element: put only layout in the classes next to it. */
+.tl-panel {
+  background: var(--tl-card);
+  border: 1.5px solid var(--tl-line);
+  border-radius: 18px;
+}
+
+/* The body shows past the ends of the page when it is pulled, and it carries the gradient of the pages that have no paper of their own. A page that
+   has the timeline's takes the colour of its paper there, and in dark the colour of the night that is drawn over it, so that no gradient shows. The
+   page of not-found keeps the gradient. */
+body:has(.tl-page) {
+  background: #F7F5F2;
+}
+
+html.dark body:has(.tl-page) {
+  background: #0B0818;
+}

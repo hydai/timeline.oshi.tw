@@ -600,6 +600,7 @@ describe("the pages that hand the timeline its index", () => {
     build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.channelId).toBe(HITOMI);
     expect(props.name).toBe("Hitomi");
     expect(props.looks!.names[HITOMI]).toBe("Hitomi");
     expect(props.recapIndex!.periods.map((period) => period.channels)).toEqual(
@@ -636,6 +637,7 @@ describe("the pages that hand the timeline its index", () => {
     build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: HITOMI }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.channelId).toBe(HITOMI);
     expect(props.recapIndex!.periods.every((period) => period.channels.length === 1 && period.channels[0]!.id === HITOMI)).toBe(true);
   });
 

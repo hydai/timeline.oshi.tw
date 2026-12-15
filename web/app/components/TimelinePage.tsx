@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { preload } from "react-dom";
 import {
   archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot, SNAPSHOT_URL,
@@ -35,6 +35,10 @@ import ShareButton from "./ShareButton";
 import ChannelAvatar from "./ChannelAvatar";
 import RecapBanner from "./RecapBanner";
 import RecapChannelLink from "./RecapChannelLink";
+import { LooksContext } from "./LooksContext";
+import { lookVars, NEUTRAL_PALETTE, paletteOf } from "./look";
+import NightBackground from "./recap/NightBackground";
+import { paletteVars } from "./recap/surfaces";
 import { timelineFontFace } from "./timelineFont";
 import { useShareLink } from "./useShareLink";
 import { useTimelineUrl } from "./useTimelineUrl";
@@ -63,10 +67,18 @@ function isUpcomingMilestone(item: TimelineItem, today: string): boolean {
  * `looks` is what the build knows of how each VTuber is shown. Each is named by their recap where it gives them a name, the platform's name staying
  * in `channelTitle`; that is done where the snapshot and the archive months come in, so every card, list and label has the name without knowing
  * of it, and a search finds a VTuber by either name. Its `font` is the Huninn subset that the build cut for the page's own words: the page
- * preloads and declares it, and `.tl-type` on the root sets the words in it.
+ * preloads and declares it, and `.tl-type` on the root sets the words in it. Its `palettes` are the colours of the VTubers that the build has one
+ * for, which the page gives to all that it draws through `LooksContext`; they are handed on as they came, since the month of the archive is asked for
+ * again when the names change, and a copy made at each render would ask for it at each render.
+ *
+ * `channelId` is the VTuber of a `/v/<slug>` page, whose colours the exported HTML has. A page with one VTuber selected is in that VTuber's look when
+ * the build has a palette for them, and in the house look otherwise, as the home page, a group and a search are: the root says which (`data-look`) and
+ * carries the palette's roles, which globals.css turns into the tokens of the page. A link with `?channel=` is read in the browser, so the content
+ * reports the VTuber that it has read, and the page takes their colours from then on.
  */
-export default function TimelinePage({ name, recapIndex: builtRecapIndex, looks = NO_LOOKS }: {
+export default function TimelinePage({ name, channelId, recapIndex: builtRecapIndex, looks = NO_LOOKS }: {
   name?: string;
+  channelId?: string;
   recapIndex?: RecapIndex;
   looks?: TimelineLooks;
 }) {
@@ -77,6 +89,8 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex, looks 
   const [nowMs, setNowMs] = useState(() => Date.now());
   // The data host's index, once it has answered. Kept apart from the prop, so that a page given another index starts from that one.
   const [liveRecapIndex, setLiveRecapIndex] = useState<RecapIndex | null>(null);
+  // The VTuber that the page has selected: its own to start with, then whoever the content reports once it has read the link and as the reader picks.
+  const [selectedId, setSelectedId] = useState<string | null>(channelId ?? null);
   const mounted = useRef(true);
 
   const load = useCallback((force = false) => {
@@ -122,31 +136,38 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex, looks 
   // of the shell must find the font in the exported HTML. A crossorigin preload, since a font is always fetched with CORS, even from the same origin.
   if (looks.font) preload(looks.font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
 
+  // The look is the VTuber's when one is selected and the build has a palette for them. A VTuber with none, one that came after the build or that a link
+  // brought in, is in the house look, with the house's roles on the root, which is also how the home page and a group are painted.
+  const palette = selectedId !== null && Object.hasOwn(looks.palettes, selectedId) ? paletteOf(looks.palettes, selectedId) : null;
+  const look = palette ? "vtuber" : "house";
+
   return (
-    <div className="tl-type relative mx-auto min-h-screen max-w-[1120px] px-4 py-6">
-      {looks.font && <style href="timeline-huninn" precedence="default">{timelineFontFace(looks.font)}</style>}
-      <div className="pointer-events-none absolute -top-20 -right-20 h-96 w-96 rounded-full bg-pink-300/20 blur-3xl" aria-hidden />
-      <div className="pointer-events-none absolute top-40 -left-20 h-72 w-72 rounded-full bg-blue-300/20 blur-3xl" aria-hidden />
-      <div className="relative z-10">
-        <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} />
-        {snap && error && (
-          <p role="status" className="mb-3 text-xs text-text-secondary">
-            資料更新失敗，暫時顯示上次載入的資料。
-            <button type="button" onClick={() => load(true)} className="ml-2 underline">重試更新</button>
-          </p>
-        )}
-        {/* Only URL-dependent content waits for search params; the shell and home
-            link remain in the exported HTML, before any JavaScript has run. */}
-        <Suspense fallback={<TimelineLoading name={name} />}>
-          <TimelineContent snap={shownSnap} archiveIndex={archiveIndex} error={error}
-            archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} names={looks.names} />
-        </Suspense>
+    <LooksContext.Provider value={looks}>
+      <div className="tl-page tl-type" data-look={look} style={palette ? lookVars(palette) : (paletteVars(NEUTRAL_PALETTE) as CSSProperties)}>
+        {look === "house" && <NightBackground className="pointer-events-none fixed inset-0 -z-10 hidden dark:block" />}
+        {looks.font && <style href="timeline-huninn" precedence="default">{timelineFontFace(looks.font)}</style>}
+        <div className="mx-auto max-w-[760px] px-4 py-6">
+          <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} />
+          {snap && error && (
+            <p role="status" className="mb-3 text-xs text-text-secondary">
+              資料更新失敗，暫時顯示上次載入的資料。
+              <button type="button" onClick={() => load(true)} className="ml-2 underline">重試更新</button>
+            </p>
+          )}
+          {/* Only URL-dependent content waits for search params; the shell and home
+              link remain in the exported HTML, before any JavaScript has run. */}
+          <Suspense fallback={<TimelineLoading name={name} />}>
+            <TimelineContent snap={shownSnap} archiveIndex={archiveIndex} error={error}
+              archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} names={looks.names}
+              onSelectedChange={setSelectedId} />
+          </Suspense>
+        </div>
       </div>
-    </div>
+    </LooksContext.Provider>
   );
 }
 
-function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex, names }: {
+function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex, names, onSelectedChange }: {
   /** The snapshot with its channels already named as the page shows them (`showNames`). */
   snap: Snapshot | null;
   archiveIndex: ArchiveIndex | null;
@@ -156,9 +177,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   load: (force?: boolean) => void;
   recapIndex: RecapIndex | null;
   names: ChannelNames;
+  /** Told the VTuber that the address selects, once it has been read and again whenever it changes: the page takes its look from it. */
+  onSelectedChange: (channelId: string | null) => void;
 }) {
   const { selection, update } = useTimelineUrl();
   const { query, selectedGroup, selectedChannelId, selectedKind, month: linkedMonth } = selection;
+  useEffect(() => { onSelectedChange(selectedChannelId); }, [onSelectedChange, selectedChannelId]);
   const [archiveCache, setArchiveCache] = useState<Record<string, ArchiveMonth>>({});
   const [monthRetry, setMonthRetry] = useState(0);
   const previousRetry = useRef(0);
