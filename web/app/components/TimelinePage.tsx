@@ -9,6 +9,7 @@ import {
   pastMilestoneIndex, stepArchiveMonth, withPendingMilestones,
 } from "@/lib/archive-nav";
 import { debutYears } from "@/lib/milestones";
+import { NO_LOOKS, showNames, type ChannelNames, type TimelineLooks } from "@/lib/channel-looks";
 import {
   buildTimelineFilterStats,
   filterTimeline,
@@ -56,8 +57,16 @@ function isUpcomingMilestone(item: TimelineItem, today: string): boolean {
  * The data host may know more by the time the page is open: a recap published since the build, or one that a VTuber has had taken down. So after
  * mount it is asked, and what it answers replaces what the build knew. When it cannot be asked the build's index stands, and nothing is said of
  * it: the entry points are a way into the recaps, and nothing of the timeline depends on them.
+ *
+ * `looks` is what the build knows of how each VTuber is shown. Each is named by their recap where it gives them a name, the platform's name staying
+ * in `channelTitle`; that is done where the snapshot and the archive months come in, so every card, list and label has the name without knowing
+ * of it, and a search finds a VTuber by either name.
  */
-export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { name?: string; recapIndex?: RecapIndex }) {
+export default function TimelinePage({ name, recapIndex: builtRecapIndex, looks = NO_LOOKS }: {
+  name?: string;
+  recapIndex?: RecapIndex;
+  looks?: TimelineLooks;
+}) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [archiveIndex, setArchiveIndex] = useState<ArchiveIndex | null>(null);
   const [archiveError, setArchiveError] = useState(false);
@@ -104,6 +113,7 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { na
     return () => { current = false; };
   }, []);
   const recapIndex = liveRecapIndex ?? builtRecapIndex ?? null;
+  const shownSnap = useMemo(() => (snap ? { ...snap, channels: showNames(snap.channels, looks.names) } : null), [snap, looks.names]);
 
   return (
     <div className="relative mx-auto min-h-screen max-w-[1120px] px-4 py-6">
@@ -120,15 +130,16 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { na
         {/* Only URL-dependent content waits for search params; the shell and home
             link remain in the exported HTML, before any JavaScript has run. */}
         <Suspense fallback={<TimelineLoading name={name} />}>
-          <TimelineContent snap={snap} archiveIndex={archiveIndex} error={error}
-            archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} />
+          <TimelineContent snap={shownSnap} archiveIndex={archiveIndex} error={error}
+            archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} names={looks.names} />
         </Suspense>
       </div>
     </div>
   );
 }
 
-function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex }: {
+function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex, names }: {
+  /** The snapshot with its channels already named as the page shows them (`showNames`). */
   snap: Snapshot | null;
   archiveIndex: ArchiveIndex | null;
   error: boolean;
@@ -136,6 +147,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   nowMs: number;
   load: (force?: boolean) => void;
   recapIndex: RecapIndex | null;
+  names: ChannelNames;
 }) {
   const { selection, update } = useTimelineUrl();
   const { query, selectedGroup, selectedChannelId, selectedKind, month: linkedMonth } = selection;
@@ -235,7 +247,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     setMonthError(false);
     const receiveMonth = (data: ArchiveMonth) => {
       if (cancelled) return;
-      setArchiveCache((cache) => ({ ...cache, [data.month]: data }));
+      setArchiveCache((cache) => ({ ...cache, [data.month]: { ...data, channels: showNames(data.channels, names) } }));
       setArchiveLoading(false);
     };
     fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, archiveMonth), { force, onCached: receiveMonth })
@@ -243,7 +255,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
       .catch(() => { if (!cancelled) setMonthError(true); })
       .finally(() => { if (!cancelled) setArchiveLoading(false); });
     return () => { cancelled = true; };
-  }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable]);
+  }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable, names]);
 
   const archiveData = archiveMonth ? archiveCache[archiveMonth] ?? null : null;
   const timeline = useMemo(() => mergeTimelines(
@@ -300,9 +312,11 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  // A VTuber that only the registry knows, which neither the snapshot nor an archive month has yet, is named as the others are.
+  const registered = selectedChannelId ? channelProfiles[selectedChannelId] : undefined;
   const selectedChannel = selectedChannelId
     ? (Object.hasOwn(channelDirectory, selectedChannelId) ? channelDirectory[selectedChannelId] : undefined)
-      ?? channelProfiles[selectedChannelId]
+      ?? (registered && { ...registered, name: names[selectedChannelId] ?? registered.name, channelTitle: registered.name })
     : null;
   const channelInArchive = selectedChannelId && archiveIndex?.months.some((month) =>
     Object.hasOwn(month.by_channel ?? {}, selectedChannelId));

@@ -141,12 +141,15 @@ function totalKindCounts(counts: TimelineKindCounts): number {
   return Object.values(counts).reduce((total, count) => total + count, 0);
 }
 
-function channelMatchesQuery(channel: SnapshotChannel | undefined, query: string): boolean {
+/**
+ * Whether a search finds a channel: in its name (the recap's, where the page has one), in the name the platform gives it (`channelTitle`)
+ * or in its handle. `query` is already trimmed and lower-cased. Nothing to look for finds every channel; something to look for finds no
+ * channel that is not there.
+ */
+export function channelMatchesQuery(channel: SnapshotChannel | undefined, query: string): boolean {
   if (!query) return true;
   if (!channel) return false;
-  const name = (channel.name ?? "").toLowerCase();
-  const handle = (channel.handle ?? "").toLowerCase();
-  return name.includes(query) || handle.includes(query);
+  return [channel.name, channel.channelTitle, channel.handle].some((text) => (text ?? "").toLowerCase().includes(query));
 }
 
 function channelMatchesGroup(
@@ -279,11 +282,7 @@ export function filterTimeline(
 ): TimelineItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((it) => {
-    if (q) {
-      const name = (it.channel.name ?? "").toLowerCase();
-      const handle = (it.channel.handle ?? "").toLowerCase();
-      if (!name.includes(q) && !handle.includes(q)) return false;
-    }
+    if (!channelMatchesQuery(it.channel, q)) return false;
     if (selectedChannelId && timelineChannelId(it) !== selectedChannelId) {
       return false;
     }

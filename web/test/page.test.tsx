@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Home from "@/app/page";
+import TimelinePage from "@/app/components/TimelinePage";
 import type { Snapshot } from "@/lib/types";
 import { taipeiDayKey } from "@/lib/time";
 import fixture from "./fixtures/snapshot.json";
@@ -17,7 +18,7 @@ vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   const { EMPTY_RECAP_INDEX } = await import("@/lib/recap/data");
   return {
     ...(await importOriginal<typeof import("@/lib/recap/build-data")>()),
-    readRecapBuildData: () => ({ index: EMPTY_RECAP_INDEX, document: () => null }),
+    readRecapBuildData: () => ({ index: EMPTY_RECAP_INDEX, document: () => null, listedPalettes: () => ({}) }),
   };
 });
 
@@ -185,6 +186,42 @@ describe("Home page", () => {
     await searchFor("zzzznotarealname");
     await waitFor(() => expect(screen.queryByText(/沒有符合的直播動態/)).toBeInTheDocument());
     expect(screen.queryAllByRole("link").length).toBeLessThan(before);
+  });
+
+  it("shows a VTuber by the recap name on cards and in the picker, and finds them by their channel title", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
+    const live = fixture.live[0]!;
+    const channelTitle = (fixture.channels as Record<string, { name: string }>)[live.channelId]!.name;
+    render(<TimelinePage looks={{ names: { [live.channelId]: "測試用名字" }, palettes: {} }} />);
+
+    const card = (await screen.findByText(live.title)).closest("a")!;
+    expect(within(card).getByText("測試用名字")).toBeInTheDocument();
+    expect(within(card).queryByText(channelTitle)).not.toBeInTheDocument();
+
+    await searchFor(channelTitle);
+    expect(screen.getByRole("option", { name: "測試用名字" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: channelTitle })).not.toBeInTheDocument();
+  });
+
+  describe("a VTuber that only the registry knows, as a link can name one before the data host does", () => {
+    const stubSnapshot = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
+    // A channel of the registry that the fixture's snapshot does not list.
+    const id = Object.keys(channelProfiles).find((channelId) => !Object.hasOwn(fixture.channels, channelId))!;
+
+    it("is named by its recap, as the rest are", async () => {
+      stubSnapshot();
+      window.history.replaceState(null, "", `/?channel=${id}`);
+      render(<TimelinePage looks={{ names: { [id]: "測試用名字" }, palettes: {} }} />);
+      expect(await screen.findByRole("heading", { name: "測試用名字" })).toBeInTheDocument();
+      expect(screen.queryByText(channelProfiles[id]!.name)).not.toBeInTheDocument();
+    });
+
+    it("keeps the registry's name when no recap names it", async () => {
+      stubSnapshot();
+      window.history.replaceState(null, "", `/?channel=${id}`);
+      render(<TimelinePage looks={{ names: {}, palettes: {} }} />);
+      expect(await screen.findByRole("heading", { name: channelProfiles[id]!.name })).toBeInTheDocument();
+    });
   });
 
   it("returns to the top of the results after a filter change made far down the rail", async () => {
@@ -490,6 +527,17 @@ describe("Home page", () => {
     expect(screen.queryByText("七月封存直播")).not.toBeInTheDocument();
     // None of the timeline's own data is asked for again. The recap index is asked for on every mount while nothing is published: a 404 is not kept.
     expect(fetchMock.mock.calls.filter(([input]) => !String(input).includes("/recap/"))).toEqual([]);
+  });
+
+  it("shows the VTubers of an archive month by their recap names too", async () => {
+    stubArchive();
+    window.history.replaceState(null, "", "/?channel=channel-gabu&month=2026-06");
+    render(<TimelinePage looks={{ names: { "channel-gabu": "測試用名字" }, palettes: {} }} />);
+
+    // The snapshot has nothing of June, so the card is the archive month's own.
+    const card = (await screen.findByText("六月封存直播")).closest("a")!;
+    expect(within(card).getByText("測試用名字")).toBeInTheDocument();
+    expect(within(card).queryByText("Gabu")).not.toBeInTheDocument();
   });
 
   it("hides upcoming activity when the clock passes six hours even if refreshing fails", async () => {

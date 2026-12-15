@@ -166,6 +166,21 @@ describe("filterArchiveIndex", () => {
     expect(archiveTotal(filterArchiveIndex(faceted, channels, "", null, "子午計畫"), "milestone")).toBe(1);
   });
 
+  it("keeps a channel's months for a search by its title", () => {
+    const shown = { ...channels, mizuki: { ...channel, name: "測試用名字", channelTitle: "Test Ch. c01" } };
+
+    const filtered = filterArchiveIndex(faceted, shown, "test ch", null, null);
+
+    expect(filtered.months).toEqual([
+      expect.objectContaining({ month: "2026-08", streams: 2, milestones: 1 }),
+      expect.objectContaining({ month: "2026-07", streams: 1, milestones: 0 }),
+    ]);
+    // The recap name and the handle are found as before.
+    expect(archiveTotal(filterArchiveIndex(faceted, shown, "測試", null, null), "recent")).toBe(3);
+    expect(archiveTotal(filterArchiveIndex(faceted, shown, "@mizuki", null, null), "recent")).toBe(3);
+    expect(archiveTotal(filterArchiveIndex(faceted, shown, "nobody", null, null), "recent")).toBe(0);
+  });
+
   it("does not present unfilterable legacy totals as filtered results", () => {
     const legacy = { ...faceted, facets: undefined };
 

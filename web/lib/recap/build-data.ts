@@ -1,10 +1,11 @@
 // What the build knows of the published recaps: the snapshot scripts/recap-build-data.mjs downloaded into
 // .recap-data/ before `next build` (data §6.9), and the palette it computed there for each channel (redesign §5.5).
-// Pages read it for their titles, the home banner, the link-preview images and their colours. Server only: it
-// uses node:fs, so only code that runs at build time may import it.
+// Pages read it for their titles, the home banner, the link-preview images and their colours, and the timeline's pages for the names and the
+// palettes it shows VTubers by (lib/channel-looks.ts). Server only: it uses node:fs, so only code that runs at build time may import it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { channelProfiles } from "../channel-aliases";
+import { recapNames, type ChannelPalettes } from "../channel-looks";
 import { taipeiDayKey } from "../time";
 import { RECAP_FIRST_YEAR } from "./config";
 import { EMPTY_RECAP_INDEX, parseRecapDocument, parseRecapIndex } from "./data";
@@ -20,6 +21,8 @@ export interface RecapBuildData {
   document(periodId: string, channelId: string): RecapDocument | null;
   /** The palette of a channel's recap, or the default when the palettes file does not list the channel or there is no such file. */
   palette(channelId: string): Palette;
+  /** Every palette the palettes file lists, by channel, without the default: what a timeline page carries. */
+  listedPalettes(): ChannelPalettes;
 }
 
 /** The documents the build has said it cannot read, by file, so that asking for one again (every image and every page does) says so once. */
@@ -100,6 +103,7 @@ export function readRecapBuildData(dir: string = join(process.cwd(), ".recap-dat
   return {
     index,
     palette: (channelId) => palettes.get(channelId) ?? DEFAULT_PALETTE,
+    listedPalettes: () => Object.fromEntries(palettes),
     document(periodId, channelId) {
       // The script names the file the same way, so that an id cannot leave `dir`.
       const file = join(dir, encodeURIComponent(periodId), "channels", `${encodeURIComponent(channelId)}.json`);
@@ -134,9 +138,7 @@ export function buildYears(nowMs: number): number[] {
 
 /** The name a page gives a channel: the display name in the latest recap that lists it, else the name in the channel registry. */
 export function recapName(data: RecapBuildData, channelId: string): string {
-  for (const period of data.index.periods) {
-    const listed = period.channels.find((channel) => channel.id === channelId);
-    if (listed?.displayName) return listed.displayName;
-  }
-  return channelProfiles[channelId]?.name ?? channelId;
+  const names = recapNames(data.index);
+  // An id that every object has a property of (`constructor`, say) is no channel's name.
+  return (Object.hasOwn(names, channelId) ? names[channelId] : undefined) ?? channelProfiles[channelId]?.name ?? channelId;
 }

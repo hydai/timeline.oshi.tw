@@ -683,10 +683,12 @@ describe("while it loads, and in the exported page", () => {
 });
 
 describe("the page", () => {
-  const nothingPublished = (): RecapBuildData => ({ index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
+  const nothingPublished = (): RecapBuildData => ({
+    index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}),
+  });
 
   it("has the title and the generic link preview of the newest published year, for the page's address", () => {
-    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
     expect(generateMetadata()).toMatchObject({
       title: "直播回顧｜timeline.oshi.tw",
       alternates: { canonical: "https://timeline.oshi.tw/recap" },

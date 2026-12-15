@@ -67,11 +67,14 @@ function buildOf(documents: RecapDocument[], listed: string[] = documents.map((d
     index,
     document: (periodId, channelId) => documents.find((doc) => doc.period.id === periodId && doc.channel.id === channelId) ?? null,
     palette: () => DEFAULT_PALETTE,
+    listedPalettes: () => ({}),
   };
 }
 
 /** What the build read while nothing is published. */
-const NOTHING_PUBLISHED = (): RecapBuildData => ({ index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE });
+const NOTHING_PUBLISHED = (): RecapBuildData => ({
+  index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}),
+});
 
 /**
  * The palettes the link preview is looked at in: the violet of the mockups, the default pink, and a base of each other route (Review Focus 5),

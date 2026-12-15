@@ -573,7 +573,7 @@ describe("the pages that hand the timeline its index", () => {
   }
 
   it("has the home page send it with no VTuber in any period, and the rest of it as it was", () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
     const sent = (Home().props as ComponentProps<typeof TimelinePage>).recapIndex!;
     expect(sent.periods.map((period) => period.channels)).toEqual([[], [], [], []]);
     expect(sent).toEqual(withoutChannels(builtIndex()));
@@ -581,11 +581,19 @@ describe("the pages that hand the timeline its index", () => {
     expect(JSON.stringify(sent)).not.toContain(MINA_ID);
   });
 
-  it("has the page of a VTuber send it with that VTuber only, and the name the page already had", async () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+  it("has the home page send it the recap names and the palettes that the build lists", () => {
+    const listed = { [HITOMI]: DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed };
+    const props = Home().props as ComponentProps<typeof TimelinePage>;
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed });
+  });
+
+  it("has the page of a VTuber send it with that VTuber only, and the VTuber's recap name", async () => {
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.name).toBe(HITOMI_NAME);
+    expect(props.name).toBe("Hitomi");
+    expect(props.looks!.names[HITOMI]).toBe("Hitomi");
     expect(props.recapIndex!.periods.map((period) => period.channels)).toEqual(
       Array.from({ length: 4 }, () => [{ id: HITOMI, displayName: "Hitomi" }]),
     );
@@ -593,15 +601,31 @@ describe("the pages that hand the timeline its index", () => {
     expect(JSON.stringify(props.recapIndex)).not.toContain(MINA_ID);
   });
 
+  it("has the page of a VTuber send it the names and the palettes of every VTuber, since the reader can move to any of them", async () => {
+    const listed = { [MINA_ID]: DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed };
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
+    const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed });
+  });
+
+  it("has the page of a VTuber that no recap lists send the name the registry has for them", async () => {
+    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
+    const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.name).toBe(HITOMI_NAME);
+    expect(props.looks!.names).not.toHaveProperty(HITOMI);
+  });
+
   it("has the page of a VTuber send it for the VTuber of an alias, who is the same VTuber", async () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: HITOMI }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
     expect(props.recapIndex!.periods.every((period) => period.channels.length === 1 && period.channels[0]!.id === HITOMI)).toBe(true);
   });
 
   it("sends an index with no period while nothing is published, which is what the build reads then", async () => {
-    build.data = { index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE };
+    build.data = { index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
     expect((Home().props as ComponentProps<typeof TimelinePage>).recapIndex!.periods).toEqual([]);
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     expect((element.props as ComponentProps<typeof TimelinePage>).recapIndex!.periods).toEqual([]);

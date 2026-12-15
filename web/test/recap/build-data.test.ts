@@ -298,6 +298,21 @@ describe("readRecapBuildData", () => {
       for (const odd of ["constructor", "__proto__", "toString", ""]) expect(data.palette(odd), JSON.stringify(odd)).toEqual(DEFAULT_PALETTE);
     });
 
+    it("lists the palettes of the palettes file, and no default", () => {
+      const dir = tempDir();
+      expect(readRecapBuildData(dir).listedPalettes()).toEqual({}); // a directory with no palettes.json
+      expect(readRecapBuildData(join(dir, "missing")).listedPalettes()).toEqual({}); // no directory at all
+      writePalettes(dir, { version: 1, palettes: { [MINA_ID]: previousEntry() } });
+      const data = readRecapBuildData(dir);
+      const listed = data.listedPalettes();
+      expect(listed).toEqual({ [MINA_ID]: OVERRIDE_PALETTE });
+      // palette() gives the default for a channel the file does not list, and the list does not.
+      expect(data.palette(OTHER_ID)).toEqual(DEFAULT_PALETTE);
+      expect(Object.hasOwn(listed, OTHER_ID)).toBe(false);
+      // Plain objects are all that a server page can send to the timeline.
+      expect(Object.getPrototypeOf(listed)).toBe(Object.prototype);
+    });
+
     it("reads palettes.json once for each read of the build data", () => {
       const dir = tempDir();
       writePalettes(dir, { version: 1, palettes: { [MINA_ID]: previousEntry() } });
@@ -484,6 +499,11 @@ describe("recapName", () => {
 
   it("falls back to the channel ID when nobody knows the channel", () => {
     expect(recapName(readRecapBuildData(tempDir()), OTHER_ID)).toBe(OTHER_ID);
+  });
+
+  it("takes a name only from a period that lists the channel, and not from what every object has", () => {
+    const data = readRecapBuildData(tempDir());
+    for (const odd of ["constructor", "__proto__", "toString", "hasOwnProperty"]) expect(recapName(data, odd), odd).toBe(odd);
   });
 
   it("is the display name the index lists the channel under", async () => {
