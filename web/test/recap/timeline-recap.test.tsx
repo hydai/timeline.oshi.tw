@@ -573,7 +573,7 @@ describe("the pages that hand the timeline its index", () => {
   }
 
   it("has the home page send it with no VTuber in any period, and the rest of it as it was", () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const sent = (Home().props as ComponentProps<typeof TimelinePage>).recapIndex!;
     expect(sent.periods.map((period) => period.channels)).toEqual([[], [], [], []]);
     expect(sent).toEqual(withoutChannels(builtIndex()));
@@ -583,13 +583,21 @@ describe("the pages that hand the timeline its index", () => {
 
   it("has the home page send it the recap names and the palettes that the build lists", () => {
     const listed = { [HITOMI]: DEFAULT_PALETTE };
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed, timelineFont: () => null };
     const props = Home().props as ComponentProps<typeof TimelinePage>;
-    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed });
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed, font: null });
+  });
+
+  it("has the home page send it the font that the build made for the timeline, or none", () => {
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => FONT };
+    expect((Home().props as ComponentProps<typeof TimelinePage>).looks!.font).toBe(FONT);
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
+    expect((Home().props as ComponentProps<typeof TimelinePage>).looks!.font).toBeNull();
   });
 
   it("has the page of a VTuber send it with that VTuber only, and the VTuber's recap name", async () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
     expect(props.name).toBe("Hitomi");
@@ -603,14 +611,21 @@ describe("the pages that hand the timeline its index", () => {
 
   it("has the page of a VTuber send it the names and the palettes of every VTuber, since the reader can move to any of them", async () => {
     const listed = { [MINA_ID]: DEFAULT_PALETTE };
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed, timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed });
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed, font: null });
+  });
+
+  it("has the page of a VTuber send the font that the build made for the timeline, as the home page does", async () => {
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => FONT };
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
+    expect((element.props as ComponentProps<typeof TimelinePage>).looks!.font).toBe(FONT);
   });
 
   it("has the page of a VTuber that no recap lists send the name the registry has for them", async () => {
-    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
     expect(props.name).toBe(HITOMI_NAME);
@@ -618,14 +633,14 @@ describe("the pages that hand the timeline its index", () => {
   });
 
   it("has the page of a VTuber send it for the VTuber of an alias, who is the same VTuber", async () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: HITOMI }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
     expect(props.recapIndex!.periods.every((period) => period.channels.length === 1 && period.channels[0]!.id === HITOMI)).toBe(true);
   });
 
   it("sends an index with no period while nothing is published, which is what the build reads then", async () => {
-    build.data = { index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    build.data = { index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     expect((Home().props as ComponentProps<typeof TimelinePage>).recapIndex!.periods).toEqual([]);
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     expect((element.props as ComponentProps<typeof TimelinePage>).recapIndex!.periods).toEqual([]);

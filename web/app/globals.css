@@ -575,3 +575,54 @@ body {
 .recap-surface-sky.recap-share-post {
   background-size: 28% 110px, 72% 160px, 18px 18px;
 }
+
+/* The type of the timeline (site redesign §6). The root of its page is `.tl-type`: the Huninn subset that the build cut for the site's own words and the
+   names of the VTubers (scripts/timeline-font.mjs; TimelinePage declares it when the build made one), then the fonts of the system, which also
+   draw each character that the subset lacks, glyph by glyph, and the whole page when the build made none. Huninn has the weight 400 and no bold:
+   the weight is 400 everywhere, `font-synthesis: none` keeps the browser from making a bold or an italic, and the elements that default to bold
+   are set to 400 by name. The site's own Chinese and Japanese keep their words whole (`keep-all`). These rules are in no layer, so they win over a
+   weight utility on the same element, as the recap's do. */
+.tl-type {
+  font-family: "Timeline Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-weight: 400;
+  font-synthesis: none;
+  word-break: keep-all;
+}
+
+/* Not a number: it sets its own weight below, and this rule, with its more specific selector, would win over it on a `<strong class="tl-num">`. */
+.tl-type :is(h1, h2, h3, strong, b):not(.tl-num, .tl-num-big) {
+  font-weight: 400;
+}
+
+/* What is outside the root and takes no type from it: <html> and <body>, and what they hold, the scripts, the element that Next keeps the metadata in and the route announcer. Tailwind's base
+   sets <html> in `--font-sans`, which is DM Sans, and the rule for <body> above sets it again. The timeline draws nothing with DM Sans, and the layout does not preload it for that reason. Chromium fetches
+   the file of a web font when it has text to draw in it; WebKit fetches it as soon as an element is styled with it, with text or without, drawn or not, so Safari downloaded 37 KB of DM Sans on
+   the first open of every page of the timeline. A page that has the root, which `:has()` finds as it does for the paper below, sets the two in the fonts of the system, as the data is, and what
+   is outside the root inherits that. The pages that have no such root, the recap's and the not-found page, keep DM Sans. */
+html:has(.tl-type),
+body:has(.tl-type) {
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+/* What comes from the data, the title of a stream or a Twitch category, is not the site's own word: it stays in the font of the system, and it
+   breaks wherever it must, since a title may be a run of characters with no space in it that `keep-all` would run out of its card. */
+.tl-data {
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Numbers (times, counts, days and the time that has gone) are Nunito, which the layout loads: 800 for a small one and 900 for a big one. What
+   Nunito lacks, the Chinese of a unit, goes on in the type of the page. */
+.tl-num,
+.tl-num-big {
+  font-family: var(--font-nunito), "Timeline Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+.tl-num {
+  font-weight: 800;
+}
+
+.tl-num-big {
+  font-weight: 900;
+}

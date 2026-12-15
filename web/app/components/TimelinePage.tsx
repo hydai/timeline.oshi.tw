@@ -1,5 +1,6 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { preload } from "react-dom";
 import {
   archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot, SNAPSHOT_URL,
 } from "@/lib/snapshot";
@@ -34,6 +35,7 @@ import ShareButton from "./ShareButton";
 import ChannelAvatar from "./ChannelAvatar";
 import RecapBanner from "./RecapBanner";
 import RecapChannelLink from "./RecapChannelLink";
+import { timelineFontFace } from "./timelineFont";
 import { useShareLink } from "./useShareLink";
 import { useTimelineUrl } from "./useTimelineUrl";
 import { channelProfiles } from "@/lib/channel-aliases";
@@ -60,7 +62,8 @@ function isUpcomingMilestone(item: TimelineItem, today: string): boolean {
  *
  * `looks` is what the build knows of how each VTuber is shown. Each is named by their recap where it gives them a name, the platform's name staying
  * in `channelTitle`; that is done where the snapshot and the archive months come in, so every card, list and label has the name without knowing
- * of it, and a search finds a VTuber by either name.
+ * of it, and a search finds a VTuber by either name. Its `font` is the Huninn subset that the build cut for the page's own words: the page
+ * preloads and declares it, and `.tl-type` on the root sets the words in it.
  */
 export default function TimelinePage({ name, recapIndex: builtRecapIndex, looks = NO_LOOKS }: {
   name?: string;
@@ -115,8 +118,13 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex, looks 
   const recapIndex = liveRecapIndex ?? builtRecapIndex ?? null;
   const shownSnap = useMemo(() => (snap ? { ...snap, channels: showNames(snap.channels, looks.names) } : null), [snap, looks.names]);
 
+  // The subset is asked for here, and its face declared below, outside the Suspense boundary: what waits for the link is the content, and the words
+  // of the shell must find the font in the exported HTML. A crossorigin preload, since a font is always fetched with CORS, even from the same origin.
+  if (looks.font) preload(looks.font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+
   return (
-    <div className="relative mx-auto min-h-screen max-w-[1120px] px-4 py-6">
+    <div className="tl-type relative mx-auto min-h-screen max-w-[1120px] px-4 py-6">
+      {looks.font && <style href="timeline-huninn" precedence="default">{timelineFontFace(looks.font)}</style>}
       <div className="pointer-events-none absolute -top-20 -right-20 h-96 w-96 rounded-full bg-pink-300/20 blur-3xl" aria-hidden />
       <div className="pointer-events-none absolute top-40 -left-20 h-72 w-72 rounded-full bg-blue-300/20 blur-3xl" aria-hidden />
       <div className="relative z-10">

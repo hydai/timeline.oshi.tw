@@ -12,13 +12,14 @@ export type ChannelNames = Readonly<Record<string, string>>;
 export type ChannelPalettes = Readonly<Record<string, Palette>>;
 
 /**
- * What the build hands a timeline page. Both are plain objects, which is what a server page can send to a client component: an object with no
- * prototype is refused.
+ * What the build hands a timeline page. The names and the palettes are plain objects, which is what a server page can send to a client component: an
+ * object with no prototype is refused. `font` is the file of the Huninn subset that the build cut for the timeline's own words, such as
+ * "/fonts/timeline-huninn-0123456789.woff2", or null when it made none.
  */
-export interface TimelineLooks { names: ChannelNames; palettes: ChannelPalettes }
+export interface TimelineLooks { names: ChannelNames; palettes: ChannelPalettes; font: string | null }
 
-/** A page that is given no looks: every VTuber keeps the name their channel has, and none has a palette. */
-export const NO_LOOKS: TimelineLooks = { names: {}, palettes: {} };
+/** A page that is given no looks: every VTuber keeps the name their channel has, none has a palette, and the text is in the fonts of the system. */
+export const NO_LOOKS: TimelineLooks = { names: {}, palettes: {}, font: null };
 
 /**
  * Each channel's displayName in the first period of the index that gives it one: the same name `recapName` gives. The index lists the newest period
@@ -50,5 +51,5 @@ export function showNames(channels: Readonly<Record<string, SnapshotChannel>>, n
 
 /** What the build hands a timeline page. Called by the server pages only; the type import of RecapBuildData keeps fs out of the browser. */
 export function timelineLooks(data: RecapBuildData): TimelineLooks {
-  return { names: recapNames(data.index), palettes: data.listedPalettes() };
+  return { names: recapNames(data.index), palettes: data.listedPalettes(), font: data.timelineFont() };
 }

@@ -3,8 +3,12 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { DM_Sans } from "next/font/google";
+import { nunito } from "./components/nunito";
 
-const dmSans = DM_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "900"], variable: "--font-dm-sans", display: "swap" });
+// DM Sans is the type of the recap's night pages and of what has no type of its own (`font-sans` on <body>). The timeline sets its own
+// (`.tl-type`), so DM Sans is not preloaded for it: a page whose text needs DM Sans fetches it then, and shows its Latin letters in the fallback
+// font until it has come. Nunito is the font of the numbers, of the timeline and of the recap alike; the variable on <html> is theirs.
+const dmSans = DM_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "900"], variable: "--font-dm-sans", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -19,7 +23,7 @@ const noFlashScript = `(function(){try{var t=localStorage.getItem('theme');var d
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="zh-Hant" className={dmSans.variable} suppressHydrationWarning>
+    <html lang="zh-Hant" className={`${dmSans.variable} ${nunito.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: noFlashScript }} />
       </head>

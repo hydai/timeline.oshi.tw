@@ -68,12 +68,13 @@ function buildOf(documents: RecapDocument[], listed: string[] = documents.map((d
     document: (periodId, channelId) => documents.find((doc) => doc.period.id === periodId && doc.channel.id === channelId) ?? null,
     palette: () => DEFAULT_PALETTE,
     listedPalettes: () => ({}),
+    timelineFont: () => null,
   };
 }
 
 /** What the build read while nothing is published. */
 const NOTHING_PUBLISHED = (): RecapBuildData => ({
-  index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}),
+  index: { version: "1.0.0", generated_at: "", periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null,
 });
 
 /**

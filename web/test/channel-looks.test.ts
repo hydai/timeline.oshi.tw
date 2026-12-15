@@ -110,12 +110,26 @@ describe("timelineLooks", () => {
       document: () => null,
       palette: () => DEFAULT_PALETTE,
       listedPalettes: () => ({ [MINA_ID]: DEFAULT_PALETTE }),
+      timelineFont: () => null,
     });
     expect(looks.names[MINA_ID]).toBe("汐月ミナ");
     expect(looks.palettes).toEqual({ [MINA_ID]: DEFAULT_PALETTE });
   });
 
+  it("hands a page the font the build made", () => {
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    const data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => FONT };
+    expect(timelineLooks(data).font).toBe(FONT);
+    // The build may have made none: the page then keeps the fonts of the system.
+    expect(timelineLooks({ ...data, timelineFont: () => null }).font).toBeNull();
+    // What the build reads of a directory is what the page is handed: the font of its manifest.
+    const dir = mkdtempSync(join(tmpdir(), "channel-looks-"));
+    tempDirs.push(dir);
+    writeFileSync(join(dir, "timeline-font.json"), JSON.stringify({ version: 1, file: FONT, characters: 1, bytes: 1 }));
+    expect(timelineLooks(readRecapBuildData(dir)).font).toBe(FONT);
+  });
+
   it("has nothing to show for a page that is given no looks", () => {
-    expect(NO_LOOKS).toEqual({ names: {}, palettes: {} });
+    expect(NO_LOOKS).toEqual({ names: {}, palettes: {}, font: null });
   });
 });

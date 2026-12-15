@@ -18,7 +18,7 @@ vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   const { EMPTY_RECAP_INDEX } = await import("@/lib/recap/data");
   return {
     ...(await importOriginal<typeof import("@/lib/recap/build-data")>()),
-    readRecapBuildData: () => ({ index: EMPTY_RECAP_INDEX, document: () => null, listedPalettes: () => ({}) }),
+    readRecapBuildData: () => ({ index: EMPTY_RECAP_INDEX, document: () => null, listedPalettes: () => ({}), timelineFont: () => null }),
   };
 });
 
@@ -192,7 +192,7 @@ describe("Home page", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
     const live = fixture.live[0]!;
     const channelTitle = (fixture.channels as Record<string, { name: string }>)[live.channelId]!.name;
-    render(<TimelinePage looks={{ names: { [live.channelId]: "測試用名字" }, palettes: {} }} />);
+    render(<TimelinePage looks={{ names: { [live.channelId]: "測試用名字" }, palettes: {}, font: null }} />);
 
     const card = (await screen.findByText(live.title)).closest("a")!;
     expect(within(card).getByText("測試用名字")).toBeInTheDocument();
@@ -203,6 +203,36 @@ describe("Home page", () => {
     expect(screen.queryByRole("option", { name: channelTitle })).not.toBeInTheDocument();
   });
 
+  it("preloads the timeline's font and declares it when the build made one", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    const fontPreloads = () => [...document.head.querySelectorAll('link[rel="preload"][as="font"]')];
+    const faces = () => [...document.querySelectorAll("style")].filter((style) => style.textContent?.includes("Timeline Huninn"));
+
+    // React keeps a preload link in the head after the render that made it, so the page that has no font is the first.
+    const withoutFont = render(<TimelinePage looks={{ names: {}, palettes: {}, font: null }} />);
+    await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+    expect(fontPreloads()).toEqual([]);
+    expect(faces()).toEqual([]);
+    expect(withoutFont.container.firstElementChild).toHaveClass("tl-type");
+    withoutFont.unmount();
+
+    const withFont = render(<TimelinePage looks={{ names: {}, palettes: {}, font: FONT }} />);
+    // Both are there before the data is: they are asked for outside what waits for the link, so the exported page has them.
+    const [preload, ...others] = fontPreloads();
+    expect(others).toEqual([]);
+    expect(preload).toHaveAttribute("href", FONT);
+    expect(preload).toHaveAttribute("type", "font/woff2");
+    expect(preload).toHaveAttribute("crossorigin", "");
+    const [face, ...otherFaces] = faces();
+    expect(otherFaces).toEqual([]);
+    expect(face!.textContent).toContain('font-family:"Timeline Huninn"');
+    expect(face!.textContent).toContain(FONT);
+    expect(face!.textContent).toContain("font-display:fallback");
+    expect(withFont.container.firstElementChild).toHaveClass("tl-type");
+    await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+  });
+
   describe("a VTuber that only the registry knows, as a link can name one before the data host does", () => {
     const stubSnapshot = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixture), { status: 200 })));
     // A channel of the registry that the fixture's snapshot does not list.
@@ -211,7 +241,7 @@ describe("Home page", () => {
     it("is named by its recap, as the rest are", async () => {
       stubSnapshot();
       window.history.replaceState(null, "", `/?channel=${id}`);
-      render(<TimelinePage looks={{ names: { [id]: "測試用名字" }, palettes: {} }} />);
+      render(<TimelinePage looks={{ names: { [id]: "測試用名字" }, palettes: {}, font: null }} />);
       expect(await screen.findByRole("heading", { name: "測試用名字" })).toBeInTheDocument();
       expect(screen.queryByText(channelProfiles[id]!.name)).not.toBeInTheDocument();
     });
@@ -219,7 +249,7 @@ describe("Home page", () => {
     it("keeps the registry's name when no recap names it", async () => {
       stubSnapshot();
       window.history.replaceState(null, "", `/?channel=${id}`);
-      render(<TimelinePage looks={{ names: {}, palettes: {} }} />);
+      render(<TimelinePage looks={{ names: {}, palettes: {}, font: null }} />);
       expect(await screen.findByRole("heading", { name: channelProfiles[id]!.name })).toBeInTheDocument();
     });
   });
@@ -532,7 +562,7 @@ describe("Home page", () => {
   it("shows the VTubers of an archive month by their recap names too", async () => {
     stubArchive();
     window.history.replaceState(null, "", "/?channel=channel-gabu&month=2026-06");
-    render(<TimelinePage looks={{ names: { "channel-gabu": "測試用名字" }, palettes: {} }} />);
+    render(<TimelinePage looks={{ names: { "channel-gabu": "測試用名字" }, palettes: {}, font: null }} />);
 
     // The snapshot has nothing of June, so the card is the archive month's own.
     const card = (await screen.findByText("六月封存直播")).closest("a")!;

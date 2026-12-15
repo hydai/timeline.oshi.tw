@@ -1,7 +1,8 @@
 // What the build knows of the published recaps: the snapshot scripts/recap-build-data.mjs downloaded into
 // .recap-data/ before `next build` (data §6.9), and the palette it computed there for each channel (redesign §5.5).
 // Pages read it for their titles, the home banner, the link-preview images and their colours, and the timeline's pages for the names and the
-// palettes it shows VTubers by (lib/channel-looks.ts). Server only: it uses node:fs, so only code that runs at build time may import it.
+// palettes it shows VTubers by and for the font it sets its words in (lib/channel-looks.ts); that font is the subset that scripts/timeline-font.mjs
+// cut after the snapshot and left a manifest of in the same directory. Server only: it uses node:fs, so only code that runs at build time may import it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { channelProfiles } from "../channel-aliases";
@@ -23,6 +24,11 @@ export interface RecapBuildData {
   palette(channelId: string): Palette;
   /** Every palette the palettes file lists, by channel, without the default: what a timeline page carries. */
   listedPalettes(): ChannelPalettes;
+  /**
+   * The manifest's file, or null with no manifest, one that is not JSON or not version 1, or a file not of the form /fonts/timeline-huninn-<10 hex>.woff2.
+   * Never throws. It names the Huninn subset that scripts/timeline-font.mjs cut for the timeline, which a timeline page preloads and declares.
+   */
+  timelineFont(): string | null;
 }
 
 /** The documents the build has said it cannot read, by file, so that asking for one again (every image and every page does) says so once. */
@@ -73,7 +79,29 @@ function readPalettes(dir: string): Map<string, Palette> {
 }
 
 /**
- * Reads the snapshot and the palettes in `dir`. With no snapshot, or no index in it, nothing is published as far as the build
+ * The file that is written into the page as a font's address and into its @font-face: /fonts/ and the name that the build gives the subset, which
+ * is ten hex digits of a hash of its bytes. Nothing else passes, so that a manifest that is not the build's cannot put anything else there.
+ */
+const TIMELINE_FONT_FILE = /^\/fonts\/timeline-huninn-[0-9a-f]{10}\.woff2$/;
+
+/**
+ * The timeline's font in `dir`'s timeline-font.json, or null: when there is no such file, which is the state when the font was never cut (`next dev`,
+ * say), and as well when it cannot be read, is not JSON or not version 1, or has no file that is of the form above, which is what the build writes
+ * when Google Fonts gave it none. A manifest is no input to stop a build on: the timeline then keeps the fonts of the system.
+ */
+function readTimelineFont(dir: string): string | null {
+  try {
+    const text = readText(join(dir, "timeline-font.json"));
+    if (text === null) return null;
+    const raw: unknown = JSON.parse(text);
+    return isRecord(raw) && raw.version === 1 && typeof raw.file === "string" && TIMELINE_FONT_FILE.test(raw.file) ? raw.file : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the snapshot, the palettes and the timeline's font in `dir`. With no snapshot, or no index in it, nothing is published as far as the build
  * knows, which is the state when the snapshot was never taken (`next dev`, say). An index that is there but is
  * not a recap index throws: it is not something a later step may guess at. So does one with a period that
  * cannot be read, or a channel in one: the browser's reader leaves such a period out, and the build would ship
@@ -100,10 +128,12 @@ export function readRecapBuildData(dir: string = join(process.cwd(), ".recap-dat
     }
   }
   const palettes = readPalettes(dir);
+  const timelineFont = readTimelineFont(dir);
   return {
     index,
     palette: (channelId) => palettes.get(channelId) ?? DEFAULT_PALETTE,
     listedPalettes: () => Object.fromEntries(palettes),
+    timelineFont: () => timelineFont,
     document(periodId, channelId) {
       // The script names the file the same way, so that an id cannot leave `dir`.
       const file = join(dir, encodeURIComponent(periodId), "channels", `${encodeURIComponent(channelId)}.json`);

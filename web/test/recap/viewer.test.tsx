@@ -664,7 +664,7 @@ describe("the page of a recap", () => {
   function buildDataListing(id: string, displayName: string): RecapBuildData {
     const index = recapIndex();
     for (const period of index.periods) period.channels = [{ id, displayName }];
-    return { index, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}) };
+    return { index, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
   }
 
   beforeEach(() => { build.data = buildDataListing(HITOMI_ID, "実Hitomi"); });
