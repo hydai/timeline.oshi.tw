@@ -181,6 +181,8 @@ it.each([
   ["strong/soft", 4.5, { strong: DEFAULT.soft }],
   ["bar/white", 3, { bar: "#FFFFFF" }],
   ["light/deep", 7, { deep: DEFAULT.light }],
+  ["soft/deep", 4.5, { soft: DEFAULT.deep }],
+  ["soft/#1D1A38", 4.5, { soft: "#1D1A38" }],
 ] as const)("checks %s for a ratio of at least %f", (pair, minimum, broken) => {
   // A colour set to the one it is checked against has a ratio of exactly 1.
   expect(checkPalette({ ...DEFAULT, ...broken })).toContain(`${pair} 1.00 < ${minimum}`);
