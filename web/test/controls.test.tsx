@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import type { ReactNode } from "react";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -869,5 +871,57 @@ describe("TimelineTypeFilter", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "全部類型" }));
     expect(onSelect).toHaveBeenCalledWith(null);
+  });
+});
+
+// The page draws the ring of a focused control itself (`.tl-page :focus-visible`), and it comes in at once. `transition-colors` and `transition-all` also move
+// `outline-color`, so on a control that has either the ring fades in from the colour of the control's own text over 150 ms, and a ring that starts as white on a pale
+// well is not to be seen at first. A control of the timeline moves its text and its fill (`transition-[color,background-color]`), or it does not move. The tests above
+// say so of each control that they draw; this one reads every component, so that a control that none of them draws is read as well.
+describe("the ring of a focused control", () => {
+  const FOLDER = join(import.meta.dirname, "../app/components");
+  const FADES = /\btransition-(?:colors|all)\b/;
+  /** The files of the timeline's components, as paths under the folder: all of them but those of the recap's own folder, which is not the timeline's and which the redesign leaves as it was. */
+  const files = readdirSync(FOLDER, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .map((entry) => relative(FOLDER, join(entry.parentPath, entry.name)))
+    .filter((file) => file.split(sep)[0] !== "recap")
+    .sort();
+  /** The source of a component, with its comments blanked out and its lines where they were: a comment may name the class that a control must not have. */
+  const code = (file: string) => readFileSync(join(FOLDER, file), "utf8")
+    .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ""));
+  /**
+   * What may still fade, by file: the row of the picker's list. It is no focus target, since the rows of a listbox are walked with the arrow keys from the search box,
+   * which keeps the focus (`aria-activedescendant`), and nothing is drawn round a row but its well.
+   */
+  const KEPT: Record<string, string> = {
+    "VTuberPicker.tsx": '"flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[14px] px-2 py-1 transition-colors"',
+  };
+
+  it("reads the components of the page, and not the recap's own", () => {
+    expect(files.length).toBeGreaterThan(25);
+    expect(files).toEqual(expect.arrayContaining(["TimelinePage.tsx", "ThemeToggle.tsx", "ShareButton.tsx", "VTuberPicker.tsx", "StreamCard.tsx", "useShareLink.tsx", "RecapBanner.tsx"]));
+    expect(files.filter((file) => file.split(sep)[0] === "recap")).toEqual([]);
+  });
+
+  it("finds no control in any of them that fades its ring in", () => {
+    const found = files.flatMap((file) => code(file).split("\n").flatMap((line, at) => (
+      FADES.test(line) && !(KEPT[file] && line.includes(KEPT[file])) ? [`${file}:${at + 1}: ${line.trim()}`] : []
+    )));
+    expect(found).toEqual([]);
+  });
+
+  it("allows only the row that it names, which is no focus target, so that an allowance that no longer applies is taken out", async () => {
+    for (const [file, kept] of Object.entries(KEPT)) {
+      expect(files, file).toContain(file);
+      expect(code(file), file).toContain(kept);
+    }
+    renderPicker();
+    await userEvent.click(trigger());
+    const rows = screen.getAllByRole("option");
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.matches("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]"), row.textContent ?? "").toBe(false);
+    }
   });
 });

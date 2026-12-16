@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { paletteVars } from "@/app/components/recap/surfaces";
 import { SHEET_MEDIA } from "@/app/components/VTuberPicker";
@@ -606,6 +608,52 @@ describe("the old look of the site's boxes, in globals.css", () => {
   // A token that is still read by what is left is kept: the retry button of the recap's rules and the dismiss button of the recap's share feedback read this one, in the recap's own components.
   it("keeps the hover colour that the recap's own buttons read", () => {
     expect(customPropertiesOf(":root")["--bg-popover-hover"]).toBeDefined();
+  });
+});
+
+// The old look of the site was named in its classes: the slate text of `text-text-*`, the tokens of its theme (`var(--bg-*)`, `var(--border-*)`), the pink of its rings and fills,
+// `.glass` and `.popover-surface`. The redesign draws the timeline from the tokens of the look (`--tl-*`) and from classes that read them, so what the components of the page
+// say is written in the new names alone, and a component that still names the old look is a box that was not redrawn. The recap has its own look and its own folder
+// (`components/recap`), which is not read here.
+describe("the old look's names, in the timeline's components", () => {
+  const FOLDER = join(import.meta.dirname, "../app/components");
+  const OLD_LOOK: Array<[string, RegExp]> = [
+    ["a slate text colour (text-text-*)", /text-text-/],
+    ["a surface token of the old theme (var(--bg-*))", /var\(--bg-/],
+    ["a border token of the old theme (var(--border-*))", /var\(--border-/],
+    ["the old pink (accent-pink)", /accent-pink/],
+    ["the glass", /glass/],
+    ["the floating panel's surface (popover-surface)", /popover-surface/],
+  ];
+  // What is left of it on purpose, by file: the fallback of an avatar, the initial on a gradient from the site's pink to its blue, which the recap's hub draws as well and which
+  // the picture of a VTuber replaces wherever there is one. It is one string in one file, and the rest of that file is read like any other.
+  const KEPT: Record<string, string> = { "ChannelAvatar.tsx": "from-accent-pink-light" };
+  const names = readdirSync(FOLDER, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+  /** The source of a component, with its comments blanked out and its lines where they were: a comment may talk about the old look, and a class may not name it. */
+  const code = (name: string) => readFileSync(join(FOLDER, name), "utf8")
+    .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ""));
+
+  it("reads the components of the page, the hook of the share link among them", () => {
+    expect(names.length).toBeGreaterThan(25);
+    expect(names).toEqual(expect.arrayContaining(["TimelinePage.tsx", "ArchiveNavigator.tsx", "EmptyState.tsx", "useShareLink.tsx", "VTuberPicker.tsx", "NameCard.tsx"]));
+  });
+
+  it("finds none of the old look's names in any of them", () => {
+    const found = names.flatMap((name) => {
+      const source = code(name).replace(KEPT[name] ?? "", "");
+      return source.split("\n").flatMap((line, at) => OLD_LOOK.filter(([, pattern]) => pattern.test(line)).map(([what]) => `${name}:${at + 1}: ${what}`));
+    });
+    expect(found).toEqual([]);
+  });
+
+  it("allows only the strings that it names, so that an allowance that no longer applies is taken out", () => {
+    for (const [name, kept] of Object.entries(KEPT)) {
+      expect(names, name).toContain(name);
+      expect(code(name), name).toContain(kept);
+    }
   });
 });
 
