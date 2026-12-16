@@ -4,21 +4,26 @@ import type { ArchiveIndex, Milestone } from "./types";
 const DAY = 86_400_000;
 
 /**
- * Each channel's debut year. The worker derives every anniversary from the debut date,
+ * Each channel's debut month, as "YYYY-MM". The worker derives every anniversary from the debut date,
  * so a channel's earliest month with a milestone is the month it debuted; the archive
  * index already counts milestones per channel per month, so no month file is needed.
  */
-export function debutYears(index: ArchiveIndex | null): Map<string, number> {
-  const years = new Map<string, number>();
+export function debutMonths(index: ArchiveIndex | null): Map<string, string> {
+  const months = new Map<string, string>();
   for (const summary of index?.months ?? []) {
-    const year = Number(summary.month.slice(0, 4));
     for (const [channelId, counts] of Object.entries(summary.by_channel ?? {})) {
       if (counts.milestones <= 0) continue;
-      const known = years.get(channelId);
-      if (known === undefined || year < known) years.set(channelId, year);
+      const known = months.get(channelId);
+      // A month is written with two digits, so that the earlier of two is the one that sorts first.
+      if (known === undefined || summary.month < known) months.set(channelId, summary.month);
     }
   }
-  return years;
+  return months;
+}
+
+/** Each channel's debut year: the year of its debut month. */
+export function debutYears(index: ArchiveIndex | null): Map<string, number> {
+  return new Map([...debutMonths(index)].map(([channelId, month]) => [channelId, Number(month.slice(0, 4))]));
 }
 
 /**

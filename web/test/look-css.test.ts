@@ -339,3 +339,16 @@ describe("the filter bar and what opens from it, in globals.css", () => {
     expect(declarationsOf(".tl-face + .tl-face")).toBe("margin-left: -8px;");
   });
 });
+
+// The holo frame of a VTuber's page (site redesign §9.1 and §9.5): the frame of the picture on the name card, and of the small card on the link to the recap. The gradient is
+// fixed, the same for every VTuber, which is why it is written out here and takes none of the roles of a palette.
+describe("the holo frame, in globals.css", () => {
+  it("is the fixed gradient of five stops at 140 degrees, light and dark alike", () => {
+    expect(propertyOf(".tl-holo", "background")).toBe("linear-gradient(140deg, #C4B5FD 0%, #A5F3FC 28%, #FBCFE8 52%, #FDE68A 74%, #C4B5FD 100%)");
+    expect(allDeclarationsOf("html.dark .tl-holo")).toEqual([]);
+  });
+
+  it("is a gradient and nothing else: no role of the palette, and no shadow on the element that has it", () => {
+    expect(declarationsOf(".tl-holo")).not.toMatch(/--recap|--tl-|shadow/);
+  });
+});

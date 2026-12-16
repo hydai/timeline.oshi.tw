@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { anniversaryYears, daysUntil, debutYears, milestoneCountdown, milestoneLabel } from "@/lib/milestones";
+import { anniversaryYears, daysUntil, debutMonths, debutYears, milestoneCountdown, milestoneLabel } from "@/lib/milestones";
 import type { ArchiveIndex } from "@/lib/types";
 
 const index: ArchiveIndex = {
@@ -13,10 +13,39 @@ const index: ArchiveIndex = {
   ],
 };
 
+describe("debutMonths", () => {
+  it("takes each channel's debut month from its earliest month with a milestone", () => {
+    // A channel's first milestone is its debut; streams alone say nothing about it.
+    expect(debutMonths(index)).toEqual(new Map([["hitomi", "2025-10"], ["rei", "2024-02"]]));
+  });
+
+  it("takes the earliest month, of two in one year too, whatever order the months come in", () => {
+    const months: ArchiveIndex["months"] = [
+      { month: "2025-03", streams: 2, milestones: 1, by_channel: { hitomi: { streams: 1, milestones: 1 } } },
+      { month: "2023-05", streams: 4, milestones: 0, by_channel: { rei: { streams: 4, milestones: 0 } } },
+      { month: "2025-10", streams: 9, milestones: 1, by_channel: { hitomi: { streams: 8, milestones: 1 }, rei: { streams: 1, milestones: 1 } } },
+    ];
+    // rei streamed in 2023-05, and has no milestone before 2025-10: a month of streams alone is no debut.
+    const expected = new Map([["hitomi", "2025-03"], ["rei", "2025-10"]]);
+    expect(debutMonths({ ...index, months })).toEqual(expected);
+    expect(debutMonths({ ...index, months: [...months].reverse() })).toEqual(expected);
+  });
+
+  it("knows nothing without per-channel counts", () => {
+    expect(debutMonths({ ...index, facets: undefined, months: index.months.map(({ by_channel: _, ...month }) => month) }).size).toBe(0);
+    expect(debutMonths(null).size).toBe(0);
+  });
+});
+
 describe("debutYears", () => {
   it("takes each channel's debut from its earliest month with a milestone", () => {
     // A channel's first milestone is its debut; streams alone say nothing about it.
     expect(debutYears(index)).toEqual(new Map([["hitomi", 2025], ["rei", 2024]]));
+  });
+
+  it("is the years of the debut months", () => {
+    const years = new Map([...debutMonths(index)].map(([channelId, month]) => [channelId, Number(month.slice(0, 4))]));
+    expect(debutYears(index)).toEqual(years);
   });
 
   it("knows nothing without per-channel counts", () => {

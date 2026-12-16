@@ -983,6 +983,13 @@ html.dark .tl-card-milestone {
   color: var(--tl-fg);
 }
 
+/* The frame of a holo card (site redesign §9.1 and §9.5): the one that holds the picture on the name card of a VTuber's page, and the small one on the link to their
+   recap. The gradient is fixed, the same for every VTuber, in light and in dark, so it takes no role of a palette. The rule is a gradient and nothing more: the block of
+   the VTuber's base that stands behind a card is an element beside it, and a shadow on this one would make WebKit draw what is in it at low resolution. */
+.tl-holo {
+  background: linear-gradient(140deg, #C4B5FD 0%, #A5F3FC 28%, #FBCFE8 52%, #FDE68A 74%, #C4B5FD 100%);
+}
+
 /* The body shows past the ends of the page when it is pulled, and it carries the gradient of the pages that have no paper of their own. A page that
    has the timeline's takes the colour of its paper there, and in dark the colour of the night that is drawn over it, so that no gradient shows. The
    page of not-found keeps the gradient. */

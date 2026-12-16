@@ -1,5 +1,5 @@
 import "./next-navigation";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
@@ -11,6 +11,8 @@ import fixture from "./fixtures/snapshot.json";
 import { BRIGHT, PASTEL, channel } from "./fixtures/timeline";
 import { channelPath, channelProfiles } from "@/lib/channel-aliases";
 import { NO_LOOKS } from "@/lib/channel-looks";
+import { archiveIndexUrl, archiveMonthUrl, SNAPSHOT_URL } from "@/lib/snapshot";
+import { json, requestsFor, status, stubFetch } from "./recap/fetch-stub";
 import twitchSnapshot from "../public/twitch-sample/snapshot.json";
 import twitchIndex from "../public/twitch-sample/archive/index.json";
 import twitchMonth from "../public/twitch-sample/archive/2026-10.json";
@@ -243,19 +245,23 @@ describe("Home page", () => {
     // A channel of the registry that the fixture's snapshot does not list.
     const id = Object.keys(channelProfiles).find((channelId) => !Object.hasOwn(fixture.channels, channelId))!;
 
-    it("is named by its recap, as the rest are", async () => {
+    it("is named by its recap, as the rest are, with the registry's name under it as the channel's title", async () => {
       stubSnapshot();
       window.history.replaceState(null, "", `/?channel=${id}`);
       render(<TimelinePage looks={{ names: { [id]: "測試用名字" }, palettes: {}, font: null }} />);
-      expect(await screen.findByRole("heading", { name: "測試用名字" })).toBeInTheDocument();
-      expect(screen.queryByText(channelProfiles[id]!.name)).not.toBeInTheDocument();
+      const name = await screen.findByRole("heading", { level: 1, name: "測試用名字" });
+      expect(name.nextElementSibling).toHaveTextContent(channelProfiles[id]!.name);
+      // The registry's name is that title and no other word of the page.
+      expect(screen.getAllByText(channelProfiles[id]!.name)).toHaveLength(1);
     });
 
-    it("keeps the registry's name when no recap names it", async () => {
+    it("keeps the registry's name when no recap names it, and writes it once", async () => {
       stubSnapshot();
       window.history.replaceState(null, "", `/?channel=${id}`);
       render(<TimelinePage looks={{ names: {}, palettes: {}, font: null }} />);
-      expect(await screen.findByRole("heading", { name: channelProfiles[id]!.name })).toBeInTheDocument();
+      const name = await screen.findByRole("heading", { level: 1, name: channelProfiles[id]!.name });
+      expect(name.nextElementSibling).toBeNull();
+      expect(screen.getAllByText(channelProfiles[id]!.name)).toHaveLength(1);
     });
   });
 
@@ -459,6 +465,263 @@ describe("Home page", () => {
       expect(pickerTrigger()).toHaveTextContent("水樹");
       expect(pickerTrigger().querySelector(".tl-face")).toBeNull();
       expect(pickerTrigger().querySelector(".tl-avatar-ring")).not.toBeNull();
+    });
+  });
+
+  // The page of one VTuber (site redesign §9): their name card, the three numbers under it, and the status sticker. The clock is the moment of the mockups,
+  // Tuesday 2026-12-15 at 20:30 in Taipei, so that the day and the month a test names are what they get whenever the suite runs, and every time below is
+  // written in Taipei's. The numbers come from the snapshot and from the archive's file for this month, which the page asks for itself.
+  describe("a VTuber's page", () => {
+    const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
+    const INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
+    const monthUrl = (month: string) => archiveMonthUrl(INDEX_URL, month);
+    const THIS_MONTH = "2026-12";
+    const channels = {
+      c01: channel("c01", { name: "Test Ch. c01", group: "測試用團體", avatar: "https://example.test/c01.png" }),
+      c02: channel("c02"),
+    };
+    /** A stream of a channel. Its title names it, and its video's id is made of the title. */
+    const listed = (id: string, fields: Partial<SnapshotStream> & { title: string }): SnapshotStream => ({
+      videoId: `v-${fields.title}`, channelId: id, thumbnail: null, url: `https://example.test/${id}`, ...fields,
+    });
+    /** A finished stream of c01 that began on `day` of December at 20:00. */
+    const finished = (title: string, day: string, month = THIS_MONTH) => listed("c01", {
+      title, actualStart: `${month}-${day}T20:00:00+08:00`, actualEnd: `${month}-${day}T22:00:00+08:00`,
+    });
+    const snapshot: Snapshot = {
+      version: "1.0.0", generated_at: "2026-12-15T12:30:00.000Z", heavy_refreshed_at: "2026-12-15T12:30:00.000Z",
+      channels, groups: ["測試用團體"],
+      live: [
+        listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" }),
+        listed("c02", { title: "別人在播的直播", actualStart: "2026-12-15T20:10:00+08:00" }),
+      ],
+      upcoming: [
+        listed("c01", { title: "明晚的直播", scheduledStart: "2026-12-16T22:00:00+08:00" }),
+        listed("c01", { title: "週五的直播", scheduledStart: "2026-12-18T20:00:00+08:00" }),
+        // A stream with no time is not counted among those to come.
+        listed("c01", { title: "時間未定的直播" }),
+        listed("c02", { title: "別人明晚的直播", scheduledStart: "2026-12-16T21:00:00+08:00" }),
+      ],
+      recent: [finished("上週的直播", "09"), { ...finished("別人上週的直播", "10"), channelId: "c02" }],
+      milestones: [],
+    };
+    /** The archive's index: this month and last, which have streams of c01, and the month in which c01's first milestone, their debut, is. */
+    const archiveIndex = (months: string[] = [THIS_MONTH, "2026-11", "2021-08"]) => ({
+      version: "1.0.0", generated_at: "2026-12-15T12:30:00Z", facets: "channel",
+      months: months.map((month) => month === "2021-08"
+        ? { month, streams: 0, milestones: 1, by_channel: { c01: { streams: 0, milestones: 1 } } }
+        : { month, streams: 1, milestones: 0, by_channel: { c01: { streams: 1, milestones: 0 } } }),
+    });
+    const monthFile = (month: string, streams: SnapshotStream[]) => ({
+      version: "1.0.0", generated_at: "2026-12-15T12:30:00Z", month, channels, streams, milestones: [],
+    });
+    /** December's file: streams of c01 on the 1st and the 3rd, and one of c02 on the 2nd. The 9th and the 15th are in the snapshot. */
+    const december = () => json(monthFile(THIS_MONTH, [
+      finished("月初的直播", "01"), finished("月初第三天的直播", "03"), { ...finished("別人月初的直播", "02"), channelId: "c02" },
+    ]));
+    const november = () => json(monthFile("2026-11", [finished("十一月的直播", "20", "2026-11")]));
+
+    /**
+     * The data host. The index lists the months that it is given, unless it is told to answer in another way, and a month that is not answered for is a 404, as
+     * on the real one.
+     */
+    function serve(
+      answers: Record<string, () => Response | Promise<Response>> = { [THIS_MONTH]: december(), "2026-11": november() },
+      months?: string[],
+      index: () => Response | Promise<Response> = json(archiveIndex(months)),
+    ) {
+      return stubFetch({
+        [SNAPSHOT_URL]: json(snapshot),
+        [INDEX_URL]: index,
+        ...Object.fromEntries(Object.entries(answers).map(([month, answer]) => [monthUrl(month), answer])),
+      });
+    }
+    const looks = { names: { c01: "測試用名字" }, palettes: { c01: BRIGHT }, font: null };
+    const open = async (path = "/?channel=c01", name = "測試用名字") => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      window.history.replaceState(null, "", path);
+      render(<TimelinePage looks={looks} />);
+      return screen.findByRole("heading", { level: 1, name });
+    };
+    /**
+     * The data host with the archive's index held back until the returned function is called. It is let go when the test ends, whatever the test's end: the page
+     * keeps a request that is still out for the next one to share, and a test that failed while it held one would leave every test after it waiting for it.
+     */
+    function serveIndexLater() {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      onTestFinished(() => release());
+      serve(undefined, undefined, () => gate.then(() => new Response(JSON.stringify(archiveIndex()))));
+      return release;
+    }
+    /** The three tiles, as number, unit and label. A tile that is still being counted has no number. */
+    const tiles = () => [...screen.getByText(/有開台/).closest(".tl-panel")!.parentElement!.children].map((tile) => [
+      tile.querySelector(".tl-num-big")?.textContent ?? null, tile.querySelector(".tl-num-big")?.nextElementSibling?.textContent ?? null, tile.lastElementChild!.textContent,
+    ]);
+    const daysTile = () => screen.getByText(/有開台/).closest(".tl-panel")!;
+    const careerTile = () => screen.getByText(/出道到現在/).closest(".tl-panel")!;
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    it("opens on the name card, the numbers and the status, in the order of the page", async () => {
+      const fetchMock = serve();
+      const name = await open();
+
+      // The name is the recap's, and the platform's own is under it. The group follows, then the sticker of the status, counted from the live stream's start.
+      expect(name.nextElementSibling).toHaveTextContent("Test Ch. c01");
+      const column = name.parentElement!;
+      expect(within(column).getByText("測試用團體")).toBeInTheDocument();
+      expect(column).toHaveTextContent("直播中 · 26 分");
+      // The debut month is the earliest month of the archive with a milestone of theirs, written on the card with the picture.
+      const card = screen.getByTestId("palette-avatar");
+      expect(card.querySelector("img")).toHaveAttribute("src", "https://example.test/c01.png");
+      expect(screen.getByText("2021.08 出道")).toBeInTheDocument();
+
+      // Their days this month: the 1st and the 3rd from the archive's file, the 9th and today from the snapshot. The 2nd is c02's. Their streams to come: two, and
+      // the stream with no time is not one of them. Their years since the debut.
+      await waitFor(() => expect(tiles()).toEqual([["4", "天", "12 月有開台"], ["2", "場", "接下來"], ["5", "年", "出道到現在"]]));
+      // The file of this month is asked for once, though the page asks for it twice: for the numbers, and for the history that opens on it.
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(1);
+
+      // The block that the card and the numbers replace is gone, and the page has no other h1: the name is its heading.
+      expect(screen.queryByText("直播動態與重要里程碑")).not.toBeInTheDocument();
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      // The header, the card, the numbers, and then the filters.
+      const header = screen.getByRole("banner");
+      const numbers = daysTile().parentElement!;
+      expect(header.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(name.compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(numbers.compareDocumentPosition(pickerTrigger()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("counts the numbers of the VTuber who is chosen, and those of the next one when another is chosen", async () => {
+      serve();
+      await open();
+      await waitFor(() => expect(tiles()[1]).toEqual(["2", "場", "接下來"]));
+
+      await pickVTuber("c02");
+      const other = await screen.findByRole("heading", { level: 1, name: "c02" });
+      expect(other.parentElement).toHaveTextContent("直播中 · 20 分");
+      // c02 has one stream to come and no debut that the archive knows, so there are two tiles: the days, and the streams to come. Their days are the 2nd, from
+      // the file of this month that the page has read already, the 10th and today.
+      await waitFor(() => expect(tiles()).toEqual([["3", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+    });
+
+    it("reads this month's archive for the days a VTuber streamed, while history shows another month", async () => {
+      const fetchMock = serve();
+      await open(`/?channel=c01&month=2026-11`);
+
+      // History is on November and says so; December's streams are not in it, for all that the page has read the file.
+      expect(await screen.findByText("十一月的直播")).toBeInTheDocument();
+      await waitFor(() => expect(tiles()[0]).toEqual(["4", "天", "12 月有開台"]));
+      expect(screen.queryByText("月初的直播")).not.toBeInTheDocument();
+      // Each file is asked for once. December's is the numbers', and November's is the history's.
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(1);
+      expect(requestsFor(fetchMock, monthUrl("2026-11"))).toBe(1);
+    });
+
+    it("does not read this month's archive on a page that is no VTuber's", async () => {
+      const fetchMock = serve();
+      clockAt("2026-12-15T20:30:00+08:00");
+      window.history.replaceState(null, "", "/?type=recent&month=2026-11");
+      render(<TimelinePage looks={looks} />);
+      expect(await screen.findByText("十一月的直播")).toBeInTheDocument();
+      await settle();
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
+      expect(screen.queryByText(/有開台/)).not.toBeInTheDocument();
+    });
+
+    it("holds a place for the days until the file comes, and shows no 0 first", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      // Let go at the end of the test, as serveIndexLater's is: a request left out would hold the tests after this one.
+      onTestFinished(() => release());
+      serve({ [THIS_MONTH]: () => gate.then(() => new Response(JSON.stringify(monthFile(THIS_MONTH, [finished("月初的直播", "01")])))), "2026-11": november() });
+      await open("/?channel=c01&month=2026-11");
+
+      await waitFor(() => expect(daysTile()).toBeInTheDocument());
+      expect(daysTile().querySelector(".sr-only")).toHaveTextContent("讀取中");
+      expect(daysTile().querySelector(".tl-num-big")).toBeNull();
+      // The other two are known: they do not wait for the file.
+      expect(tiles().slice(1)).toEqual([["2", "場", "接下來"], ["5", "年", "出道到現在"]]);
+
+      await act(async () => { release(); });
+      // The 1st, the 9th and today.
+      await waitFor(() => expect(tiles()[0]).toEqual(["3", "天", "12 月有開台"]));
+      expect(daysTile().querySelector(".sr-only")).toBeNull();
+    });
+
+    it("keeps the place when this month's archive cannot be read, and says nothing of it", async () => {
+      const unhandled: unknown[] = [];
+      const note = (reason: unknown) => { unhandled.push(reason); };
+      process.on("unhandledRejection", note);
+      try {
+        const fetchMock = serve({ [THIS_MONTH]: status(500), "2026-11": november() });
+        await open("/?channel=c01&month=2026-11");
+
+        await waitFor(() => expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(1));
+        await settle();
+        // No 0, no number counted from the snapshot alone: the days of the month that the file would have told are not known.
+        expect(daysTile().querySelector(".sr-only")).toHaveTextContent("讀取中");
+        expect(daysTile().querySelector(".tl-num-big")).toBeNull();
+        // The rest of the page is there, and no error is shown for a number that is a tile.
+        expect(tiles().slice(1)).toEqual([["2", "場", "接下來"], ["5", "年", "出道到現在"]]);
+        expect(screen.getByText("十一月的直播")).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", note);
+      }
+    });
+
+    it("counts from the snapshot alone while the archive has no file for this month yet", async () => {
+      const fetchMock = serve({ "2026-11": november() }, ["2026-11", "2021-08"]);
+      await open("/?channel=c01&month=2026-11");
+
+      // The 9th and today: no file is listed, so none is asked for, and no place is held for one.
+      await waitFor(() => expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]));
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
+    });
+
+    // The debut month is in the archive's index, and the index and the snapshot are read side by side, so the snapshot may be the first to come. Until the index has
+    // answered it is not known whether a VTuber has a debut, so the row does not have two tiles that become three: the third is held, as the days' is.
+    it("holds a third place for the years since the debut until the archive's index has answered, and fills it in then", async () => {
+      const release = serveIndexLater();
+      await open();
+
+      // The streams to come are the snapshot's and are there. The days wait for the index, as the years do, and the row already has its three tiles.
+      await waitFor(() => expect(tiles()).toEqual([[null, null, "12 月有開台"], ["2", "場", "接下來"], [null, null, "出道到現在"]]));
+      expect(careerTile().parentElement).toHaveClass("grid-cols-3");
+      expect(careerTile().querySelector(".sr-only")).toHaveTextContent("讀取中");
+      expect(careerTile().querySelector(".tl-num-big")).toBeNull();
+
+      await act(async () => { release(); });
+      await waitFor(() => expect(tiles()).toEqual([["4", "天", "12 月有開台"], ["2", "場", "接下來"], ["5", "年", "出道到現在"]]));
+      expect(careerTile().querySelector(".sr-only")).toBeNull();
+    });
+
+    it("leaves the third tile out only once the archive's index has said that a VTuber has no debut, and then has two tiles", async () => {
+      const release = serveIndexLater();
+      await open("/?channel=c02", "c02");
+
+      // c02 has no milestone in the archive, which the page cannot know before the index comes.
+      await waitFor(() => expect(tiles()).toEqual([[null, null, "12 月有開台"], ["1", "場", "接下來"], [null, null, "出道到現在"]]));
+      expect(careerTile().parentElement).toHaveClass("grid-cols-3");
+
+      await act(async () => { release(); });
+      await waitFor(() => expect(tiles()).toEqual([["3", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+      expect(screen.queryByText(/出道到現在/)).not.toBeInTheDocument();
+      expect(daysTile().parentElement).toHaveClass("grid-cols-2");
+    });
+
+    it("keeps the third place, as the days' place, when the archive's index cannot be read", async () => {
+      const fetchMock = serve(undefined, undefined, status(500));
+      await open();
+
+      await waitFor(() => expect(requestsFor(fetchMock, INDEX_URL)).toBe(1));
+      await settle();
+      // Neither a number counted from what the page has nor a tile that is left out: what the index would have told is not known.
+      expect(tiles()).toEqual([[null, null, "12 月有開台"], ["2", "場", "接下來"], [null, null, "出道到現在"]]);
+      expect(careerTile().querySelector(".sr-only")).toHaveTextContent("讀取中");
     });
   });
 

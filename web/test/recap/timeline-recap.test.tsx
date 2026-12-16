@@ -356,7 +356,7 @@ describe("the banner on the home page", () => {
 });
 
 describe("the link on the page of a VTuber", () => {
-  it("is a night row of 20 px after the name of the channel and before the filters, with the year's recap and the months besides it", async () => {
+  it("is a panel after the name and the numbers of the channel and before the filters, with the year's recap and the months besides it", async () => {
     serve(json(indexOfHitomi()));
     await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
@@ -365,30 +365,51 @@ describe("the link on the page of a VTuber", () => {
     expect(link).toHaveTextContent("也有 10 到 12 月的月回顧");
     expect(screen.queryByRole("region", { name: "2026 直播回顧" })).toBeNull();
 
-    const row = link.parentElement!;
-    expect(row).toHaveClass("recap-night", "rounded-[20px]");
+    // The card of the page's colours that the whole site draws, and no longer a block of the night: nothing of the night is round it.
+    expect(link).toHaveClass("tl-panel");
+    expect(link.closest(".recap-night")).toBeNull();
+    expect(link.querySelector(".recap-night")).toBeNull();
 
-    const name = screen.getByRole("heading", { level: 2, name: HITOMI_NAME });
+    const name = screen.getByRole("heading", { level: 1, name: HITOMI_NAME });
+    const numbers = screen.getByText(/有開台/).closest(".tl-panel")!.parentElement!;
     const filters = screen.getByRole("button", { name: FILTERS });
     expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(numbers.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(link.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("is one link over the whole row, with an arrow at its right end and no way to close it", async () => {
+  it("is one link over the whole panel, with the VTuber's small holo card at its left end, an arrow in the quiet colour at its right end, and no way to close it", async () => {
     serve(json(indexOfHitomi()));
     await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
-    const row = link.parentElement!;
-    // The row holds nothing but the link, and the link holds the words and the arrow.
-    expect(within(row).getAllByRole("link")).toEqual([link]);
-    expect(row.textContent).toBe(link.textContent);
-    expect(within(row).queryByRole("button")).toBeNull();
+    // The panel is the link itself: it holds the card, the words and the arrow, and there is nothing in it to press but itself.
+    expect(link.querySelector("a, button")).toBeNull();
     expect(screen.queryByRole("button", { name: /關閉/ })).toBeNull();
+    // The small card is the fixed gradient's frame with the VTuber's picture in it, tilted 6 degrees to the left. It is decoration, and the link has its words.
+    const holo = link.querySelector<HTMLElement>(".tl-holo")!;
+    expect(link.firstElementChild).toBe(holo);
+    expect(holo).toHaveClass("-rotate-6");
+    expect(holo).toHaveAttribute("aria-hidden", "true");
+    expect(within(holo).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", channelProfiles[HITOMI]!.avatar!);
+    expect(link).toHaveAccessibleName(expect.stringMatching(/^Hitomi的 2026 直播回顧/));
     const arrow = link.querySelector("svg.lucide-chevron-right");
     expect(arrow).not.toBeNull();
     expect(arrow).toHaveAttribute("aria-hidden", "true");
+    expect(arrow).toHaveClass("text-[var(--tl-muted)]");
     expect(link.lastElementChild).toBe(arrow);
     expect(link).toHaveClass("min-h-14");
+    // The panel's colour, border and radius are `.tl-panel`'s, and no rule of a layer wins over them: only layout is asked for beside it.
+    expect(link.className).not.toMatch(/\b(?:bg|border|rounded|text|shadow)-/);
+  });
+
+  it("has no transition of its own, so that its focus ring does not fade in, and underlines its title under a pointer", async () => {
+    serve(json(indexOfHitomi()));
+    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
+    // A fade of the colours would fade the ring of a focused link, which the page draws.
+    expect(link.outerHTML).not.toMatch(/transition/);
+    expect(link).toHaveClass("group");
+    expect(link.querySelector("span.block")).toHaveClass("group-hover:underline");
   });
 
   it("is a plain <a>, so that the recap loads as a page of its own", async () => {
@@ -433,7 +454,7 @@ describe("the link on the page of a VTuber", () => {
     expect(yearLink()).toBeNull();
     expect(screen.queryByRole("link", { name: /直播回顧/ })).toBeNull();
     // The rest of the page is there.
-    expect(screen.getByRole("heading", { level: 2, name: HITOMI_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: HITOMI_NAME })).toBeInTheDocument();
   });
 
   it("is not there when no recap is published", async () => {
@@ -517,7 +538,7 @@ describe("the live index", () => {
     // The year and every month are still published, and list somebody else.
     await act(async () => { live.release(recapIndex()); });
     await waitFor(() => expect(yearLink()).toBeNull());
-    expect(screen.getByRole("heading", { level: 2, name: HITOMI_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: HITOMI_NAME })).toBeInTheDocument();
   });
 
   it("takes the banner away when the data host says that nothing is published: a 404 reads as an index with no period", async () => {

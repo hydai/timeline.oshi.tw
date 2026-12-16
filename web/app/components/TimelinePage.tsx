@@ -10,7 +10,7 @@ import {
   archiveMonthCount, archiveTotal, filterArchiveIndex, formatArchiveMonth, itemArchiveMonth, latestArchiveMonth,
   pastMilestoneIndex, stepArchiveMonth, withPendingMilestones,
 } from "@/lib/archive-nav";
-import { debutYears } from "@/lib/milestones";
+import { debutMonths, debutYears } from "@/lib/milestones";
 import { NO_LOOKS, showNames, type ChannelNames, type TimelineLooks } from "@/lib/channel-looks";
 import {
   buildTimelineFilterStats,
@@ -19,8 +19,10 @@ import {
 import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
 import { channelRecapLink, homeBanner } from "@/lib/recap/entries";
 import type { RecapIndex } from "@/lib/recap/types";
-import type { ArchiveIndex, ArchiveMonth, Snapshot, TimelineItem } from "@/lib/types";
+import type { ArchiveIndex, ArchiveMonth, Snapshot, SnapshotChannel, TimelineItem } from "@/lib/types";
 import { forwardSections, homeWindow, liveFaces } from "@/lib/sections";
+import { statusSticker } from "@/lib/live-time";
+import { activeDaysInMonth, careerLength, type CareerLength } from "@/lib/vtuber-stats";
 import { taipeiDayKey } from "@/lib/time";
 import { buildChannelStatuses } from "@/lib/channel-status";
 import Header from "./Header";
@@ -34,7 +36,8 @@ import MilestoneList, { type MilestoneItem } from "./MilestoneList";
 import EmptyState from "./EmptyState";
 import ArchiveNavigator from "./ArchiveNavigator";
 import ShareButton from "./ShareButton";
-import ChannelAvatar from "./ChannelAvatar";
+import NameCard from "./NameCard";
+import VTuberStats from "./VTuberStats";
 import RecapBanner from "./RecapBanner";
 import RecapChannelLink from "./RecapChannelLink";
 import { LooksContext } from "./LooksContext";
@@ -245,6 +248,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     );
   }, [archiveIndex, navIndex, selectedKind, snap, today]);
   const channelDebutYears = useMemo(() => debutYears(navIndex), [navIndex]);
+  const channelDebutMonths = useMemo(() => debutMonths(navIndex), [navIndex]);
   const upcomingMilestones = useMemo(() => selectedKind === "milestone"
     ? filterTimeline(snapshotTimeline, query, selectedChannelId, "milestone", selectedGroup)
       .filter((item): item is MilestoneItem => isUpcomingMilestone(item, today))
@@ -273,6 +277,11 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
       month.month === pickedMonth && archiveMonthCount(month, historyKind) > 0))
   ));
 
+  // A month of the archive as the page keeps it, its channels named as the page shows them. What history reads and what the numbers of a VTuber's page read both come in here.
+  const storeMonth = useCallback((data: ArchiveMonth) => {
+    setArchiveCache((cache) => ({ ...cache, [data.month]: { ...data, channels: showNames(data.channels, names) } }));
+  }, [names]);
+
   // Persisted months appear before revalidation. Index polling also checks the open
   // month's TTL, so backfills and removals eventually reach an already-open page.
   useEffect(() => {
@@ -289,7 +298,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     setMonthError(false);
     const receiveMonth = (data: ArchiveMonth) => {
       if (cancelled) return;
-      setArchiveCache((cache) => ({ ...cache, [data.month]: { ...data, channels: showNames(data.channels, names) } }));
+      storeMonth(data);
       setArchiveLoading(false);
     };
     fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, archiveMonth), { force, onCached: receiveMonth })
@@ -297,7 +306,22 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
       .catch(() => { if (!cancelled) setMonthError(true); })
       .finally(() => { if (!cancelled) setArchiveLoading(false); });
     return () => { cancelled = true; };
-  }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable, names]);
+  }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable, storeMonth]);
+
+  // The numbers of a VTuber's page count the days of this month on which they streamed, and the snapshot holds only the latest of them: the archive's file for the
+  // month holds the rest. History reads one month at a time, and it may be another, so while a VTuber is selected this reads the file of this month for itself. Where
+  // history is on this month too, the two ask for the same file and it is fetched once. The index is a dependency so that polling it revalidates the file on the same
+  // terms as history's. A file that cannot be read says nothing here: the tile that waits for it keeps its place.
+  const thisMonth = today.slice(0, 7);
+  const thisMonthListed = Boolean(archiveIndex?.months.some((month) => month.month === thisMonth));
+  const vtuberSelected = selectedChannelId !== null;
+  useEffect(() => {
+    if (!vtuberSelected || !thisMonthListed) return;
+    let cancelled = false;
+    const receive = (data: ArchiveMonth) => { if (!cancelled) storeMonth(data); };
+    fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, thisMonth), { onCached: receive }).then(receive).catch(() => {});
+    return () => { cancelled = true; };
+  }, [archiveIndex, storeMonth, thisMonth, thisMonthListed, vtuberSelected]);
 
   const archiveData = archiveMonth ? archiveCache[archiveMonth] ?? null : null;
   const timeline = useMemo(() => mergeTimelines(
@@ -369,11 +393,15 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  // A VTuber that only the registry knows, which neither the snapshot nor an archive month has yet, is named as the others are.
+  // A VTuber that only the registry knows, which neither the snapshot nor an archive month has yet, is named as the others are: by their recap name, with the
+  // registry's name as the channel's title. The registry has their picture and nothing else of them, so they have no group.
   const registered = selectedChannelId ? channelProfiles[selectedChannelId] : undefined;
-  const selectedChannel = selectedChannelId
+  const selectedChannel: SnapshotChannel | null | undefined = selectedChannelId
     ? (Object.hasOwn(channelDirectory, selectedChannelId) ? channelDirectory[selectedChannelId] : undefined)
-      ?? (registered && { ...registered, name: names[selectedChannelId] ?? registered.name, channelTitle: registered.name })
+      ?? (registered && {
+        name: names[selectedChannelId] ?? registered.name, channelTitle: registered.name, handle: null, avatar: registered.avatar,
+        group: null, nationality: null, youtube_subs: null, twvtuber_id: null,
+      })
     : null;
   const channelInArchive = selectedChannelId && archiveIndex?.months.some((month) =>
     Object.hasOwn(month.by_channel ?? {}, selectedChannelId));
@@ -382,12 +410,39 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // for 全部 and 預定. A VTuber that is not known has neither.
   const showLive = !unknownChannel && (selectedKind === "live" || (selectedKind === null && (home || forward.live.length > 0)));
   const showAhead = !unknownChannel && (selectedKind === "upcoming" || selectedKind === null);
-  // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the name of one that has a slug on the site.
+  // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the numbers of one that has a slug on the site.
   // Both are drawn with the content below, so they come in the render that brings it and never push it down.
   const banner = !selectedChannelId && recapIndex ? homeBanner(recapIndex, nowMs) : null;
-  const recapSlug = selectedChannelId ? channelProfiles[selectedChannelId]?.slug : undefined;
+  const recapSlug = registered?.slug;
   const recapLink = selectedChannelId && recapSlug && recapIndex
     ? channelRecapLink(recapIndex, selectedChannelId, recapSlug, nowMs) : null;
+
+  // What the name card and the numbers of the selected VTuber say (site redesign §9). The streams to come and the status are the VTuber's own, whichever type and
+  // search the rail is on. Their days this month come from the snapshot, which has the latest streams, and the archive's file for this month, which has the rest;
+  // they are not known until what holds them has come. That is the index, and the file as well when the index lists one: a file that cannot be read leaves the days
+  // unknown for good, since a count from the snapshot alone would be too low, and a number that is wrong is worse than a place held.
+  const channelForward = useMemo(() => selectedChannelId
+    ? forwardSections(filterTimeline(snapshotTimeline, "", selectedChannelId), nowMs)
+    : null, [nowMs, selectedChannelId, snapshotTimeline]);
+  const thisMonthData = archiveCache[thisMonth];
+  const activeDays = useMemo(() => {
+    if (!selectedChannelId || !archiveIndex || (thisMonthListed && !thisMonthData)) return null;
+    return activeDaysInMonth(
+      mergeTimelines(snapshotTimeline, thisMonthData ? buildArchiveTimeline([thisMonthData]) : []),
+      selectedChannelId,
+      thisMonth,
+    );
+  }, [archiveIndex, selectedChannelId, snapshotTimeline, thisMonth, thisMonthData, thisMonthListed]);
+  const newestLive = channelForward?.live[0];
+  const sticker = selectedChannelId
+    ? statusSticker(channelStatuses.get(selectedChannelId), newestLive?.kind === "live" ? newestLive.stream.actualStart : undefined, nowMs)
+    : null;
+  const debutMonth = selectedChannelId ? channelDebutMonths.get(selectedChannelId) : undefined;
+  // The debut month is in the archive's index, which is read beside the snapshot and may come after it. Until it has answered, nothing says whether there is a
+  // debut, so the third tile is held, as the days' is, and it is held for good if the index cannot be read. The row has two tiles only once the index has answered
+  // and has no debut month of the VTuber.
+  const career: CareerLength | "pending" | null = !selectedChannelId ? null : !archiveIndex ? "pending"
+    : careerLength(debutMonth, today, (snap?.milestones ?? []).filter((milestone) => milestone.channelId === selectedChannelId));
   const shareHref = timelineHref({ ...selection, month: historyKind ? pickedMonth ?? archiveMonth : null });
   const channelHref = selectedChannelId && !unknownChannel
     ? timelineHref({ ...EMPTY_SELECTION, selectedChannelId }) : null;
@@ -418,16 +473,21 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
         ) : (
           <div className="min-w-0">
             {banner && <RecapBanner key={banner.year} year={banner.year} />}
-            {selectedChannel && (
-              <div className="mb-3 flex items-center gap-3">
-                <ChannelAvatar key={selectedChannelId} src={selectedChannel.avatar} name={selectedChannel.name} size={44} />
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-base font-extrabold text-text-primary">{selectedChannel.name}</h2>
-                  <p className="text-xs text-text-secondary">直播動態與重要里程碑</p>
-                </div>
+            {/* Keyed by the VTuber, so that a picture that failed to load for one does not stay failed for the next. */}
+            {selectedChannel && selectedChannelId && channelForward && (
+              <div key={selectedChannelId} className="mb-4">
+                <NameCard
+                  name={selectedChannel.name}
+                  channelTitle={selectedChannel.channelTitle}
+                  avatar={selectedChannel.avatar}
+                  group={selectedChannel.group}
+                  debutMonth={debutMonth}
+                  sticker={sticker}
+                />
+                <VTuberStats month={Number(today.slice(5, 7))} activeDays={activeDays} scheduled={channelForward.scheduledCount} career={career} />
+                {recapLink && <RecapChannelLink {...recapLink} avatar={selectedChannel.avatar} />}
               </div>
             )}
-            {recapLink && <RecapChannelLink {...recapLink} />}
             {/* Where the sticky bar rests; scrolled to after a filter change. */}
             <div ref={filtersTopRef} className="scroll-mt-2" aria-hidden />
             <CommandBar
