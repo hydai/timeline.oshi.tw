@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ArchiveNavigator from "@/app/components/ArchiveNavigator";
 import type { ArchiveIndex } from "@/lib/types";
@@ -245,5 +245,188 @@ describe("ArchiveNavigator", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+// The years are a strip that scrolls sideways, and a phone shows four of them: the strip is brought to the year that is chosen when it is drawn and when the choice moves to another year,
+// or the years that it holds change, and it stays where it is when the choice moves inside a year. jsdom lays out nothing, so the strip is given what a phone lays out: 358 px of room, and
+// a chip of 62 px every 68 px from the 4 px that the strip's padding leaves, shifted by `scrollLeft` as a browser shifts them. That a key which focuses a chip leaves its ring whole is
+// proved in a browser, because it is the browser that scrolls then, and so is that a press on the few px of a chip that the strip cuts reaches the chip.
+describe("ArchiveNavigator's strip of years", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const YEARS = ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"];
+  const wide: ArchiveIndex = {
+    ...index,
+    months: [...YEARS.map((year) => ({ month: `${year}-05`, streams: 40, milestones: 3 })), { month: "2026-03", streams: 25, milestones: 0 }],
+  };
+  const CHIP = 62;
+  const GAP = 6;
+  const PADDING = 4;
+  const RING = 4; // 2 px out and 2 px wide
+  const isChip = (element: Element) => /^\d{4} 年$/.test(element.getAttribute("aria-label") ?? "");
+  const isStrip = (element: Element) => [...element.children].some(isChip);
+
+  function layOut(room: number) {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+      return isStrip(this) ? room : 0;
+    });
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+      return isStrip(this) ? PADDING + this.children.length * (CHIP + GAP) - GAP + PADDING : 0;
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (isStrip(this)) return new DOMRect(0, 0, room, 52);
+      if (!isChip(this)) return new DOMRect();
+      const strip = this.parentElement!;
+      return new DOMRect(PADDING + [...strip.children].indexOf(this) * (CHIP + GAP) - strip.scrollLeft, 4, CHIP, 44);
+    });
+  }
+  const props = { kind: "recent" as const, onSelect: vi.fn(), onRetry: vi.fn(), loading: false, error: false };
+  const strip = () => screen.getByRole("button", { name: "2026 年" }).parentElement as HTMLElement;
+  const chip = (year: string) => screen.getByRole("button", { name: `${year} 年` }).getBoundingClientRect();
+  /**
+   * What a browser says of the chip that has the focus: `:focus-visible` is what a key's focus matches, and the focus that a pointer or a finger gives a chip on its way to a click does not. jsdom has no
+   * such difference between them, so a test says which of the two its focus is.
+   */
+  function focusedBy(how: "a key" | "a press") {
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      return selector === ":focus-visible" ? how === "a key" : matches.call(this, selector);
+    });
+  }
+
+  it("starts at the chosen year when it is drawn: the newest, which a phone has out of sight, is whole with its ring, and the page is not moved", () => {
+    layOut(358);
+    const intoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(<ArchiveNavigator index={wide} month={null} {...props} />);
+
+    expect(strip().scrollLeft).toBeGreaterThan(0);
+    expect(chip("2026").right).toBeLessThanOrEqual(358 - RING);
+    expect(chip("2026").left).toBeGreaterThanOrEqual(RING);
+    // The strip's own scroll: `scrollIntoView` would scroll the page to the strip as well.
+    expect(intoView).not.toHaveBeenCalled();
+  });
+
+  it("brings the strip to the year that the choice moves to, with 8 px to spare at the side that it came from", () => {
+    layOut(358);
+    const view = render(<ArchiveNavigator index={wide} month="2026-05" {...props} />);
+    const newest = strip().scrollLeft;
+    expect(newest).toBeGreaterThan(0);
+
+    view.rerender(<ArchiveNavigator index={wide} month="2018-05" {...props} />);
+    expect(strip().scrollLeft).toBe(0);
+    expect(chip("2018").left).toBeGreaterThanOrEqual(RING);
+
+    // A year out of sight to the right is brought in so that it is 8 px from the edge, the room that a key's scroll to a chip leaves (`scroll-px-2`), and a strip is no longer than that.
+    view.rerender(<ArchiveNavigator index={wide} month="2024-05" {...props} />);
+    expect(chip("2024").right).toBe(358 - 8);
+    expect(chip("2024").left).toBeGreaterThan(8);
+    view.rerender(<ArchiveNavigator index={wide} month="2019-05" {...props} />);
+    expect(chip("2019").left).toBe(8);
+  });
+
+  it("leaves the strip where it is when the chosen year is already in view with room for its ring, and when the choice moves inside the year", () => {
+    layOut(358);
+    const view = render(<ArchiveNavigator index={wide} month="2018-05" {...props} />);
+    expect(strip().scrollLeft).toBe(0);
+
+    // 2020 is the third chip: it ends 146 px in, in view and clear of the edge.
+    view.rerender(<ArchiveNavigator index={wide} month="2020-05" {...props} />);
+    expect(strip().scrollLeft).toBe(0);
+
+    view.rerender(<ArchiveNavigator index={wide} month="2026-05" {...props} />);
+    const scrolled = strip().scrollLeft;
+    expect(scrolled).toBeGreaterThan(0);
+    // Whoever scrolls the strip by hand and then picks a month of the year that is chosen finds it where they left it.
+    strip().scrollLeft = scrolled - 40;
+    view.rerender(<ArchiveNavigator index={wide} month="2026-03" {...props} />);
+    expect(strip().scrollLeft).toBe(scrolled - 40);
+  });
+
+  it("brings the strip to the chosen year again when the years that it holds change, as they do with the type of the page and the VTuber", () => {
+    layOut(358);
+    const view = render(<ArchiveNavigator index={wide} month="2026-05" {...props} />);
+    const scrolled = strip().scrollLeft;
+    strip().scrollLeft = 0;
+
+    // The same year, chosen among other chips: the strip is not where it was.
+    view.rerender(<ArchiveNavigator index={{ ...wide, months: wide.months.filter((summary) => summary.month !== "2018-05") }} month="2026-05" {...props} />);
+    expect(strip().scrollLeft).toBeGreaterThan(0);
+    expect(strip().scrollLeft).toBeLessThan(scrolled);
+    expect(chip("2026").right).toBeLessThanOrEqual(358 - RING);
+  });
+
+  // The browser leaves a chip where it is when most of it is in view, which is the one that a key focuses with its edge past the strip's: the ring, 4 px out, is cut there. So the strip
+  // brings the chip in itself, with the same room as when it brings in the chosen year.
+  it("brings a chip that a key focuses whole into the strip, whether it is cut at the right or at the left", () => {
+    layOut(330);
+    focusedBy("a key");
+    render(<ArchiveNavigator index={wide} month="2018-05" {...props} />);
+    expect(strip().scrollLeft).toBe(0);
+
+    // The fifth chip ends at 338 px, 8 px past the strip, and most of it is in view: a browser would not scroll, and its ring would be cut.
+    act(() => screen.getByRole("button", { name: "2022 年" }).focus());
+    expect(chip("2022").right).toBe(330 - 8);
+    expect(strip().scrollLeft).toBe(16);
+
+    // The strip is scrolled by hand until the third chip starts 4 px past its edge, with most of the chip in view: it comes in with 8 px to spare.
+    strip().scrollLeft = 144;
+    expect(chip("2020").left).toBe(-4);
+    act(() => screen.getByRole("button", { name: "2020 年" }).focus());
+    expect(chip("2020").left).toBe(8);
+    expect(strip().scrollLeft).toBe(132);
+  });
+
+  it("leaves the strip where it is for a chip that a key focuses when it is in view with room for its ring", () => {
+    layOut(330);
+    focusedBy("a key");
+    render(<ArchiveNavigator index={wide} month="2018-05" {...props} />);
+    const write = vi.spyOn(Element.prototype, "scrollLeft", "set");
+
+    // The second chip is in view and 72 px from the edge.
+    act(() => screen.getByRole("button", { name: "2019 年" }).focus());
+    expect(write).not.toHaveBeenCalled();
+    expect(strip().scrollLeft).toBe(0);
+  });
+
+  // A press focuses the chip that it lands on, on its way to a click. The strip cuts a chip at its edge and leaves a few px of it in view; a strip that scrolls on that press takes the chip from under the
+  // pointer, the click goes to the strip and the year is not chosen, so only a key's focus brings a chip in.
+  it("leaves the strip where it is for a chip that a press focuses, so that the few px of a cut chip stay under the pointer for its click", () => {
+    layOut(330);
+    render(<ArchiveNavigator index={wide} month="2018-05" {...props} />);
+    focusedBy("a press");
+    const write = vi.spyOn(Element.prototype, "scrollLeft", "set");
+
+    // The fifth chip ends 8 px past the strip's right edge, with most of it in view.
+    act(() => screen.getByRole("button", { name: "2022 年" }).focus());
+    expect(chip("2022").right).toBe(338);
+
+    // The strip is scrolled by hand until the third chip starts 4 px past its left edge.
+    strip().scrollLeft = 144;
+    write.mockClear();
+    act(() => screen.getByRole("button", { name: "2020 年" }).focus());
+    expect(chip("2020").left).toBe(-4);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(strip().scrollLeft).toBe(144);
+  });
+
+  it("moves nothing when the years fit the strip, as they do on a wide screen: the strip's scroll is not so much as written", () => {
+    // 9 chips and the strip's padding need 614 px.
+    layOut(700);
+    focusedBy("a key");
+    const write = vi.spyOn(Element.prototype, "scrollLeft", "set");
+    render(<ArchiveNavigator index={wide} month="2026-05" {...props} />);
+
+    act(() => screen.getByRole("button", { name: "2026 年" }).focus());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(strip().scrollLeft).toBe(0);
+  });
+
+  it("keeps 8 px of room at the sides of the strip for the scroll that a key makes to a chip", () => {
+    render(<ArchiveNavigator index={wide} month="2026-05" {...props} />);
+
+    expect(strip()).toHaveClass("scroll-px-2", "overflow-x-auto");
   });
 });
