@@ -1595,6 +1595,218 @@ describe("Home page", () => {
         vi.useRealTimers();
       }
     });
+
+    // A search or a group that finds nothing anywhere (site redesign §8.6: the filter of who applies to every section, and the empty state is the answer to a filter
+    // that finds nothing). The two sentences of §8.2 and §8.3 are written for a world with nobody live and nothing scheduled, and a filter does not make the world so,
+    // so with nothing in any section the page says it once, with the empty state and its ways out, and not under two headings that say it again.
+    describe("a search or a group that finds nothing in any section", () => {
+      const live = listed("c02", { title: "別人在播的直播", actualStart: "2026-12-15T20:04:00+08:00" });
+      const tonight = listed("c02", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" });
+      const noSections = () => {
+        expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
+        expect(screen.queryByText("現在沒有人在播")).not.toBeInTheDocument();
+        expect(screen.queryByText("還沒有排定的直播")).not.toBeInTheDocument();
+      };
+
+      it("answers a search with the empty state and its way out, and no section over them", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?q=zzzznotarealname");
+        render(<Home />);
+
+        const empty = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        // The search is on and no type is, so the one way out is to look at every VTuber.
+        expect(within(empty).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "改看全部類型" })).not.toBeInTheDocument();
+        expect(empty.querySelectorAll("button")).toHaveLength(1);
+
+        // The way out brings the sections back, with their streams.
+        await userEvent.click(within(empty).getByRole("button", { name: "改看所有 VTuber" }));
+        expect(within(await screen.findByRole("region", { name: /正在直播/ })).getByText("別人在播的直播")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: /接下來/ })).getByText("晚上的直播")).toBeInTheDocument();
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+      });
+
+      it("answers a group the same way", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        // The only streams are c03's, which is in no group, so the group has nothing to list.
+        stubSnapshot(snapshotOf({
+          live: [listed("c03", { title: "沒有團體的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+          upcoming: [listed("c03", { title: "沒有團體的晚上直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        }));
+        window.history.replaceState(null, "", `/?group=${encodeURIComponent(company.group)}`);
+        render(<Home />);
+
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        noSections();
+        expect(screen.getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+      });
+
+      it("answers a search in 預定 and in 直播中 the same way, with both ways out", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&type=upcoming");
+        const upcoming = render(<Home />);
+
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        noSections();
+        expect(screen.getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+        upcoming.unmount();
+
+        localStorage.clear();
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&type=live");
+        render(<Home />);
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        noSections();
+        expect(screen.getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+      });
+
+      // The footer of history says, for the kind that is on, that the archive has nothing in it: one sentence each for 全部, 已完成 and 里程碑. Under a search that finds nothing the archive of the
+      // search is empty because the search found nobody, and the empty state above it says so once, so the footer does not say, under it, that the archive is.
+      const FOOTER_SENTENCES = ["目前還沒有歷史封存。", "目前還沒有已完成直播封存。", "目前還沒有已發生的里程碑封存。"];
+      const KINDS = [["全部", "", "目前還沒有歷史封存。"], ["已完成", "type=recent", "目前還沒有已完成直播封存。"], ["里程碑", "type=milestone", "目前還沒有已發生的里程碑封存。"]] as const;
+
+      it.each(KINDS)("shows no footer sentence about an empty archive under the empty state of a search, in %s", async (_, type) => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", `/?q=zzzznotarealname${type && `&${type}`}`);
+        render(<Home />);
+
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        for (const sentence of FOOTER_SENTENCES) expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+      });
+
+      it.each(KINDS)("still says in the footer that the archive is empty when nothing is searched, in %s", async (_, type, sentence) => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({}));
+        window.history.replaceState(null, "", type ? `/?${type}` : "/");
+        render(<Home />);
+
+        expect(await screen.findByText(sentence)).toBeInTheDocument();
+        expect(FOOTER_SENTENCES.filter((other) => screen.queryByText(other) !== null)).toEqual([sentence]);
+      });
+
+      // One match anywhere and the sections are the sections of the spec: 正在直播 says that nobody is on air, and 接下來 lists the stream.
+      it("keeps both sections, as they are written, when the search finds one stream", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({
+          live: [live],
+          upcoming: [listed("c01", { title: "c01 的晚上直播", scheduledStart: "2026-12-15T21:00:00+08:00" }), tonight],
+        }));
+        window.history.replaceState(null, "", "/?q=c01");
+        render(<Home />);
+
+        const ahead = await screen.findByRole("region", { name: /接下來/ });
+        expect(titles(ahead)).toEqual(["c01 的晚上直播"]);
+        const nobody = screen.getByRole("region", { name: "正在直播" });
+        expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
+        // The stream is something, so the page has no empty state to add.
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+        expect(screen.queryByText("還沒有排定的直播")).not.toBeInTheDocument();
+      });
+
+      it("keeps the section that has the match, and says nothing is scheduled in the one that has none", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live, listed("c01", { title: "c01 在播的直播", actualStart: "2026-12-15T20:10:00+08:00" })], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?q=c01");
+        render(<Home />);
+
+        const nowLive = await screen.findByRole("region", { name: /正在直播/ });
+        expect(titles(nowLive)).toEqual(["c01 在播的直播"]);
+        expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+      });
+
+      // The home page leaves out the streams with no believable time (§8.3), and they are a match all the same: the search did not find nothing, so the page does not say that it did.
+      it("keeps the sections when the only match is a stream with no believable time, which the home page leaves out", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ upcoming: [listed("c01", { title: "沒公布時間的直播" })] }));
+        window.history.replaceState(null, "", "/?q=c01");
+        render(<Home />);
+
+        const nobody = await screen.findByRole("region", { name: "正在直播" });
+        expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+      });
+
+      // Without a search or a group nothing changes: an empty world says that nobody is live and that nothing is scheduled, as it did.
+      it("leaves an empty world as it was when no search and no group is on", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({}));
+        render(<Home />);
+
+        const nobody = await screen.findByRole("region", { name: "正在直播" });
+        expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+      });
+
+      // A VTuber's page is no search and no group: with nothing to list there, 接下來 still says so, as it did.
+      it("leaves a VTuber's page, which is no search and no group, as it was", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?channel=c01");
+        render(<Home />);
+
+        const ahead = await screen.findByRole("region", { name: "接下來" });
+        expect(within(ahead).getByText("還沒有排定的直播")).toBeInTheDocument();
+      });
+
+      it("does not say that nothing matches while the archive cannot be read, since it may hold what the search is for", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        const served = JSON.stringify(snapshotOf({ live: [live], upcoming: [tonight] }));
+        vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input).endsWith("/archive/index.json")
+          ? new Response("no", { status: 500 }) : new Response(served, { status: 200 })));
+        window.history.replaceState(null, "", "/?q=zzzznotarealname");
+        render(<Home />);
+
+        expect(await screen.findByText("歷史紀錄暫時無法載入，請稍後重試。")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "重試讀取封存" })).toBeInTheDocument();
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+        // Nothing has been decided, so the sections stay as they are written, as they do while the archive is waited for, and a retry that succeeds does not move them.
+        expect(within(screen.getByRole("region", { name: "正在直播" })).getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+      });
+
+      it("leaves the sections as they are, and says what is wrong with the month, when the link's month is not one", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&month=2026-99");
+        render(<Home />);
+
+        expect(await screen.findByText("連結中的月份格式無效，請重新選擇月份。")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "正在直播" })).getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+      });
+
+      it("waits for the archive before it says that nothing matches, and shows the sections as they are until it has", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        onTestFinished(() => release());
+        const INDEX = archiveIndexUrl(SNAPSHOT_URL);
+        stubFetch({
+          [SNAPSHOT_URL]: json(snapshotOf({ live: [live], upcoming: [tonight] })),
+          [INDEX]: () => gate.then(() => new Response(JSON.stringify({
+            version: "1.0.0", generated_at: "2026-12-15T12:30:00Z", facets: "channel", months: [],
+          }))),
+        });
+        window.history.replaceState(null, "", "/?q=zzzznotarealname");
+        render(<Home />);
+
+        // The archive may hold what the search is for, so the page does not say that nothing matches yet. What it has is as it is written.
+        await screen.findByText("正在讀取歷史紀錄…");
+        expect(screen.getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+
+        await act(async () => { release(); });
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        noSections();
+      });
+    });
   });
 
   // The boxes that the page says its states in (site redesign §7.9): loading, an error, nothing found, a VTuber that is not known, a month that is not there, and history

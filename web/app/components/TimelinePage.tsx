@@ -441,6 +441,16 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // for 全部 and 預定. A VTuber that is not known has neither.
   const showLive = !unknownChannel && (selectedKind === "live" || (selectedKind === null && (home || forward.live.length > 0)));
   const showAhead = !unknownChannel && (selectedKind === "upcoming" || selectedKind === null);
+  // A search or a group that finds nothing in any section that the view shows (site redesign §8.6). The two sentences of 正在直播 and 接下來, 「現在沒有人在播」 and 「還沒有排定的直播」, say
+  // that nobody is live and that nothing is scheduled, and a filter does not make the world so: the page says that nothing matches once, with the empty state and its ways out, and shows no
+  // section over them. A match in any of them, an undated stream that the home page leaves out as well, keeps the sections as they are written. Where history is not there to be had yet, or
+  // cannot be, or the box of the link has its own say, the page does not claim that nothing matches. Without a search and a group the sections are as they were.
+  const historyFailed = Boolean(historyKind && ((monthError && !archiveData) || (!archiveIndex && archiveError)));
+  const sectionsHaveItems = (showLive && forward.live.length > 0)
+    || (showAhead && (forward.ahead.length > 0 || forward.undated.length > 0));
+  const nothingMatches = Boolean(query || selectedGroup) && !sectionsHaveItems
+    && !unknownChannel && !monthUnavailable && !waitingForHistory && !historyFailed
+    && items.length === 0 && upcomingMilestones.length === 0;
   // The big card (site redesign §9.4) is the first stream that a VTuber's page lists: the newest live stream where 正在直播 is shown and has one, and otherwise the first
   // scheduled stream of 接下來. A milestone is no stream, and a stream with no believable time is not scheduled, so neither is ever the big card; a page with none of these
   // has no big card, and neither has the home page, 已完成 or 里程碑, which list neither section. The card is drawn at the head of its section and is off the rail below it.
@@ -592,7 +602,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 error={monthError}
               />
             )}
-            {showLive && (
+            {showLive && !nothingMatches && (
               <RailSection
                 id="live-heading"
                 title="正在直播"
@@ -614,7 +624,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 )}
               </RailSection>
             )}
-            {showAhead && (
+            {showAhead && !nothingMatches && (
               <RailSection
                 id="ahead-heading"
                 title="接下來"
@@ -651,7 +661,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
               </RailSection>
             )}
             {/* What the filter leaves of history, with the way to the months before it. 直播中 and 預定 have none, so the box that holds it has no space of its own there. */}
-            <div ref={railRef} className={["scroll-mt-20", historyKind || unknownChannel ? (selectedKind === null ? "mt-7" : "mt-5") : ""].filter(Boolean).join(" ")}>
+            <div ref={railRef} className={["scroll-mt-20", historyKind || unknownChannel || nothingMatches ? (selectedKind === null ? "mt-7" : "mt-5") : ""].filter(Boolean).join(" ")}>
               {unknownChannel ? (
                 <div role="status" className={`${NOTE} p-6`}>
                   <p>找不到這個 VTuber，連結中的頻道可能尚未收錄。</p>
@@ -668,10 +678,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 <div role="status" className={`${NOTE} p-6`}>
                   正在讀取歷史紀錄…
                 </div>
-              ) : historyKind && ((monthError && !archiveData) || (!archiveIndex && archiveError)) ? (
+              ) : historyFailed ? (
                 <div role="status" className={`${NOTE} p-6`}>
                   歷史紀錄暫時無法載入，請稍後重試。
                 </div>
+              ) : nothingMatches ? (
+                <EmptyState actions={emptyActions} />
               ) : historyKind && !(items.length === 0 && (currentItems.length > 0 || upcomingMilestones.length > 0)) && (
                 selectedKind === "milestone" ? (
                   pastMilestones.length > 0 ? (
@@ -712,7 +724,8 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                       重試讀取封存
                     </button>
                   )}
-                  {scopedNavIndex && historyTotal === 0 && (
+                  {/* A search or a group that finds nothing has the empty state above, which says so once: the archive of the search is empty because the search found nobody, and not because the archive is. */}
+                  {scopedNavIndex && historyTotal === 0 && !nothingMatches && (
                     <span>
                       {historyKind === "recent" ? "目前還沒有已完成直播封存。"
                         : historyKind === "milestone" ? "目前還沒有已發生的里程碑封存。" : "目前還沒有歷史封存。"}
