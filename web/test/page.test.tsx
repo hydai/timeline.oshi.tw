@@ -788,7 +788,9 @@ describe("Home page", () => {
 
     await pickVTuber("水樹");
 
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
+    // On their page their stream is the first that is listed, so it is the big card: its title is no link, and the way to the stream is its button.
+    expect(screen.getByText("水樹的直播").closest(".tl-card-big")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "先去等" })).toHaveAttribute("href", "https://example.com/mizuki");
     expect(screen.queryByRole("link", { name: /Gabu 的直播/ })).not.toBeInTheDocument();
     expect(pickerTrigger()).toHaveTextContent("水樹");
 
@@ -1123,14 +1125,274 @@ describe("Home page", () => {
       // The sticker counts the scheduled streams: not the milestone, and not the stream with no time.
       expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來2");
       expect(ahead.querySelector(".tl-num-big")).toHaveClass("bg-recap-base", "text-recap-on-base");
-      // Everything is listed, later days too, and the streams with no time last.
-      expect(stickers(ahead)).toEqual(["今天", "12/20", "12/22", "時間未定"]);
-      expect(within(ahead).getByText("今晚的直播")).toBeInTheDocument();
+      // Everything is listed, later days too, and the streams with no time last. The first stream is the big card and is off the rail, so today, which it was the only
+      // stream of, has no sticker of its own there.
+      expect(stickers(ahead)).toEqual(["12/20", "12/22", "時間未定"]);
+      expect(within(ahead).getByText("今晚的直播").closest(".tl-card-big")).not.toBeNull();
       expect(within(ahead).getByText("下週的直播")).toBeInTheDocument();
       expect(within(ahead).getByText("沒公布時間的直播")).toBeInTheDocument();
       expect(within(ahead).getByText(milestoneCard("c01 出道週年"))).toBeInTheDocument();
       expect(screen.queryByText("別人的直播")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /看之後的/ })).not.toBeInTheDocument();
+    });
+
+    // The big card of a VTuber's page (site redesign §9.4): the first stream that the page lists, drawn large at the head of its section and taken off the rail.
+    // It is the newest live stream where 正在直播 is shown and has one, and the first scheduled stream of 接下來 otherwise. Its parts are in big-card.test.tsx.
+    /** The titles of the cards that a section has on its rail, in order: the big card is not among them. A card's title is the first of its words in the title's colour. */
+    const railTitles = (section: HTMLElement) => [...section.querySelectorAll(".tl-card:not(.tl-card-big)")].map((card) => card.querySelector(".tl-card-title")!.textContent);
+    const bigCardOf = (section: HTMLElement) => section.querySelector<HTMLElement>(".tl-card-big")!;
+
+    it("draws a VTuber's newest live stream as the big card, and a second one on the rail", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [
+          listed("c01", { title: "早開的直播", actualStart: "2026-12-15T19:00:00+08:00" }),
+          listed("c01", { title: "晚開的直播", actualStart: "2026-12-15T20:04:00+08:00" }),
+          listed("c02", { title: "別人在播的直播", actualStart: "2026-12-15T20:10:00+08:00" }),
+        ],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01");
+      render(<Home />);
+
+      const live = await screen.findByRole("region", { name: /正在直播/ });
+      const big = bigCardOf(live);
+      // The one that began last: when it began and how long it has run, and the way to it.
+      expect(big).toHaveTextContent("晚開的直播");
+      expect(big).toHaveTextContent("20:04 開台，已經播了 26 分");
+      expect(within(big).getByRole("link", { name: "去看直播" })).toHaveAttribute("href", "https://example.test/c01");
+      // It is the first thing in the section, under the heading, which counts both of the VTuber's streams. The other is on the rail after it, in a card of
+      // its own, and neither is drawn twice.
+      expect(live.querySelector("h2")!.nextElementSibling).toBe(big);
+      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2");
+      expect(railTitles(live)).toEqual(["早開的直播"]);
+      expect(big.compareDocumentPosition(live.querySelector(".tl-card-live")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getAllByText("晚開的直播")).toHaveLength(1);
+      expect(screen.getAllByText("早開的直播")).toHaveLength(1);
+      expect(screen.queryByText("別人在播的直播")).not.toBeInTheDocument();
+      // The sticker of the name card counts from the newest of the two, as the big card does, and not from the one that began before it.
+      const status = screen.getByRole("heading", { level: 1 }).parentElement!;
+      expect(status).toHaveTextContent("直播中 · 26 分");
+      expect(status).not.toHaveTextContent("1 小時");
+    });
+
+    it("draws the next scheduled stream as the big card when the VTuber is not live, and not again below it", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        upcoming: [
+          listed("c01", { title: "下週的直播", scheduledStart: "2026-12-22T21:00:00+08:00" }),
+          listed("c01", { title: "今晚的直播", scheduledStart: "2026-12-15T21:00:00+08:00" }),
+          listed("c01", { title: "明晚的直播", scheduledStart: "2026-12-16T22:00:00+08:00" }),
+          // Sooner than all of them, and another VTuber's: it is not on this page.
+          listed("c02", { title: "別人的直播", scheduledStart: "2026-12-15T20:45:00+08:00" }),
+        ],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01");
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      // Not live, so the page has no 正在直播, and the first stream it lists is the one that starts next.
+      expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
+      const big = bigCardOf(ahead);
+      expect(big).toHaveTextContent("今晚的直播");
+      expect(big).toHaveTextContent("今天 21:00 開台，還有 30 分");
+      expect(within(big).getByRole("link", { name: "先去等" })).toHaveAttribute("href", "https://example.test/c01");
+      expect(ahead.querySelector("h2")!.nextElementSibling).toBe(big);
+      // The heading counts it with the others. It is off the rail: drawn once, and today, which it was the only stream of, has no sticker of its own there.
+      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來3");
+      expect(screen.getAllByText("今晚的直播")).toHaveLength(1);
+      expect(railTitles(ahead)).toEqual(["明晚的直播", "下週的直播"]);
+      expect(stickers(ahead)).toEqual(["明天", "12/22"]);
+      expect(screen.queryByText("別人的直播")).not.toBeInTheDocument();
+    });
+
+    it("has no big card on the home page or in 已完成", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      const finished = listed("c01", { title: "播完的直播", actualStart: "2026-12-15T18:00:00+08:00", actualEnd: "2026-12-15T19:00:00+08:00" });
+      const snapshot = snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        recent: [finished],
+      });
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const body = url.endsWith("/archive/index.json") ? {
+          version: "1.0.0", generated_at: "2026-12-15T12:30:00Z", facets: "channel",
+          months: [{ month: "2026-12", streams: 1, milestones: 0, by_channel: { c01: { streams: 1, milestones: 0 } } }],
+        } : url.endsWith("/archive/2026-12.json") ? {
+          version: "1.0.0", month: "2026-12", channels, streams: [finished], milestones: [],
+        } : snapshot;
+        return new Response(JSON.stringify(body), { status: 200 });
+      }));
+
+      // The home page is no VTuber's: its live stream is a card of the rail, as every stream on it is.
+      const home = render(<Home />);
+      const live = await screen.findByRole("region", { name: /正在直播/ });
+      expect(within(live).getByText("正在播的直播").closest(".tl-card-live")).not.toBeNull();
+      expect(home.container.querySelector(".tl-card-big")).toBeNull();
+      home.unmount();
+
+      // 已完成 lists what is over, and a VTuber's page in it has neither 正在直播 nor 接下來, so the live stream and the one to come are not drawn at all.
+      window.history.replaceState(null, "", "/?channel=c01&type=recent");
+      const over = render(<Home />);
+      expect(await screen.findByText("播完的直播")).toBeInTheDocument();
+      expect(over.container.querySelector(".tl-card-big")).toBeNull();
+      expect(screen.queryByText("正在播的直播")).not.toBeInTheDocument();
+      expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
+    });
+
+    // The first stream that the page lists is one that has a time, or is on air: a milestone is no stream, and a stream with no believable time is the last thing
+    // the section lists and not the first. A milestone of the day comes before its streams on the rail, and the big card is the stream after it.
+    it("never makes a milestone or a stream with no time the big card", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        upcoming: [listed("c01", { title: "沒公布時間的直播" })],
+        milestones: [{ channelId: "c01", type: "anniversary", date: "2026-12-15" }],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01");
+      const first = render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      expect(first.container.querySelector(".tl-card-big")).toBeNull();
+      // Both are on the rail: today's milestone under today's sticker, and the stream under the group that has no time.
+      expect(within(ahead).getByText(milestoneCard("c01 出道週年"))).toBeInTheDocument();
+      expect(railTitles(ahead)).toEqual(["c01 出道週年", "沒公布時間的直播"]);
+      expect(stickers(ahead)).toEqual(["今天", "時間未定"]);
+      first.unmount();
+
+      // A stream with a time is the big card, whichever of the day's items comes first on the rail: the milestone is there still, with its day.
+      localStorage.clear();
+      stubSnapshot(snapshotOf({
+        upcoming: [listed("c01", { title: "沒公布時間的直播" }), listed("c01", { title: "今晚的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        milestones: [{ channelId: "c01", type: "anniversary", date: "2026-12-15" }],
+      }));
+      const second = render(<Home />);
+      await waitFor(() => expect(second.container.querySelector(".tl-card-big")).not.toBeNull());
+      const withBig = screen.getByRole("region", { name: /接下來/ });
+      expect(bigCardOf(withBig)).toHaveTextContent("今晚的直播");
+      expect(railTitles(withBig)).toEqual(["c01 出道週年", "沒公布時間的直播"]);
+      expect(stickers(withBig)).toEqual(["今天", "時間未定"]);
+      expect(second.container.querySelectorAll(".tl-card-big")).toHaveLength(1);
+    });
+
+    it("draws the newest live stream as the big card in 直播中, and the empty state when the VTuber is not live", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [
+          listed("c01", { title: "早開的直播", actualStart: "2026-12-15T19:00:00+08:00" }),
+          listed("c01", { title: "晚開的直播", actualStart: "2026-12-15T20:04:00+08:00" }),
+        ],
+        upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01&type=live");
+      const view = render(<Home />);
+
+      const live = await screen.findByRole("region", { name: /正在直播/ });
+      expect(bigCardOf(live)).toHaveTextContent("晚開的直播");
+      expect(railTitles(live)).toEqual(["早開的直播"]);
+      // 直播中 lists what is on air and nothing else, so the stream to come is not the big card there.
+      expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
+      expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
+      view.unmount();
+
+      // Nobody of c01's is live: the empty state shows, as it did, and there is no big card.
+      localStorage.clear();
+      stubSnapshot(snapshotOf({ live: [listed("c02", { title: "別人在播的直播", actualStart: "2026-12-15T20:10:00+08:00" })] }));
+      const empty = render(<Home />);
+      expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+      expect(empty.container.querySelector(".tl-card-big")).toBeNull();
+    });
+
+    it("draws the first scheduled stream as the big card in 預定, live or not, ahead of the days and the streams with no time", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        // 預定 does not list what is live, so the live stream is not the page's first.
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [
+          listed("c01", { title: "沒公布時間的直播" }),
+          listed("c01", { title: "明晚的直播", scheduledStart: "2026-12-16T22:00:00+08:00" }),
+          listed("c01", { title: "今晚的直播", scheduledStart: "2026-12-15T21:00:00+08:00" }),
+        ],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01&type=upcoming");
+      render(<Home />);
+
+      const ahead = await screen.findByRole("region", { name: /接下來/ });
+      expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
+      expect(bigCardOf(ahead)).toHaveTextContent("今晚的直播");
+      expect(ahead.querySelector("h2")!.nextElementSibling).toBe(bigCardOf(ahead));
+      expect(railTitles(ahead)).toEqual(["明晚的直播", "沒公布時間的直播"]);
+      expect(stickers(ahead)).toEqual(["明天", "時間未定"]);
+    });
+
+    // Nothing is left of a section once its first stream is the big card, and that is no empty section: the empty state says that nothing matched.
+    it("leaves a section with the big card alone in it, and not the empty state, when nothing else is on the rail", async () => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", "/?channel=c01");
+      const view = render(<Home />);
+
+      const live = await screen.findByRole("region", { name: /正在直播/ });
+      // The live stream is the big card, and its section is that and the heading: nothing is left for the rail. The stream to come is a card of the rail under
+      // 接下來, since the page has the one big card.
+      expect(live.children).toHaveLength(2);
+      expect(live.children[1]).toBe(bigCardOf(live));
+      expect(view.container.querySelectorAll(".tl-card-big")).toHaveLength(1);
+      expect(railTitles(await screen.findByRole("region", { name: /接下來/ }))).toEqual(["晚上的直播"]);
+      expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+      view.unmount();
+
+      // Only the one stream to come: it is the big card, and its section is that and the heading, with no sticker of a day and no empty state.
+      localStorage.clear();
+      stubSnapshot(snapshotOf({ upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })] }));
+      const alone = render(<Home />);
+      await waitFor(() => expect(alone.container.querySelector(".tl-card-big")).not.toBeNull());
+      const ahead = screen.getByRole("region", { name: /接下來/ });
+      expect(ahead.children).toHaveLength(2);
+      expect(alone.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
+      expect(stickers(ahead)).toEqual([]);
+    });
+
+    it("hands the big card on to the next stream when the one that is live ends", async () => {
+      const now = Date.parse("2026-12-15T20:30:00+08:00");
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      let page: ReturnType<typeof render> | undefined;
+      try {
+        const running = listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" });
+        const next = listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" });
+        let snapshot = snapshotOf({ live: [running], upcoming: [next] });
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(snapshot), { status: 200 })));
+        window.history.replaceState(null, "", "/?channel=c01");
+        page = render(<Home />);
+
+        const live = await screen.findByRole("region", { name: /正在直播/ });
+        expect(bigCardOf(live)).toHaveTextContent("20:04 開台，已經播了 26 分");
+        // A minute on, the clock has moved and the card says so.
+        clock.mockReturnValue(now + 60_000);
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+        await waitFor(() => expect(bigCardOf(screen.getByRole("region", { name: /正在直播/ }))).toHaveTextContent("20:04 開台，已經播了 27 分"));
+
+        // The next snapshot has the stream among the finished ones: the page has no 正在直播, and the first stream that it lists is the one to come.
+        snapshot = snapshotOf({
+          generated_at: "2026-12-15T12:32:00.000Z",
+          upcoming: [next],
+          recent: [{ ...running, actualEnd: "2026-12-15T20:31:30+08:00" }],
+        });
+        clock.mockReturnValue(now + 120_000);
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+
+        await waitFor(() => expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument());
+        const ahead = screen.getByRole("region", { name: /接下來/ });
+        expect(bigCardOf(ahead)).toHaveTextContent("晚上的直播");
+        expect(bigCardOf(ahead)).toHaveTextContent("今天 21:00 開台，還有 28 分");
+        expect(page.container.querySelectorAll(".tl-card-big")).toHaveLength(1);
+      } finally {
+        page?.unmount();
+        vi.useRealTimers();
+      }
     });
 
     it("lists what is live in 直播中 and nothing else", async () => {
@@ -1700,7 +1962,12 @@ describe("Home page", () => {
   });
 
   it("names the VTuber on a card of the home page and the platform on a card of a VTuber's page", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })));
+    // A second stream of 水樹, so that their page has a card on its rail: the first stream that it lists is the big card, which names neither.
+    const later = {
+      videoId: "video-mizuki-later", channelId: "channel-mizuki", title: "水樹晚一點的直播", thumbnail: null,
+      url: "https://example.com/mizuki-later", scheduledStart: at(5 * HOUR),
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ...filterFixture, upcoming: [...filterFixture.upcoming, later] }), { status: 200 })));
     render(<Home />);
 
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
@@ -1710,10 +1977,13 @@ describe("Home page", () => {
 
     await pickVTuber("水樹");
 
-    const onPage = screen.getByRole("link", { name: /水樹的直播/ });
+    const onPage = screen.getByRole("link", { name: /水樹晚一點的直播/ });
     expect(onPage).toHaveAttribute("data-page", "vtuber");
     expect(within(onPage).queryByText("水樹")).not.toBeInTheDocument();
     expect(within(onPage).getByText("YouTube")).toBeInTheDocument();
+    // Their first stream is the big card, and is not on the rail as well.
+    expect(screen.getByText("水樹的直播").closest(".tl-card-big")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: /水樹的直播/ })).not.toBeInTheDocument();
   });
 
   it("lists today's milestone once, as today's, when history opens on this month", async () => {

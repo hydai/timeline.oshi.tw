@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { preload } from "react-dom";
 import { ChevronRight } from "lucide-react";
 import {
@@ -31,6 +31,7 @@ import CommandBar from "./CommandBar";
 import VTuberPicker from "./VTuberPicker";
 import TimelineTypeFilter from "./TimelineTypeFilter";
 import Timeline, { CountSticker, RailSection } from "./Timeline";
+import BigStreamCard from "./BigStreamCard";
 import NumberText from "./NumberText";
 import MilestoneList, { type MilestoneItem } from "./MilestoneList";
 import EmptyState from "./EmptyState";
@@ -175,6 +176,21 @@ export default function TimelinePage({ name, channelId, recapIndex: builtRecapIn
         </div>
       </div>
     </LooksContext.Provider>
+  );
+}
+
+/**
+ * A section's list under the big card of a VTuber's page, when the section has one (site redesign §9.4): the card first, then the rest of the list, set apart from it.
+ * `rest` is how many are left on the list. When the card was all that the section listed there is no list to draw, and the section is the card alone: a list with nothing
+ * in it is the empty state, which says that nothing matched. A section with no big card is its list as it is.
+ */
+function UnderBigCard({ big, nowMs, rest, children }: { big: TimelineItem | undefined; nowMs: number; rest: number; children: ReactNode }) {
+  if (!big) return children;
+  return (
+    <>
+      <BigStreamCard item={big} nowMs={nowMs} />
+      {rest > 0 && <div className="mt-5">{children}</div>}
+    </>
   );
 }
 
@@ -410,6 +426,13 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // for 全部 and 預定. A VTuber that is not known has neither.
   const showLive = !unknownChannel && (selectedKind === "live" || (selectedKind === null && (home || forward.live.length > 0)));
   const showAhead = !unknownChannel && (selectedKind === "upcoming" || selectedKind === null);
+  // The big card (site redesign §9.4) is the first stream that a VTuber's page lists: the newest live stream where 正在直播 is shown and has one, and otherwise the first
+  // scheduled stream of 接下來. A milestone is no stream, and a stream with no believable time is not scheduled, so neither is ever the big card; a page with none of these
+  // has no big card, and neither has the home page, 已完成 or 里程碑, which list neither section. The card is drawn at the head of its section and is off the rail below it.
+  const bigLive = !home && showLive ? forward.live[0] : undefined;
+  const bigAhead = !home && showAhead && !bigLive ? forward.ahead.find((item) => item.kind === "upcoming") : undefined;
+  const liveRail = useMemo(() => (bigLive ? forward.live.slice(1) : forward.live), [bigLive, forward.live]);
+  const aheadRail = useMemo(() => (bigAhead ? aheadItems.filter((item) => item !== bigAhead) : aheadItems), [aheadItems, bigAhead]);
   // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the numbers of one that has a slug on the site.
   // Both are drawn with the content below, so they come in the render that brings it and never push it down.
   const banner = !selectedChannelId && recapIndex ? homeBanner(recapIndex, nowMs) : null;
@@ -552,14 +575,16 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 aside={forward.live.length > 0 ? <CountSticker count={forward.live.length} page={cardPage} /> : undefined}
               >
                 {forward.live.length > 0 || selectedKind === "live" ? (
-                  <Timeline
-                    items={forward.live}
-                    nowMs={nowMs}
-                    mode="live"
-                    page={cardPage}
-                    debutYears={channelDebutYears}
-                    emptyActions={emptyActions}
-                  />
+                  <UnderBigCard big={bigLive} nowMs={nowMs} rest={liveRail.length}>
+                    <Timeline
+                      items={liveRail}
+                      nowMs={nowMs}
+                      mode="live"
+                      page={cardPage}
+                      debutYears={channelDebutYears}
+                      emptyActions={emptyActions}
+                    />
+                  </UnderBigCard>
                 ) : (
                   <p className="text-[14px] text-balance text-[var(--tl-muted)]">現在沒有人在播</p>
                 )}
@@ -575,15 +600,17 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 {selectedKind === null && aheadItems.length === 0 && aheadUndated.length === 0 ? (
                   <p className="text-[14px] text-balance text-[var(--tl-muted)]">還沒有排定的直播</p>
                 ) : (
-                  <Timeline
-                    items={aheadItems}
-                    undated={aheadUndated}
-                    nowMs={nowMs}
-                    mode="ahead"
-                    page={cardPage}
-                    debutYears={channelDebutYears}
-                    emptyActions={emptyActions}
-                  />
+                  <UnderBigCard big={bigAhead} nowMs={nowMs} rest={aheadRail.length + aheadUndated.length}>
+                    <Timeline
+                      items={aheadRail}
+                      undated={aheadUndated}
+                      nowMs={nowMs}
+                      mode="ahead"
+                      page={cardPage}
+                      debutYears={channelDebutYears}
+                      emptyActions={emptyActions}
+                    />
+                  </UnderBigCard>
                 )}
                 {inWindow && windowed.moreCount > 0 && (
                   <div className="mt-[18px] flex justify-center">

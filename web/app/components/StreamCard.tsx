@@ -34,8 +34,9 @@ function timeLabel(kind: Kind, s: SnapshotStream, nowMs: number, undated: boolea
 /**
  * The sticker on the thumbnail of a stream that is on air: its VTuber's base, with its text on it (the colour of text on the base), and a dot that
  * pulses where motion is welcome. The text is the smallest that the page sets, as the least size says. It is no tilt: a sticker on a thumbnail stays put.
+ * It is in the top-left corner of the box that holds it, whatever its size, and the big card of a VTuber's page draws it on its own thumbnail as well.
  */
-function LiveSticker() {
+export function LiveSticker() {
   return (
     <span className="tl-num-big absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-recap-base px-[7px] py-0.5 text-[11px] leading-[1.2] tracking-[0.5px] text-recap-on-base sm:left-[7px] sm:top-[7px] sm:px-2">
       <span aria-hidden="true" className="h-[5px] w-[5px] flex-none rounded-full bg-recap-on-base motion-safe:animate-pulse" />

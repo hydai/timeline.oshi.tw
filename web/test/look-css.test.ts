@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SHEET_MEDIA } from "@/app/components/VTuberPicker";
-import { checkPalette, contrastRatio } from "@/lib/recap/palette";
+import { checkPalette, contrastRatio, type Palette } from "@/lib/recap/palette";
 import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
 import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf } from "./recap/css";
 
@@ -194,6 +194,12 @@ describe("the cards, in globals.css", () => {
     });
     expect(propertyOf(".tl-card-milestone", "background-image")).toBe("radial-gradient(circle, var(--card-dots) 1.5px, transparent 1.6px)");
     expect(propertyOf(".tl-card-milestone", "background-size")).toBe("18px 18px");
+
+    // The big card of a VTuber's page: white, with the VTuber's base for its border and the block behind it, and in dark their ink with the same border and block.
+    // The spec names only its frame and its button: its title and its other text take the roles of a card on the same ground, ink and strong on white, light and soft on the ink.
+    expect(customPropertiesOf(".tl-card-big")).toEqual(card("#FFFFFF", "var(--recap-base)", "var(--recap-base)", "var(--recap-ink)", "var(--recap-strong)"));
+    expect(customPropertiesOf("html.dark .tl-card-big")).toEqual(
+      card("var(--recap-ink)", "var(--recap-base)", "var(--recap-base)", "var(--recap-light)", "var(--recap-soft)"));
   });
 
   // The palette check reads the soft text on deep, on ink and on the home page's dark card. The past card of a VTuber's page in dark is on the middle of
@@ -206,6 +212,43 @@ describe("the cards, in globals.css", () => {
       const middle = `#${deep.map((value, at) => Math.round((value + ink[at]!) / 2).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
       expect(contrastRatio(palette.light, middle)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.soft, middle)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // The big card has the shape of the recap's banner and not of the small cards: its border is 2 px, its corners 22 px and the block behind it 6 px. A shape is no
+  // colour, so it is the same in dark, where only the roles change.
+  it("shapes the big card with a 2 px border, a radius of 22 px and a block 6 px behind it, in light and in dark alike", () => {
+    expect(propertyOf(".tl-card-big", "border")).toBe("2px solid var(--card-border)");
+    expect(propertyOf(".tl-card-big", "border-radius")).toBe("22px");
+    expect(propertyOf(".tl-card-big", "box-shadow")).toBe("6px 6px 0 var(--card-shadow)");
+    // The three override the card's own rule, which has the same weight, so it comes after it.
+    expect(GLOBALS_CSS.indexOf(".tl-card-big {")).toBeGreaterThan(GLOBALS_CSS.indexOf(".tl-card {"));
+    expect(allDeclarationsOf("html.dark .tl-card-big").join(" ")).not.toMatch(/(?:^|\s)(?:border|border-radius|box-shadow):/);
+    // It is no link and does not lift: nothing that lifts a card is named for it.
+    expect(GLOBALS_CSS).not.toMatch(/tl-card-big[^{]*:hover/);
+  });
+
+  // The roles of the big card are read off its rules and measured as a palette has them: the title and the text on the fill, in light and in dark, and the words of the
+  // button on its fill. The palette checks measure ink and strong on the light, and light and soft on the ink; this reads them on white, which is lighter than the light.
+  it("keeps the big card's title, text and button legible, in light and in dark, for the palette of every route", () => {
+    /** What a value of a card's property is in a palette: the role of `var(--recap-ink)`, or a hex colour as it is written. */
+    const colourIn = (palette: Palette, value: string) => {
+      const role = /^var\(--recap-([a-z]+)\)$/.exec(value)?.[1];
+      return role ? palette[role as keyof Palette] : value;
+    };
+    for (const selector of [".tl-card-big", "html.dark .tl-card-big"]) {
+      const roles = customPropertiesOf(selector);
+      for (const palette of [VIVID, BRIGHT, PASTEL]) {
+        const fill = colourIn(palette, roles["--card-bg"]!);
+        expect(fill).toMatch(/^#[0-9A-F]{6}$/i);
+        expect(contrastRatio(colourIn(palette, roles["--card-title"]!), fill), `${selector} title`).toBeGreaterThanOrEqual(7);
+        expect(contrastRatio(colourIn(palette, roles["--card-text"]!), fill), `${selector} text`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    for (const palette of [VIVID, BRIGHT, PASTEL]) {
+      // The button in light is white on the ink, and in dark the ink on the light.
+      expect(contrastRatio("#FFFFFF", palette.ink)).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(palette.ink, palette.light)).toBeGreaterThanOrEqual(7);
     }
   });
 

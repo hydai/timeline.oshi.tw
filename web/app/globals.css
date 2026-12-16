@@ -905,6 +905,29 @@ html.dark .tl-card-milestone {
   --card-dots: rgba(255, 255, 255, 0.07);
 }
 
+/* The big card of a VTuber's page (site redesign §9.4): white, with the VTuber's base for its border and for the block that stands behind it, and in dark their ink with the
+   same border and block. The design names only its frame and its button, so its title and its other text take the roles of a card on the same ground: ink and strong on white,
+   light and soft on the ink. It has the shape of the banner and not of the small cards: a border of 2 px, corners of 22 px and a block 6 px behind it. Those three are over what
+   `.tl-card` gives, so this rule comes after it. The card is no link, so it has no lift. */
+.tl-card-big {
+  --card-bg: #FFFFFF;
+  --card-border: var(--recap-base);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+  border: 2px solid var(--card-border);
+  border-radius: 22px;
+  box-shadow: 6px 6px 0 var(--card-shadow);
+}
+
+html.dark .tl-card-big {
+  --card-bg: var(--recap-ink);
+  --card-border: var(--recap-base);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
 /* An avatar on a card, ringed: the gap and the line of the ring are shadows, so that the ring has no room of its own, and the margin is the room that it
    takes. The card says the colours of the ring (`--ring-gap`, `--ring-line`). */
 .tl-avatar-ring {
