@@ -387,13 +387,20 @@ describe("Home page", () => {
     });
 
     it("has the way back in the static HTML of a /v/ page, and the wordmark in the home page's", () => {
+      // The words 所有 VTuber are the picker's as well, once it is there to say them, so it is the header's links that are read, not the page's text.
+      const headerLinks = (html: string) => {
+        const holder = document.createElement("div");
+        holder.innerHTML = html;
+        return [...holder.querySelectorAll("header a")].map((link) => link.textContent);
+      };
+
       const vtuber = renderToString(<TimelinePage channelId="channel-mizuki" name="水樹" looks={NO_LOOKS} />);
-      expect(vtuber).toContain("所有 VTuber");
+      expect(headerLinks(vtuber)).toEqual(["所有 VTuber"]);
       expect(vtuber).not.toContain("timeline.oshi.tw 首頁");
 
       const home = renderToString(<TimelinePage looks={NO_LOOKS} />);
       expect(home).toContain("timeline.oshi.tw 首頁");
-      expect(home).not.toContain("所有 VTuber");
+      expect(headerLinks(home)).toEqual(["timeline.oshi.tw"]);
     });
 
     it("turns into the way back as the reader picks a VTuber, and into the wordmark again as they let them go", async () => {
@@ -410,6 +417,48 @@ describe("Home page", () => {
       await pickVTuber("全部 VTuber");
       await waitFor(() => expect(wordmark()).toBeInTheDocument());
       expect(wayBack()).not.toBeInTheDocument();
+    });
+  });
+
+  // The button of the picker shows who is live while nobody is chosen (site redesign §7.3): up to three faces, the latest start first, from the snapshot as
+  // the page has it, and whichever type is chosen, since the type says what is listed and not who is on air.
+  describe("the faces on the picker's button", () => {
+    /** Five channels, each live since the hours ago that it is given, and a picture of its own. */
+    const onAir = (hoursAgo: Record<string, number>): Snapshot => ({
+      ...filterFixture,
+      channels: Object.fromEntries(Object.keys(hoursAgo).map((id) => [id, channel(id, { avatar: `https://example.test/${id}.png` })])),
+      groups: [],
+      live: Object.entries(hoursAgo).map(([id, hours]) => ({
+        videoId: `v-${id}`, channelId: id, title: `直播 ${id}`, thumbnail: null, url: `https://example.test/${id}`, actualStart: at(-hours * HOUR),
+      })),
+      upcoming: [],
+    });
+    const facesOf = () => [...pickerTrigger().querySelectorAll(".tl-face img")].map((picture) => picture.getAttribute("src"));
+
+    it("shows the faces of three of those who are live, the latest start first, and keeps them when a type is chosen", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(onAir({ c01: 5, c02: 1, c03: 4, c04: 2, c05: 3 })), { status: 200 })));
+      render(<TimelinePage looks={NO_LOOKS} />);
+      await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+
+      expect(facesOf()).toEqual(["https://example.test/c02.png", "https://example.test/c04.png", "https://example.test/c05.png"]);
+      expect(pickerTrigger()).toHaveTextContent("所有 VTuber");
+
+      await userEvent.click(screen.getByRole("button", { name: "預定直播" }));
+      expect(facesOf()).toEqual(["https://example.test/c02.png", "https://example.test/c04.png", "https://example.test/c05.png"]);
+    });
+
+    it("shows no faces when nobody is live, and the chosen VTuber's own ringed face once somebody is chosen", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })));
+      render(<TimelinePage looks={NO_LOOKS} />);
+      await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
+
+      expect(pickerTrigger().querySelector(".tl-face")).toBeNull();
+      expect(pickerTrigger()).toHaveTextContent("所有 VTuber");
+
+      await pickVTuber("水樹");
+      expect(pickerTrigger()).toHaveTextContent("水樹");
+      expect(pickerTrigger().querySelector(".tl-face")).toBeNull();
+      expect(pickerTrigger().querySelector(".tl-avatar-ring")).not.toBeNull();
     });
   });
 
@@ -1305,7 +1354,8 @@ describe("Home page", () => {
     await pickVTuber("水樹");
 
     expect(screen.getByRole("button", { name: "正在直播" })).toHaveTextContent("1");
-    expect(screen.getByRole("button", { name: "預定直播" })).toHaveTextContent("0");
+    // What is to come has no count of its own: only 直播中 keeps one.
+    expect(screen.getByRole("button", { name: "預定直播" })).not.toHaveTextContent(/\d/);
 
     await userEvent.click(screen.getByRole("button", { name: "已完成直播" }));
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { forwardSections, homeWindow } from "@/lib/sections";
+import { forwardSections, homeWindow, liveFaces } from "@/lib/sections";
 import type { TimelineItem } from "@/lib/types";
-import { NOW, live, milestone, recent, upcoming } from "./fixtures/timeline";
+import { NOW, channel, live, milestone, recent, upcoming } from "./fixtures/timeline";
 
 const DAY = 86_400_000;
 /** A time of day on 2026-12-15, or on another day, as an ISO string in Taipei time. */
@@ -208,5 +208,44 @@ describe("homeWindow", () => {
     const after = homeWindow(ahead, Date.parse("2026-12-16T00:00:00+08:00"));
     expect(names(after.shown)).toEqual(["c01", "c02"]);
     expect(after.moreCount).toBe(0);
+  });
+});
+
+describe("liveFaces", () => {
+  it("makes one face per channel, the newest live first, at most three", () => {
+    const { live: onAir } = forwardSections([
+      live("c01", at("16:42")),
+      live("c02", at("20:08")),
+      // c02 is on air twice, and its older stream is no second face.
+      live("c02", at("19:00"), { videoId: "c02-second" }),
+      live("c03", at("18:26")),
+      live("c04", at("17:15")),
+      upcoming("c05", at("21:00")),
+    ], NOW);
+    // Five channels are on air, and the fourth and fifth, c04 and c01, are left out.
+    expect(liveFaces(onAir, 3).map((face) => face.channelId)).toEqual(["c02", "c03", "c04"]);
+    expect(liveFaces(onAir, 2).map((face) => face.channelId)).toEqual(["c02", "c03"]);
+  });
+
+  it("makes as many faces as there are channels when there are fewer than it may make, and none for nobody", () => {
+    const { live: onAir } = forwardSections([live("c01", at("16:42")), live("c02", at("20:08"))], NOW);
+    expect(liveFaces(onAir, 3).map((face) => face.channelId)).toEqual(["c02", "c01"]);
+    expect(liveFaces([], 3)).toEqual([]);
+    expect(liveFaces(onAir, 0)).toEqual([]);
+  });
+
+  it("gives a face the name that the page shows and the avatar, and nothing else", () => {
+    const named = { ...live("c01", at("20:08")), channel: channel("c01", { name: "測試用名字", avatar: "https://example.test/c01.png", group: "測試用團體" }) };
+    const bare = live("c02", at("19:00"));
+    expect(liveFaces([named, bare], 3)).toEqual([
+      { channelId: "c01", name: "測試用名字", avatar: "https://example.test/c01.png" },
+      { channelId: "c02", name: "c02", avatar: null },
+    ]);
+  });
+
+  it("does not change the items it is given", () => {
+    const items = [live("c01", at("20:08")), live("c01", at("19:00")), live("c02", at("18:00"))];
+    liveFaces(items, 3);
+    expect(names(items)).toEqual(["c01", "c01", "c02"]);
   });
 });

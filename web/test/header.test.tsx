@@ -98,10 +98,12 @@ describe("Header", () => {
       expect(screen.getByRole("link", { name: link })).toHaveClass("h-11");
       const toggle = screen.getByRole("button", { name: "切換深淺色模式" });
       expect(toggle).toHaveClass("h-11", "w-11");
-      // The ring that `.tl-page :focus-visible` draws is the only one: no control asks for another.
+      // The ring that `.tl-page :focus-visible` draws is the only one: no control asks for another, and none fades it in: `transition-colors` moves `outline-color` as well,
+      // so the toggle moves its text and its fill, and nothing else.
       for (const control of [...screen.getAllByRole("link"), toggle]) {
-        expect(control.className).not.toMatch(/focus-visible|ring-|outline-/);
+        expect(control.className).not.toMatch(/focus-visible|ring-|outline-|\btransition-(?:colors|all)\b/);
       }
+      expect(toggle).toHaveClass("transition-[color,background-color]");
       unmount();
     }
   });
@@ -110,9 +112,10 @@ describe("Header", () => {
     render(<Header updatedAt="" nowMs={NOW} />);
 
     const toggle = screen.getByRole("button", { name: "切換深淺色模式" });
-    expect(toggle).toHaveClass("tl-panel");
-    // The panel's rule is not in a layer, so a radius utility would lose to its 18 px: the circle is asked for on the element itself.
-    expect(toggle.style.borderRadius).toBe("50%");
+    // The panel's rule is not in a layer, so a radius utility would lose to its 18 px: the circle is the panel's own modifier, `.tl-round`, which the
+    // share button has as well, and nothing is asked for on the element itself.
+    expect(toggle).toHaveClass("tl-panel", "tl-round");
+    expect(toggle.style.borderRadius).toBe("");
     expect(toggle.className).not.toContain("glass");
 
     // The server's markup, which is the page before it is mounted, keeps the room the button takes.

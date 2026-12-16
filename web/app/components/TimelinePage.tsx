@@ -20,7 +20,7 @@ import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data
 import { channelRecapLink, homeBanner } from "@/lib/recap/entries";
 import type { RecapIndex } from "@/lib/recap/types";
 import type { ArchiveIndex, ArchiveMonth, Snapshot, TimelineItem } from "@/lib/types";
-import { forwardSections, homeWindow } from "@/lib/sections";
+import { forwardSections, homeWindow, liveFaces } from "@/lib/sections";
 import { taipeiDayKey } from "@/lib/time";
 import { buildChannelStatuses } from "@/lib/channel-status";
 import Header from "./Header";
@@ -61,6 +61,9 @@ function isCurrentActivity(item: TimelineItem, today: string): boolean {
 }
 
 const NO_ITEMS: TimelineItem[] = [];
+
+/** How many of those who are live the button of the picker shows a face of. */
+const PICKER_FACES = 3;
 
 /**
  * `recapIndex` is the published recaps as the build knew them, which a page is given thinned to what its entry point reads (lib/recap/entries.ts).
@@ -347,6 +350,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const forward = useMemo(() => forwardSections(forwardItems, nowMs), [forwardItems, nowMs]);
   const home = cardPage === "home";
   const windowed = useMemo(() => homeWindow(forward.ahead, nowMs), [forward.ahead, nowMs]);
+  // Who is live, for the faces on the picker's button (site redesign §7.3): the latest start first, from the snapshot as the page has it. Whichever type is
+  // chosen, since the type says what the rail lists and not who is on air.
+  const faces = useMemo(
+    () => liveFaces(forwardSections(filterTimeline(snapshotTimeline, query, null, "live", selectedGroup), nowMs).live, PICKER_FACES),
+    [nowMs, query, selectedGroup, snapshotTimeline],
+  );
   const inWindow = selectedKind === null && home;
   const aheadItems = inWindow ? windowed.shown : forward.ahead;
   const aheadUndated = inWindow ? NO_ITEMS : forward.undated;
@@ -437,6 +446,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                   onClear={clearWho}
                   statuses={channelStatuses}
                   nowMs={nowMs}
+                  liveFaces={faces}
                 />
               )}
               typeFilter={(

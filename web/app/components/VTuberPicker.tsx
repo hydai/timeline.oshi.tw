@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Building2, CalendarClock, Check, ChevronDown, Search, Users, X } from "lucide-react";
 import {
   UNGROUPED_FILTER_VALUE,
@@ -9,7 +9,10 @@ import {
   type VTuberChoice,
 } from "@/lib/filter";
 import { describeChannelStatus, type ChannelStatus } from "@/lib/channel-status";
+import type { LiveFace } from "@/lib/sections";
 import ChannelAvatar from "./ChannelAvatar";
+import { useChannelPalette } from "./LooksContext";
+import NumberText from "./NumberText";
 import { usePopover } from "./usePopover";
 
 export interface VTuberPickerProps {
@@ -25,6 +28,8 @@ export interface VTuberPickerProps {
   onClear: () => void;
   statuses: Map<string, ChannelStatus>;
   nowMs: number;
+  /** Who is live, the latest start first: the faces on the button while nobody in particular is chosen. */
+  liveFaces: LiveFace[];
 }
 
 type Option =
@@ -41,9 +46,28 @@ interface Section {
 /**
  * The panel is a bottom sheet on a narrow screen and on a short one (a phone held
  * sideways), where a dropdown would leave no room for the list. The `dropdown:` variant
- * in globals.css is this query's complement.
+ * in globals.css is this query's complement, and so is the media query that rounds the
+ * sheet's top corners only (`.tl-sheet`), which a test holds to this text.
  */
-const SHEET_MEDIA = "(max-width: 639.98px), (max-height: 559.98px)";
+export const SHEET_MEDIA = "(max-width: 639.98px), (max-height: 559.98px)";
+
+/** How many faces the button shows: of those who are live, or of the members of a chosen company. */
+const MAX_FACES = 3;
+
+/**
+ * How many of the faces a phone narrower than 360 px has room for. At 320 px the button is 224 px wide, and three faces of 26 px that lie over each other by
+ * 8 px take 62 of them, which leaves 「所有 VTuber」 80 px for its 85 px, and it is cut short with an ellipsis. Two faces leave it whole.
+ */
+const NARROW_FACES = 2;
+
+/** How the face at `at`, in the order of the button, is shown: one past the first `NARROW_FACES` is `hidden`, and `flex` from 360 px, since a width is a min-width here. */
+const faceDisplay = (at: number) => (at < NARROW_FACES ? "flex" : "hidden min-[360px]:flex");
+
+/** The detail beside the label of the button: 12 px and quiet, and only from 640 px, where the button has the room. */
+const DETAIL = "hidden flex-none text-[12px] text-[var(--tl-muted)] sm:inline";
+
+/** The detail when it is a name, the company of a VTuber or of a search: nothing at all without one, since an empty item would still be given its gap. */
+const nameDetail = (name: string | null | undefined) => (name ? <span className={DETAIL}>{name}</span> : null);
 
 /** A mouse can aim and type; a touch screen should not get a keyboard it did not ask for. */
 const finePointer = () => typeof window.matchMedia !== "function" || window.matchMedia("(pointer: fine)").matches;
@@ -124,15 +148,15 @@ function GroupChip({ id, label, count, active, onSelect }: {
       aria-pressed={active}
       onClick={onSelect}
       className={[
-        "inline-flex h-8 max-w-full items-center gap-1.5 rounded-pill border px-3 text-[12.5px] font-bold",
-        "transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink",
+        // The fill and the text move under a pointer, and the ring that the page draws does not: `transition-colors` would fade it in.
+        "inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border px-4 text-[13.5px] transition-[color,background-color]",
         active
-          ? "border-[var(--accent-pink)] bg-[var(--bg-accent-pink-muted)] text-[var(--text-accent-pink)]"
-          : "border-[var(--border-default)] text-text-secondary hover:bg-[var(--bg-popover-hover)] hover:text-text-primary",
+          ? "border-[var(--tl-solid-bg)] bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]"
+          : "border-[var(--tl-line)] text-[var(--tl-fg)] hover:bg-[var(--tl-well)]",
       ].join(" ")}
     >
       <span className="truncate">{label}</span>
-      <span id={`${id}-count`} className="text-[11px] font-semibold tabular-nums opacity-80">
+      <span id={`${id}-count`} className="tl-num text-[11px] opacity-70">
         {count}<span className="sr-only">位</span>
       </span>
     </button>
@@ -141,13 +165,38 @@ function GroupChip({ id, label, count, active, onSelect }: {
 
 type Status = { text: string; tone: "live" | "upcoming" | "neutral" };
 
-function OptionRow({ id, label, status, secondary, avatar, live, selected, active, muted, onSelect, onHover }: {
+/**
+ * A VTuber on the button of the picker as a face: 22 px of picture inside a ring of 2 px in their base (`.tl-face`), which the face carries on itself
+ * as `--recap-base`, as a bead of the rail does.
+ */
+function Face({ channelId, name, avatar, display }: { channelId: string; name: string; avatar: string | null; display: string }) {
+  const palette = useChannelPalette(channelId);
+  return (
+    <span className={`tl-face flex-none ${display}`} style={{ "--recap-base": palette.base } as CSSProperties}>
+      <ChannelAvatar src={avatar} name={name} size={22} />
+    </span>
+  );
+}
+
+/**
+ * An avatar ringed in the base of its VTuber (`.tl-avatar-ring`, as on a card). The line of the ring is theirs. The gap between the ring and the avatar is
+ * the colour that the avatar stands on, `--ring-gap`, which the row or the button that has the avatar says: a clear gap would show the line through it.
+ */
+function RingedAvatar({ channelId, src, name, size }: { channelId: string; src: string | null; name: string; size: number }) {
+  const palette = useChannelPalette(channelId);
+  return (
+    <span className="flex flex-none" style={{ "--ring-line": palette.base } as CSSProperties}>
+      <ChannelAvatar src={src} name={name} size={size} className="tl-avatar-ring" />
+    </span>
+  );
+}
+
+function OptionRow({ id, label, status, secondary, avatar, selected, active, muted, onSelect, onHover }: {
   id: string;
   label: string;
   status: Status | null;
   secondary: string | null;
   avatar: ReactNode;
-  live: boolean;
   selected: boolean;
   active: boolean;
   muted: boolean;
@@ -158,9 +207,6 @@ function OptionRow({ id, label, status, secondary, avatar, live, selected, activ
   // together, and a dimmed row says "nothing of this type" only to the eye.
   const description = [status?.text, secondary, muted ? "沒有符合的內容" : null].filter(Boolean).join("，");
   const descriptionId = description ? `${id}-description` : undefined;
-  const tone = status?.tone === "live"
-    ? "text-[var(--text-accent-pink)]"
-    : status?.tone === "upcoming" ? "text-[var(--text-accent-blue)]" : "text-text-secondary";
   return (
     <div
       id={id}
@@ -171,30 +217,33 @@ function OptionRow({ id, label, status, secondary, avatar, live, selected, activ
       onClick={onSelect}
       onMouseMove={onHover}
       className={[
-        "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors",
-        selected ? "bg-[var(--bg-accent-pink-muted)]" : active ? "bg-[var(--bg-popover-hover)]" : "",
-        active && selected ? "ring-1 ring-inset ring-[var(--accent-pink)]" : "",
+        "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[14px] px-2 py-1 transition-colors",
+        // The row under the pointer or the key cursor is a well; the gap of a ring on it is the colour of the well, and on the others the colour of the panel.
+        active ? "bg-[var(--tl-well)] [--ring-gap:var(--tl-well)]" : "[--ring-gap:var(--tl-card)]",
       ].join(" ")}
     >
-      <span className={`flex-none rounded-full ${live ? "ring-2 ring-[var(--accent-pink)] ring-offset-2 ring-offset-[var(--bg-surface)]" : ""} ${muted ? "opacity-50" : ""}`}>
-        {avatar}
-      </span>
+      <span className={`flex flex-none ${muted ? "opacity-50" : ""}`}>{avatar}</span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[13.5px] font-bold ${muted ? "text-text-secondary" : "text-text-primary"}`}>{label}</span>
+        <span className={`block truncate text-[15px] ${muted ? "text-[var(--tl-muted)]" : "text-[var(--tl-fg)]"}`}>{label}</span>
         {descriptionId && <span id={descriptionId} className="sr-only">{description}</span>}
         {(status || secondary) && (
-          <span className="flex min-w-0 items-center gap-1 text-[11.5px] font-semibold" aria-hidden>
+          <span className="flex min-w-0 items-center gap-1 text-[12px] text-[var(--tl-muted)]" aria-hidden>
+            {/* What is live is said with a dot in the site's pink, which is a shape, and with words in the text's colour: the pink is too light for small text. */}
             {status?.tone === "live" && (
-              <span className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--accent-pink)] motion-safe:animate-pulse" />
+              <span className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--tl-pink)] motion-safe:animate-pulse" />
             )}
-            {status?.tone === "upcoming" && <CalendarClock size={12} strokeWidth={2.4} className={`flex-none ${tone}`} />}
-            {status && <span className={`truncate ${tone}`}>{status.text}</span>}
-            {status && secondary && <span className="text-text-tertiary">·</span>}
-            {secondary && <span className="truncate text-text-secondary">{secondary}</span>}
+            {status?.tone === "upcoming" && <CalendarClock size={12} strokeWidth={2.4} className="flex-none" />}
+            {status && <NumberText text={status.text} className={`truncate ${status.tone === "live" ? "text-[var(--tl-fg)]" : ""}`} />}
+            {status && secondary && <span>·</span>}
+            {secondary && <NumberText text={secondary} className="truncate" />}
           </span>
         )}
       </span>
-      {selected && <Check size={16} strokeWidth={2.6} className="flex-none text-[var(--text-accent-pink)]" aria-hidden />}
+      {selected && (
+        <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
+          <Check size={14} strokeWidth={2.8} />
+        </span>
+      )}
     </div>
   );
 }
@@ -217,6 +266,7 @@ export default function VTuberPicker({
   onClear,
   statuses,
   nowMs,
+  liveFaces,
 }: VTuberPickerProps) {
   const { open, setOpen, close, sheet, ref, panelRef, triggerRef } = usePopover<HTMLDivElement>({
     maxHeight: 560,
@@ -356,41 +406,45 @@ export default function VTuberPicker({
     : undefined;
   const filtered = Boolean(query || selectedGroup || selectedChannelId);
 
-  let leading: ReactNode = <Search size={16} className="flex-none text-text-secondary" aria-hidden />;
-  let label = "搜尋 VTuber、團體";
-  let detail: string | null = null;
+  // Nobody in particular chosen: the faces of those who are live, if anyone is, and then how many VTubers there are to choose from. A search leaves the
+  // faces for the search icon, a chosen VTuber for their own face, and a chosen company for the faces of its members.
+  let leading: ReactNode = liveFaces.length > 0 ? (
+    <span className="flex flex-none items-center" aria-hidden>
+      {liveFaces.slice(0, MAX_FACES).map((face, at) => <Face key={face.channelId} {...face} display={faceDisplay(at)} />)}
+    </span>
+  ) : null;
+  let label = "所有 VTuber";
+  // What the button says beside the label, from 640 px up: the company of a VTuber or of a search, which is a name, or how many a company has, which is a
+  // count, so that its digits are Nunito's like every number in words.
+  let detail: ReactNode = null;
   // A search still narrowing the chosen VTuber must stay visible, or the rail looks empty for no reason.
   let narrowing: string | null = null;
   if (selectedChannelId) {
     label = selectedVTuber?.name ?? "VTuber";
     if (query) narrowing = `「${query}」`;
-    else detail = selectedVTuber ? selectedVTuber.group ?? "個人勢" : null;
-    leading = <ChannelAvatar key={selectedChannelId} src={selectedVTuber?.avatar ?? null} name={label} size={26} />;
+    else if (selectedVTuber) detail = nameDetail(selectedVTuber.group ?? "個人勢");
+    leading = <RingedAvatar key={selectedChannelId} channelId={selectedChannelId} src={selectedVTuber?.avatar ?? null} name={label} size={26} />;
   } else if (query) {
     label = `「${query}」`;
-    detail = groupName;
+    detail = nameDetail(groupName);
+    leading = <Search size={16} className="flex-none text-[var(--tl-muted)]" aria-hidden />;
   } else if (selectedGroup) {
     label = groupName ?? "";
-    detail = `${groups.find((group) => group.value === selectedGroup)?.size ?? listed.length} 位`;
+    detail = <NumberText text={`${groups.find((group) => group.value === selectedGroup)?.size ?? listed.length} 位`} className={DETAIL} />;
     leading = (
       <span className="flex flex-none items-center" aria-hidden>
-        {[...listed].sort(byName).slice(0, 3).map((vtuber, index) => (
-          <span key={vtuber.channelId} style={index > 0 ? { marginLeft: -8 } : undefined}>
-            <ChannelAvatar src={vtuber.avatar} name={vtuber.name} size={24} className="border-2 border-[var(--bg-surface)]" />
-          </span>
+        {[...listed].sort(byName).slice(0, MAX_FACES).map((vtuber, at) => (
+          <Face key={vtuber.channelId} channelId={vtuber.channelId} name={vtuber.name} avatar={vtuber.avatar} display={faceDisplay(at)} />
         ))}
       </span>
     );
   }
 
   return (
-    <div ref={ref} className="relative min-w-0 flex-1 md:max-w-[340px] md:flex-none md:basis-[260px] lg:basis-[340px]">
-      <div
-        className={[
-          "flex h-11 items-center rounded-2xl transition-colors",
-          filtered ? "bg-[var(--bg-accent-pink-muted)]" : "bg-[var(--bg-surface-muted)]",
-        ].join(" ")}
-      >
+    // On one row (from 768 px) the button is 260 px wide, and 320 px from 1024: the types are 44 px high and wider now, and with 340 px they would run into the share button.
+    <div ref={ref} className="relative min-w-0 flex-1 md:max-w-[320px] md:flex-none md:basis-[260px] lg:basis-[320px]">
+      {/* The well that the button is in: the colour of a control in a panel, and the gap of the ring of a chosen VTuber's face. */}
+      <div className="flex h-11 items-center rounded-[18px] bg-[var(--tl-well)] [--ring-gap:var(--tl-well)]">
         <button
           ref={triggerRef}
           type="button"
@@ -398,18 +452,19 @@ export default function VTuberPicker({
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={toggle}
-          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-2xl pl-3 pr-2 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
+          className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[18px] px-3 text-left"
         >
           <span className="sr-only">VTuber 篩選：</span>
           {leading}
-          <span className={`min-w-0 truncate text-[13.5px] ${filtered ? "font-bold text-text-primary" : "text-text-secondary"}`}>
-            {label}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-[15px] text-[var(--tl-fg)]">{label}</span>
           {narrowing && (
-            <span className="max-w-[45%] flex-none truncate text-xs font-bold text-[var(--text-accent-pink)]">{narrowing}</span>
+            <span className="max-w-[45%] flex-none truncate text-[12px] text-[var(--tl-fg)]">{narrowing}</span>
           )}
-          {detail && <span className="hidden flex-none text-xs font-semibold text-text-secondary sm:inline">{detail}</span>}
-          <ChevronDown size={14} strokeWidth={2.4} className="ml-auto flex-none text-text-secondary" aria-hidden />
+          {detail}
+          {!filtered && (
+            <span className="tl-num flex-none text-[13px] text-[var(--tl-muted)]">{memberTotalCount}<span className="sr-only">位</span></span>
+          )}
+          <ChevronDown size={18} strokeWidth={2.2} className="flex-none" aria-hidden />
         </button>
         {filtered && (
           <button
@@ -417,7 +472,7 @@ export default function VTuberPicker({
             aria-label="清除 VTuber 與團體篩選"
             title="清除 VTuber 與團體篩選"
             onClick={onClear}
-            className="mr-1 grid h-9 w-9 flex-none place-items-center rounded-xl text-text-secondary transition-colors hover:bg-[var(--bg-popover-hover)] hover:text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
+            className="grid h-11 w-11 flex-none place-items-center rounded-[18px] text-[var(--tl-muted)] transition-[color,background-color] hover:text-[var(--tl-fg)]"
           >
             <X size={16} strokeWidth={2.4} aria-hidden />
           </button>
@@ -437,26 +492,29 @@ export default function VTuberPicker({
             tabIndex={-1}
             onKeyDown={onPanelKeyDown}
             className={[
-              "picker-panel popover-surface fixed inset-x-0 bottom-0 z-50 flex h-[85dvh] flex-col rounded-t-3xl outline-hidden",
+              // A panel with the block of a card behind it, which is a sheet where the screen is small (`.tl-sheet` rounds its top corners only) and a dropdown elsewhere.
+              // What takes the focus by script has no ring (`.tl-page [tabindex="-1"]:focus-visible`), so the panel needs nothing for it here.
+              "tl-panel tl-pop tl-sheet picker-panel fixed inset-x-0 bottom-0 z-50 flex h-[85dvh] flex-col",
               "pb-[env(safe-area-inset-bottom)]",
               "dropdown:absolute dropdown:inset-x-auto dropdown:bottom-auto dropdown:left-0 dropdown:top-[calc(100%+8px)]",
-              "dropdown:h-auto dropdown:max-h-[560px] dropdown:w-[460px] dropdown:rounded-2xl dropdown:pb-0",
+              "dropdown:h-auto dropdown:max-h-[560px] dropdown:w-[460px] dropdown:pb-0",
             ].join(" ")}
           >
             <div className="flex flex-none items-center justify-between px-4 pt-3 dropdown:hidden">
-              <span className="text-[15px] font-extrabold text-text-primary">篩選 VTuber</span>
+              <span className="text-[17px] text-[var(--tl-fg)]">篩選 VTuber</span>
               <button
                 type="button"
                 onClick={() => close(true)}
-                className="rounded-pill px-3 py-1.5 text-sm font-bold text-[var(--text-accent-pink)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
+                className="h-11 rounded-full bg-[var(--tl-solid-bg)] px-5 text-[14px] text-[var(--tl-solid-fg)]"
               >
                 完成
               </button>
             </div>
 
-            <div className="flex-none border-b border-[var(--border-default)] p-3 pb-2.5">
-              <div className="flex h-10 items-center gap-2 rounded-xl bg-[var(--bg-surface-muted)] px-3 ring-1 ring-inset ring-[var(--border-default)] focus-within:ring-2 focus-within:ring-accent-pink">
-                <Search size={16} className="flex-none text-text-secondary" aria-hidden />
+            <div className="flex-none border-b border-[var(--tl-line)] p-3 pb-2.5">
+              {/* The search is one box with its icon and its clear button laid over it, so that the ring of a focused field is drawn round the whole of it. */}
+              <div className="relative">
+                <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--tl-muted)]" aria-hidden />
                 <input
                   ref={inputRef}
                   role="combobox"
@@ -484,14 +542,14 @@ export default function VTuberPicker({
                     composing.current = false;
                   }}
                   onKeyDown={onInputKeyDown}
-                  className="w-full min-w-0 bg-transparent text-[14px] text-text-primary outline-hidden placeholder:text-text-secondary"
+                  className="h-11 w-full min-w-0 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] pl-10 pr-11 text-[15px] text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
                 />
                 {draft && (
                   <button
                     type="button"
                     aria-label="清除搜尋"
                     onClick={clearSearch}
-                    className="grid h-7 w-7 flex-none place-items-center rounded-lg text-text-secondary hover:bg-[var(--bg-popover-hover)] hover:text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
+                    className="absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-[18px] text-[var(--tl-muted)] hover:text-[var(--tl-fg)]"
                   >
                     <X size={14} strokeWidth={2.4} aria-hidden />
                   </button>
@@ -529,20 +587,20 @@ export default function VTuberPicker({
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
               {searching && options.length === 0 && (
                 <div className="px-4 pb-6 pt-5 text-center">
-                  <p className="text-sm font-bold text-text-primary">找不到「{query}」</p>
+                  <p className="text-[15px] text-[var(--tl-fg)]">找不到「{query}」</p>
                   {selectedGroup && memberTotalCount > 0 ? (
                     <>
-                      <p className="mt-1 text-xs text-text-secondary">{groupName}沒有符合的成員。</p>
+                      <p className="mt-1 text-[12px] text-[var(--tl-muted)]">{groupName}沒有符合的成員。</p>
                       <button
                         type="button"
                         onClick={() => pickGroup(null)}
-                        className="mt-3 rounded-pill bg-[var(--bg-surface-muted)] px-4 py-2 text-sm font-semibold text-text-primary hover:bg-[var(--bg-popover-hover)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
+                        className="mt-3 min-h-11 rounded-full border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] px-5 py-2 text-[14px] text-[var(--tl-fg)]"
                       >
-                        在全部團體中搜尋（{memberTotalCount} 位符合）
+                        <NumberText text={`在全部團體中搜尋（${memberTotalCount} 位符合）`} />
                       </button>
                     </>
                   ) : (
-                    <p className="mt-1 text-xs text-text-secondary">試試名字的一部分、頻道的 @handle，或團體名稱。</p>
+                    <p className="mt-1 text-[12px] text-[var(--tl-muted)]">試試名字的一部分、頻道的 @handle，或團體名稱。</p>
                   )}
                 </div>
               )}
@@ -566,15 +624,10 @@ export default function VTuberPicker({
                           status={null}
                           secondary={`${selectedGroup ? listed.length : memberTotalCount} 位`}
                           avatar={(
-                            <span
-                              className="grid h-9 w-9 place-items-center rounded-full text-white"
-                              style={{ background: "linear-gradient(135deg, var(--accent-pink), var(--accent-purple))" }}
-                              aria-hidden
-                            >
+                            <span className="m-[3.5px] grid h-9 w-9 place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
                               <Users size={16} strokeWidth={2.4} />
                             </span>
                           )}
-                          live={false}
                           muted={false}
                         />
                       );
@@ -588,11 +641,10 @@ export default function VTuberPicker({
                           status={{ tone: "neutral", text: `團體 · ${option.group.size} 位` }}
                           secondary={null}
                           avatar={(
-                            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--bg-accent-pink-muted)] text-[var(--text-accent-pink)]" aria-hidden>
+                            <span className="m-[3.5px] grid h-9 w-9 place-items-center rounded-xl border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] text-[var(--tl-fg)]" aria-hidden>
                               <Building2 size={16} strokeWidth={2.2} />
                             </span>
                           )}
-                          live={false}
                           muted={false}
                         />
                       );
@@ -607,17 +659,16 @@ export default function VTuberPicker({
                         label={vtuber.name}
                         status={status}
                         secondary={searching ? vtuber.group ?? "個人勢" : null}
-                        avatar={<ChannelAvatar src={vtuber.avatar} name={vtuber.name} size={36} />}
-                        live={Boolean(statuses.get(vtuber.channelId)?.live)}
+                        avatar={<RingedAvatar channelId={vtuber.channelId} src={vtuber.avatar} name={vtuber.name} size={36} />}
                         muted={muted}
                       />
                     );
                   });
                   return section.label ? (
                     <div key={section.key} role="group" aria-label={section.label}>
-                      <div className="px-2.5 pb-1 pt-3 text-[11px] font-bold tracking-wide text-[var(--text-filter-muted)]" aria-hidden>
+                      <div className="px-2.5 pb-1 pt-3 text-[12px] text-[var(--tl-muted)]" aria-hidden>
                         {section.label}
-                        <span className="ml-1.5 font-semibold tabular-nums opacity-80">{section.options.length} 位</span>
+                        <NumberText text={`${section.options.length} 位`} className="ml-1.5" />
                       </div>
                       {rows}
                     </div>

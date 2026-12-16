@@ -1,6 +1,7 @@
 // The three lists that the timeline's rail is laid out from (site redesign §8): what is live, what is ahead, and what has no believable date yet.
 // They are worked out from the items and the moment alone, so a page that is left open re-groups itself whenever the moment moves on.
 import { isScheduledStart } from "./channel-status";
+import { timelineChannelId } from "./filter";
 import { railDay, railTime } from "./rail";
 import { shiftDayKey, taipeiDayKey } from "./time";
 import type { TimelineItem } from "./types";
@@ -99,4 +100,27 @@ export function homeWindow(ahead: TimelineItem[], nowMs: number): { shown: Timel
     shown: placed.filter(({ day }) => days.includes(day)).map(({ item }) => item),
     moreCount: placed.filter(({ item, day }) => item.kind === "upcoming" && !days.includes(day)).length,
   };
+}
+
+/** A VTuber who is on air, as the faces of the picker's button draw them: who, by the name that the page shows, and their avatar. */
+export interface LiveFace {
+  channelId: string;
+  name: string;
+  avatar: string | null;
+}
+
+/**
+ * The faces of the VTubers who are on air, for the button of the VTuber picker (site redesign §7.3): one for each channel, in the order of `live`, which
+ * is `forwardSections`' latest start first, and at most `count`. A channel that is on air twice is one face, at its latest stream. The name is the
+ * channel's `name`, which is the recap name once the page has set it (`showNames`).
+ */
+export function liveFaces(live: TimelineItem[], count: number): LiveFace[] {
+  const faces: LiveFace[] = [];
+  for (const item of live) {
+    if (faces.length >= count) break;
+    const channelId = timelineChannelId(item);
+    if (faces.some((face) => face.channelId === channelId)) continue;
+    faces.push({ channelId, name: item.channel.name, avatar: item.channel.avatar });
+  }
+  return faces;
 }

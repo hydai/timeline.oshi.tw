@@ -722,11 +722,29 @@ html.dark .tl-page[data-look="vtuber"] {
   background-size: 18px 18px;
 }
 
+/* The colour of a control that sits in a panel (site redesign §7.3): the button of the picker, the well that the types are in, and a row of a list that is under the
+   pointer. It is the paper in light, which is the VTuber's light on their page, and in dark the card with white at 7% over it. That is a colour with nothing behind
+   it, so that a ring that has it for a gap hides what is behind the ring. */
+.tl-page {
+  --tl-well: var(--tl-bg);
+}
+
+html.dark .tl-page {
+  --tl-well: color-mix(in srgb, #FFFFFF 7%, var(--tl-card));
+}
+
 /* The ring of a focused control on the timeline: 2 px wide and 2 px out, in the colour of the look. The rule is in no layer, so its outline wins over
    one that a control still asks for with a utility; a part of the page that has a ring of its own, a box-shadow, drops it when it takes its look. */
 .tl-page :focus-visible {
   outline: 2px solid var(--tl-focus);
   outline-offset: 2px;
+}
+
+/* What takes the focus by script and no key reaches (tabindex -1) is no control, and it has no ring: the picker's panel, which a touch screen focuses when it opens so
+   that a screen reader starts in it, would be outlined as a whole, a ring round the sheet. The buttons and the search in it keep theirs. This rule has the more
+   specific selector of the two, so it wins from wherever it stands. */
+.tl-page [tabindex="-1"]:focus-visible {
+  outline: none;
 }
 
 /* A panel: the colour of a card, the line of the look round it, and the radius of a card. The rule is in no layer, so it beats a background, a border
@@ -735,6 +753,43 @@ html.dark .tl-page[data-look="vtuber"] {
   background: var(--tl-card);
   border: 1.5px solid var(--tl-line);
   border-radius: 18px;
+}
+
+/* A panel that is a circle, the 44 px buttons that are panels: the theme toggle and the share button. A radius utility on the panel would lose to its own rule, which is in no
+   layer, so the circle is a modifier: two classes are the more specific, and it stands here, after the rule that it changes. */
+.tl-panel.tl-round {
+  border-radius: 50%;
+}
+
+/* The filter bar (site redesign §7.3): a line of the card's shadow colour 4 px under it, and a radius of 24 px, which the 6 px of room round what is in it makes concentric with
+   the 18 px of the buttons. */
+.tl-panel.tl-bar {
+  border-radius: 24px;
+  box-shadow: 0 4px 0 var(--tl-card-shadow);
+}
+
+/* What floats over the page, the picker's panel and the share menu: the block of a card behind it, 4 px right and down. */
+.tl-panel.tl-pop {
+  box-shadow: 4px 4px 0 var(--tl-card-shadow);
+}
+
+/* The picker's panel as a sheet, on the screens that make it one: the query is VTuberPicker's SHEET_MEDIA, word for word, and the `dropdown:` variant at the head of this file is its
+   complement. The sheet stands on the bottom edge of the screen, so it is rounded at its top corners only. */
+@media (max-width: 639.98px), (max-height: 559.98px) {
+  .tl-panel.tl-sheet {
+    border-radius: 24px 24px 0 0;
+  }
+}
+
+/* A face on the button of the picker (site redesign §7.3): a VTuber who is on air, ringed 2 px in their base, which the face carries on itself as `--recap-base`, as a bead does.
+   The ring is a border and takes room, so a face of 22 px of picture is 26 px across, and the faces lie over each other by 8 px, each over the one before it. */
+.tl-face {
+  border: 2px solid var(--recap-base);
+  border-radius: 50%;
+}
+
+.tl-face + .tl-face {
+  margin-left: -8px;
 }
 
 /* The cards of the timeline (site redesign §5.3 and §7.7). A card carries the palette of its VTuber as `--recap-*` on itself, and the class of its kind says

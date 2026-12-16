@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SHEET_MEDIA } from "@/app/components/VTuberPicker";
 import { checkPalette, contrastRatio } from "@/lib/recap/palette";
 import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
 import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf } from "./recap/css";
@@ -130,6 +131,14 @@ describe("the page's paper, in globals.css", () => {
 
   it("draws the focus ring in the look's colour", () => {
     expect(declarationsOf(".tl-page :focus-visible")).toBe("outline: 2px solid var(--tl-focus); outline-offset: 2px;");
+  });
+
+  // The picker's panel takes the focus by script when it opens on a touch screen (tabindex -1), and it is no control: a ring round the whole sheet is no
+  // help to anyone, and the buttons and the search in it have their own.
+  it("leaves what a script focuses, and no key reaches, without the ring, so that the picker's sheet is not outlined", () => {
+    expect(declarationsOf('.tl-page [tabindex="-1"]:focus-visible')).toBe("outline: none;");
+    // It is the more specific of the two rules, so that it wins from wherever it stands in the file.
+    expect(GLOBALS_CSS).toContain('.tl-page [tabindex="-1"]:focus-visible');
   });
 });
 
@@ -281,5 +290,52 @@ describe("the rail and its stickers, in globals.css", () => {
 
   it("gives a pill the colour of a card, the look's line round it and half its 44 px of radius", () => {
     expect(declarationsOf(".tl-pill")).toBe("background-color: var(--tl-card); border: 1.5px solid var(--tl-line); border-radius: 22px; color: var(--tl-fg);");
+  });
+});
+
+// The filter bar (site redesign §7.3) and what opens from it. The bar, the picker's panel and the share menu are panels, and each says what is its own on
+// the panel's rule: the radius of the bar, and the block that stands behind each. A control that sits in a panel has the colour of a well.
+describe("the filter bar and what opens from it, in globals.css", () => {
+  it("rounds a panel to a circle with a modifier of its own, which the theme toggle and the share button both take", () => {
+    expect(declarationsOf(".tl-panel.tl-round")).toBe("border-radius: 50%;");
+    // It stands after the panel's own rule: the two classes are the more specific, and the order says so to whoever reads the file.
+    expect(GLOBALS_CSS.indexOf(".tl-panel.tl-round {")).toBeGreaterThan(GLOBALS_CSS.indexOf(".tl-panel {"));
+  });
+
+  it("gives the bar the radius that its room makes concentric, and a line of the card's shadow colour 4 px under it", () => {
+    expect(declarationsOf(".tl-panel.tl-bar")).toBe("border-radius: 24px; box-shadow: 0 4px 0 var(--tl-card-shadow);");
+  });
+
+  it("gives what floats over the page, the picker's panel and the share menu, the block of a card, 4 px right and down", () => {
+    expect(declarationsOf(".tl-panel.tl-pop")).toBe("box-shadow: 4px 4px 0 var(--tl-card-shadow);");
+  });
+
+  it("rounds the picker's panel at its top corners only, on the screens that make it a sheet and no others", () => {
+    expect(declarationsOf(".tl-panel.tl-sheet")).toBe("border-radius: 24px 24px 0 0;");
+    // The rule is inside the query that the picker asks for its sheet with, word for word: the panel is a sheet where this says so.
+    const query = GLOBALS_CSS.match(/@media\s*([^{]*)\{\s*\.tl-panel\.tl-sheet\s*\{/);
+    expect(query?.[1]?.trim()).toBe(SHEET_MEDIA);
+  });
+
+  it("sets the colour of a control in a panel: the paper in light, and in dark the card with white at 7% over it", () => {
+    expect(customPropertiesOf(".tl-page")).toEqual({ "--tl-well": "var(--tl-bg)" });
+    expect(customPropertiesOf("html.dark .tl-page")).toEqual({ "--tl-well": "color-mix(in srgb, #FFFFFF 7%, var(--tl-card))" });
+  });
+
+  // The text of the page and its quiet text are set on a well, in the button of the picker and under the pointer in its list. In dark the well is the card
+  // with white over it, which is lighter than the card that the palette check measures the soft text on, so this reads it.
+  it("keeps the plain and the quiet text legible on a well in dark, for the palette of every route", () => {
+    const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    for (const palette of [VIVID, BRIGHT, PASTEL]) {
+      // What `color-mix(in srgb, #FFFFFF 7%, ink)` gives: each channel 7% of the way to white, rounded to a byte.
+      const well = `#${channels(palette.ink).map((value) => Math.round(value * 0.93 + 255 * 0.07).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+      expect(contrastRatio(palette.light, well)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.soft, well)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("rings a face of the picker's button 2 px in the base that it carries, and lays the faces over each other by 8 px", () => {
+    expect(declarationsOf(".tl-face")).toBe("border: 2px solid var(--recap-base); border-radius: 50%;");
+    expect(declarationsOf(".tl-face + .tl-face")).toBe("margin-left: -8px;");
   });
 });
