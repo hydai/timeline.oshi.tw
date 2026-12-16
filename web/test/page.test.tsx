@@ -2808,21 +2808,63 @@ describe("Home page", () => {
     expect(screen.queryByLabelText("分享連結")).not.toBeInTheDocument();
   });
 
-  // The recap shows this same button inside its night look, whose own focus outline would join the ring below as a second one (the review of
-  // Task 15). The recap's stylesheet takes the ring off by an attribute of the button, so the site keeps what it had: the same ring, and
-  // the attribute is all that was added.
-  it("keeps the focus ring of the dismiss button of a manually shown share link, and marks the button for the recap's night look", async () => {
-    const user = userEvent.setup();
-    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
-    stubArchive();
-    render(<Home />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "分享目前篩選" })).toBeInTheDocument());
+  // What a share link says for itself (site redesign §7.9, the same language): the confirmation, and the field that shows the link where the clipboard would not take it. Both are
+  // panels of the page, in its colours, with the block of a card behind them since they float over the page, and the ring of a focused part of them is the page's
+  // (`.tl-page :focus-visible`). The hook draws this look when it is passed no other: the recap draws the same feedback in its night, with the classes of its own that it passes
+  // (its tests hold them), and the button is still marked with the attribute that the night's rules read, which here has nothing to take off.
+  describe("the feedback of a share link", () => {
+    const OLD_LOOK = /text-text-|--bg-|--border-|accent-pink|glass|popover-surface|\bshadow-|\brounded-pill\b/;
+    const NO_RING = /focus-visible|\bring-|outline-/;
 
-    await user.click(screen.getByRole("button", { name: "分享目前篩選" }));
-    const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
+    it("confirms in a panel of the page, in the ink of the look", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      stubArchive();
+      render(<Home />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "分享目前篩選" })).toBeInTheDocument());
 
-    expect(dismiss).toHaveAttribute("data-share-dismiss");
-    expect(dismiss).toHaveClass("focus-visible:outline-hidden", "focus-visible:ring-2", "focus-visible:ring-accent-pink");
+      await user.click(screen.getByRole("button", { name: "分享目前篩選" }));
+      const message = await screen.findByText("已複製分享連結");
+
+      expect(message).toHaveClass("tl-panel", "tl-pop", "text-[var(--tl-fg)]");
+      expect(message.className).not.toMatch(OLD_LOOK);
+      // The tokens and the ring are the page's, which is where the message is.
+      expect(message.closest(".tl-page")).not.toBeNull();
+    });
+
+    it("shows the link to copy by hand in a panel of the page, with a field and a button of 44 px that draw no ring", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+      stubArchive();
+      render(<Home />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "分享目前篩選" })).toBeInTheDocument());
+
+      await user.click(screen.getByRole("button", { name: "分享目前篩選" }));
+      expect(await screen.findByText("請手動複製分享連結")).toHaveClass("tl-panel", "tl-pop", "text-[var(--tl-fg)]");
+
+      const field = screen.getByLabelText("分享連結");
+      const panel = field.parentElement!;
+      expect(panel).toHaveClass("tl-panel", "tl-pop");
+      expect(panel.className).not.toMatch(OLD_LOOK);
+      expect(panel.closest(".tl-page")).not.toBeNull();
+
+      // The field is a well in the panel, with the ink of the look in it, and every control is 44 px high.
+      expect(field).toHaveClass("h-11", "bg-[var(--tl-well)]", "text-[var(--tl-fg)]");
+      expect(field.className).not.toMatch(OLD_LOOK);
+      expect(field.className).not.toMatch(NO_RING);
+
+      // The button carries the attribute that the night's rules read, and draws no ring of its own. It is 44 px across, and its text and its fill move under a pointer that hovers,
+      // and nothing else does: `transition-colors` would fade the colour of the page's ring in as well.
+      const dismiss = screen.getByRole("button", { name: "關閉分享連結" });
+      expect(dismiss).toHaveAttribute("data-share-dismiss");
+      expect(dismiss).toHaveClass(
+        "h-11", "w-11", "text-[var(--tl-muted)]", "transition-[color,background-color]",
+        "hover:bg-[color-mix(in_srgb,var(--tl-fg)_8%,transparent)]", "hover:text-[var(--tl-fg)]",
+      );
+      expect(dismiss.className).not.toMatch(OLD_LOOK);
+      expect(dismiss.className).not.toMatch(NO_RING);
+      expect(dismiss.className).not.toMatch(/\btransition-(?:colors|all)\b/);
+    });
   });
 
   it("reaches the share button after the filters, in the order a wide screen shows them", async () => {

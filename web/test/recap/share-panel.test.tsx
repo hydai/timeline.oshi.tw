@@ -9,6 +9,7 @@ import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews, shareText } from "@/lib/recap/views/labels";
 import { monthDocument, recapContext } from "../fixtures/recap";
 import { GLOBALS_CSS, declarationsOf } from "./css";
+import { expectNightFeedback } from "./night-feedback";
 import { byWholeText } from "./text-queries";
 
 // The share panel (UI §7.1, §7.2): a sheet, or a dialog on a wide screen, that draws the card as a story, a post or (the summary) a
@@ -747,6 +748,35 @@ describe("the other ways out", () => {
     dismiss.focus();
     await user.tab();
     expect(screen.getByRole("button", { name: "關閉" })).toHaveFocus();
+  });
+
+  // The hook draws the timeline's feedback unless it is told how to draw another, and the recap, which stays as it was when the timeline was redrawn (site redesign §17), tells it:
+  // what the panel says for itself is the night's own, with the classes that it has always had, and none of the timeline's.
+  it("say so in the night's own look, and not in the timeline's", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+    await renderPanel();
+    await user.click(screen.getByRole("button", { name: "複製連結" }));
+    const message = await screen.findByText("已複製分享連結");
+    expectNightFeedback("message", message);
+    expect(message.closest(".tl-page")).toBeNull();
+  });
+
+  it("show the address to copy by hand in the night's own look too, with the field and the button that the panel has always had", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn(async () => { throw new DOMException("denied", "NotAllowedError"); }) },
+    });
+    await renderPanel();
+    await user.click(screen.getByRole("button", { name: "複製連結" }));
+    const field = await screen.findByRole("textbox", { name: "分享連結" });
+    const panel = field.parentElement!;
+    expect(panel.closest(".tl-page")).toBeNull();
+    expectNightFeedback("message", screen.getByText("請手動複製分享連結"));
+    expectNightFeedback("panel", panel);
+    expectNightFeedback("field", field);
+    expectNightFeedback("dismiss", within(panel).getByRole("button", { name: "關閉分享連結" }));
   });
 
   it("post to X, Threads and LINE in a new tab, with the card's text", async () => {

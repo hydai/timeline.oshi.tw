@@ -608,3 +608,16 @@ describe("the old look of the site's boxes, in globals.css", () => {
     expect(customPropertiesOf(":root")["--bg-popover-hover"]).toBeDefined();
   });
 });
+
+// The feedback of a share link is drawn by the hook (`useShareLink`) in the look of whoever asks for a link. The timeline's page has the tokens of its look on its root, and the hook
+// draws from them unless it is told otherwise; the recap draws the same feedback in its night, outside that page, with the classes of its own that it passes to the hook
+// (components/recap/shareFeedback.ts), which read the night's tokens. The recap stays as it was when the timeline was redrawn (site redesign §17), so the scope that it puts round
+// the feedback, the night's type and colour without any paint, has none of the timeline's tokens: nothing in it is drawn in the look of the page.
+describe("the recap's night scope", () => {
+  it("has none of the timeline look's tokens, in light or in dark", () => {
+    const set = allDeclarationsOf(".recap-night-scope").flatMap((declarations) => [...declarations.matchAll(/(--[\w-]+):/g)].map((match) => match[1]!));
+    // What it does set is the night's own, and the test sees it: the focus ring of its controls, and the tokens that it has from the rule that it shares with the night.
+    expect(set).toEqual(expect.arrayContaining(["--surface-focus", "--bg-surface", "--border-default"]));
+    expect(set.filter((name) => name.startsWith("--tl-"))).toEqual([]);
+  });
+});

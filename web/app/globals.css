@@ -290,10 +290,11 @@ body {
   outline-offset: -2px;
 }
 
-/* The dismiss button of a share link's manual fallback (useShareLink) belongs to the whole site, and it draws a ring of its own, a
-   box-shadow, when the keyboard focuses it. Inside the night, and its scope, the outline above comes with it, which made two rings. A
-   utility in a layer cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the
-   attribute that the hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
+/* The dismiss button of a share link's manual fallback (useShareLink) draws a ring of its own, a box-shadow, when the keyboard focuses
+   it, in the classes that the recap gives it (recap/shareFeedback.ts). Inside the night, and its scope, the outline above comes with it,
+   which made two rings. A utility in a layer cannot undo that outline, since the rule above is not in a layer, so it is the button's own
+   ring that goes, by the attribute that the hook puts on the button. The night's outline is the ring that stays, as on every other
+   control of the recap. */
 .recap-night [data-share-dismiss]:focus-visible,
 .recap-night-scope [data-share-dismiss]:focus-visible {
   box-shadow: none;
@@ -719,7 +720,7 @@ html.dark .tl-page {
   box-shadow: 0 4px 0 var(--tl-card-shadow);
 }
 
-/* The block of a card behind a panel, 4 px right and down. What floats over the page, the picker's panel and the share menu, has it as `tl-pop`, and what stands on the page, a
+/* The block of a card behind a panel, 4 px right and down. What floats over the page, the picker's panel, the share menu and the feedback of a share link, has it as `tl-pop`, and what stands on the page, a
    note (a message of the page, with its buttons) and the archive navigator, has it as `tl-block`. It is the one look under two names, which say where the panel is, and so it is
    one rule. */
 .tl-panel.tl-pop,

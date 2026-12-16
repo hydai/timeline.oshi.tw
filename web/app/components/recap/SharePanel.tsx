@@ -10,6 +10,7 @@ import { recapPath, type RecapContext } from "@/lib/recap/views/context";
 import { shareText, type CardView } from "@/lib/recap/views/labels";
 import { CardBody } from "./cards/CardBody";
 import { ShareFrame } from "./ShareFrame";
+import { NIGHT_SHARE_FEEDBACK } from "./shareFeedback";
 
 /** What each size is called on its button, and what the line under the buttons says about it (UI §7.1). */
 const SIZE_NAME: Record<ShareSize, string> = { story: "限時動態", post: "貼文", landscape: "橫式" };
@@ -108,7 +109,7 @@ export default function SharePanel({ ctx, view, position, total, onClose }: {
   );
   const stageView = useMemo(() => (avatar !== undefined && "avatar" in view ? { ...view, avatar } : view), [view, avatar]);
   const cardPath = recapPath(slug, doc.period.id, view.id);
-  const share = useShareLink(cardPath);
+  const share = useShareLink(cardPath, NIGHT_SHARE_FEEDBACK);
   const text = shareText(ctx, view, cardUrl(slug, doc.period.id, view.id));
   const intents = intentUrls(text);
   const outlets = [

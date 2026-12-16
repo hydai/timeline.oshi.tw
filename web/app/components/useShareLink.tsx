@@ -4,11 +4,39 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 /**
+ * The classes that draw the feedback of a share link, one string for each of the four parts of it. A page chooses the look of the feedback by the set that it passes to the
+ * hook: the timeline's page passes none and has the house look's, and the recap, which draws the same feedback in its own night, passes the set of its own (recap/shareFeedback.ts).
+ */
+export interface ShareFeedbackClasses {
+  /** The confirmation, and the plea to copy by hand: a pill in the status region. */
+  message: string;
+  /** The panel that holds the field and the button of the manual fallback. */
+  panel: string;
+  /** The field that shows the link. */
+  field: string;
+  /** The button that closes the panel. */
+  dismiss: string;
+}
+
+/**
+ * The house look's: panels of the timeline's page, drawn from the tokens that its root has. The field and the button are 44 px high. The button draws no ring: the ring of a
+ * focused control is the page's. Its text and its fill move under a pointer that hovers, and nothing else: `transition-colors` would fade the ring's colour in as well.
+ */
+const HOUSE_FEEDBACK: ShareFeedbackClasses = {
+  message: "tl-panel tl-pop max-w-full px-4 py-2 text-center text-[14px] text-[var(--tl-fg)]",
+  panel: "tl-panel tl-pop pointer-events-auto flex w-full max-w-md items-center gap-2 p-2",
+  field: "h-11 min-w-0 flex-1 rounded-xl bg-[var(--tl-well)] px-3 text-[14px] text-[var(--tl-fg)]",
+  dismiss:
+    "grid h-11 w-11 flex-none place-items-center rounded-xl text-[var(--tl-muted)] transition-[color,background-color] hover:bg-[color-mix(in_srgb,var(--tl-fg)_8%,transparent)] hover:text-[var(--tl-fg)]",
+};
+
+/**
  * Copying a share link, wherever its button lives. The confirmation and the manual
  * fallback float at the bottom of the screen, so they read the same for every button;
- * a new `resetKey` (the links changed) clears both.
+ * a new `resetKey` (the links changed) clears both. They are drawn with `classes`, the
+ * house look's unless the caller passes the set of another look.
  */
-export function useShareLink(resetKey: string) {
+export function useShareLink(resetKey: string, classes: ShareFeedbackClasses = HOUSE_FEEDBACK) {
   const [message, setMessage] = useState("");
   const [manualUrl, setManualUrl] = useState<string | null>(null);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,31 +91,21 @@ export function useShareLink(resetKey: string) {
   const feedback: ReactNode = (
     <div className="pointer-events-none fixed inset-x-4 bottom-6 z-20 flex flex-col items-center gap-2">
       <div role="status" aria-atomic="true" className="flex max-w-full justify-center">
-        {message && (
-          <span className="max-w-full rounded-pill border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-center text-sm text-text-primary shadow-lg">
-            {message}
-          </span>
-        )}
+        {message && <span className={classes.message}>{message}</span>}
       </div>
       {manualUrl && (
-        <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 shadow-lg">
+        <div className={classes.panel}>
           <input
             ref={manualInput}
             aria-label="分享連結"
             readOnly
             value={manualUrl}
             onFocus={(event) => event.target.select()}
-            className="min-w-0 flex-1 rounded-xl bg-[var(--bg-surface-muted)] px-3 py-2 text-sm text-text-primary"
+            className={classes.field}
           />
-          {/* The recap puts its own focus outline on everything inside its night look, so there it takes this button's ring off by the
-              attribute (globals.css). Nothing else reads it: on the rest of the site the button looks as it always did. */}
-          <button
-            type="button"
-            aria-label="關閉分享連結"
-            data-share-dismiss
-            onClick={dismiss}
-            className="grid h-9 w-9 flex-none place-items-center rounded-xl text-text-secondary hover:bg-[var(--bg-popover-hover)] hover:text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink"
-          >
+          {/* The attribute is for the recap's night, which puts its own focus outline on everything in it: where the set of the recap gives the button a ring of its own, the
+              night's rules find the button by the attribute and take that ring off (globals.css). Nothing on the timeline's page reads it. */}
+          <button type="button" aria-label="關閉分享連結" data-share-dismiss onClick={dismiss} className={classes.dismiss}>
             <X size={16} strokeWidth={2.4} aria-hidden />
           </button>
         </div>

@@ -7,6 +7,7 @@ import RecapDeck from "@/app/components/recap/RecapDeck";
 import type { RecapContext } from "@/lib/recap/views/context";
 import { cardViews } from "@/lib/recap/views/labels";
 import { NAME_22, monthDocument, recapContext, twitch, yearDocument } from "../fixtures/recap";
+import { expectNightFeedback } from "./night-feedback";
 
 // The share panel draws an image when it opens, with an engine that needs a real browser: here it draws a blob at once.
 vi.mock("@/lib/recap/share-image", async (importOriginal) => ({
@@ -1058,6 +1059,43 @@ describe("sharing from the deck", () => {
     expect(toast.closest(".recap-night-scope")).not.toBeNull();
     expect(toast.closest("main")).toBeNull();
     expect(screen.getByRole("status").closest(".recap-night-scope")).not.toBeNull();
+  });
+
+  // The hook draws the timeline's feedback unless it is told how to draw another, and the recap, which stays as it was when the timeline was redrawn (site redesign §17), tells it:
+  // the copy toast and the field that shows the link are the night's own, with the classes that they have always had, and none of the timeline's.
+  it("draws the copy toast of the summary in the night's own look, and not in the timeline's", async () => {
+    const user = userEvent.setup();
+    clipboard();
+    const { scroller } = renderDeck();
+    scrollToCard(scroller, YEAR_LAST);
+    await user.click(screen.getByRole("button", { name: "複製連結" }));
+    const toast = await screen.findByText("已複製分享連結");
+    expectNightFeedback("message", toast);
+    expect(toast.closest(".tl-page")).toBeNull();
+  });
+
+  it("shows the link to copy by hand of the summary in the night's own look too, with the field and the button that the recap has always had", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn(async () => { throw new DOMException("denied", "NotAllowedError"); }) },
+    });
+    const { scroller } = renderDeck();
+    scrollToCard(scroller, YEAR_LAST);
+    await user.click(screen.getByRole("button", { name: "複製連結" }));
+    const field = await screen.findByRole("textbox", { name: "分享連結" });
+    const panel = field.parentElement!;
+    const dismiss = within(panel).getByRole("button", { name: "關閉分享連結" });
+    // They stand in the night's scope, outside the column and outside the timeline's page, and each part has the classes that it has always had.
+    expect(panel.closest(".recap-night-scope")).not.toBeNull();
+    expect(panel.closest("main")).toBeNull();
+    expect(panel.closest(".tl-page")).toBeNull();
+    expectNightFeedback("message", screen.getByText("請手動複製分享連結"));
+    expectNightFeedback("panel", panel);
+    expectNightFeedback("field", field);
+    expectNightFeedback("dismiss", dismiss);
+    // The night's rules take the button's own ring off by this attribute, and leave the night's outline as the one ring.
+    expect(dismiss).toHaveAttribute("data-share-dismiss");
   });
 
   it("has the night's scope on the page the whole time, so that nothing of it is drawn anew when the panel or the toast comes", () => {
