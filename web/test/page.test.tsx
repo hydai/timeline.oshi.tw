@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
 import Home from "@/app/page";
 import TimelinePage from "@/app/components/TimelinePage";
+import TimelineLoading from "@/app/components/TimelineLoading";
 import type { Snapshot, SnapshotStream } from "@/lib/types";
 import { taipeiDayKey } from "@/lib/time";
 import fixture from "./fixtures/snapshot.json";
@@ -40,6 +41,12 @@ const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
  */
 const todayTaipei = () => `${taipeiDayKey(new Date().toISOString())}T02:00:00Z`;
 
+/**
+ * The paragraph whose text, all of it, is `text`. A sentence with a number in it is set in several spans, so that no one text node holds the whole of it
+ * and `getByText` with the sentence finds nothing; the text of the paragraph is what a reader reads.
+ */
+const sentence = (text: string) => (_: string, element: Element | null) => element?.tagName === "P" && element.textContent === text;
+
 /** The VTuber picker's trigger; its name carries the current selection. */
 const pickerTrigger = () => screen.getByRole("button", { name: /^VTuber 篩選/ });
 async function openPicker() {
@@ -57,6 +64,15 @@ async function searchFor(text: string) {
   await openPicker();
   await userEvent.type(screen.getByLabelText("搜尋 VTuber"), text);
 }
+/**
+ * The name card's h1, once the card is drawn. Before it the page's one h1 is read and not seen (`sr-only`) and already has the VTuber's name, so a heading that is found by its
+ * name is the card's only when it is not that one.
+ */
+const nameCardHeading = (name: string) => waitFor(() => {
+  const heading = screen.getByRole("heading", { level: 1, name });
+  expect(heading).not.toHaveClass("sr-only");
+  return heading;
+});
 
 const filterFixture = {
   version: "1.0.0",
@@ -249,7 +265,7 @@ describe("Home page", () => {
       stubSnapshot();
       window.history.replaceState(null, "", `/?channel=${id}`);
       render(<TimelinePage looks={{ names: { [id]: "測試用名字" }, palettes: {}, font: null }} />);
-      const name = await screen.findByRole("heading", { level: 1, name: "測試用名字" });
+      const name = await nameCardHeading("測試用名字");
       expect(name.nextElementSibling).toHaveTextContent(channelProfiles[id]!.name);
       // The registry's name is that title and no other word of the page.
       expect(screen.getAllByText(channelProfiles[id]!.name)).toHaveLength(1);
@@ -259,7 +275,7 @@ describe("Home page", () => {
       stubSnapshot();
       window.history.replaceState(null, "", `/?channel=${id}`);
       render(<TimelinePage looks={{ names: {}, palettes: {}, font: null }} />);
-      const name = await screen.findByRole("heading", { level: 1, name: channelProfiles[id]!.name });
+      const name = await nameCardHeading(channelProfiles[id]!.name);
       expect(name.nextElementSibling).toBeNull();
       expect(screen.getAllByText(channelProfiles[id]!.name)).toHaveLength(1);
     });
@@ -541,7 +557,7 @@ describe("Home page", () => {
       clockAt("2026-12-15T20:30:00+08:00");
       window.history.replaceState(null, "", path);
       render(<TimelinePage looks={looks} />);
-      return screen.findByRole("heading", { level: 1, name });
+      return nameCardHeading(name);
     };
     /**
      * The data host with the archive's index held back until the returned function is called. It is let go when the test ends, whatever the test's end: the page
@@ -593,13 +609,83 @@ describe("Home page", () => {
       expect(numbers.compareDocumentPosition(pickerTrigger()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    // The one h1 of the page is the name card's, and the card is drawn with the data. Until it is, when the data cannot be had, and where the VTuber is not known, an h1 that is read and not
+    // seen is in its place, and it goes when the card comes, so that the page has one h1 all the way: the VTuber's name where the page has it, and the site's name where it does not.
+    describe("its heading where there is no name card", () => {
+      /** Each h1 of the page, as its words and whether it is read and not seen. */
+      const headings = () => screen.getAllByRole("heading", { level: 1 }).map((heading) => [heading.textContent, heading.classList.contains("sr-only")]);
+
+      it("is the VTuber's name while the page loads, and the card's when it is drawn", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        onTestFinished(() => release());
+        stubFetch({
+          [SNAPSHOT_URL]: () => gate.then(json(snapshot)),
+          [INDEX_URL]: json(archiveIndex()),
+          [monthUrl(THIS_MONTH)]: december(),
+          [monthUrl("2026-11")]: november(),
+        });
+        window.history.replaceState(null, "", "/?channel=c01");
+        render(<TimelinePage looks={looks} />);
+
+        expect(screen.getByText("載入中…")).toBeInTheDocument();
+        expect(headings()).toEqual([["測試用名字", true]]);
+
+        await act(async () => { release(); });
+        await screen.findByText("Test Ch. c01");
+        expect(headings()).toEqual([["測試用名字", false]]);
+      });
+
+      it("is there when the data cannot be had", async () => {
+        vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
+        window.history.replaceState(null, "", "/?channel=c01");
+        render(<TimelinePage looks={looks} />);
+
+        await screen.findByText("載入失敗，請稍後再試。");
+        expect(headings()).toEqual([["測試用名字", true]]);
+      });
+
+      it("is the site's name where the VTuber is not known, since the page has no name to give them", async () => {
+        serve();
+        window.history.replaceState(null, "", "/?channel=c03");
+        render(<TimelinePage looks={looks} />);
+
+        await screen.findByText(/找不到這個 VTuber/);
+        expect(headings()).toEqual([["timeline.oshi.tw", true]]);
+      });
+
+      it("is the registry's name for a VTuber that no recap names, which is the name that the exported page says", () => {
+        const [id] = Object.keys(channelProfiles);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        onTestFinished(() => release());
+        vi.stubGlobal("fetch", vi.fn(() => gate.then(() => new Response("no", { status: 500 }))));
+        window.history.replaceState(null, "", channelPath(id!)!);
+        render(<TimelinePage channelId={id} name={channelProfiles[id!]!.name} looks={{ names: {}, palettes: {}, font: null }} />);
+
+        expect(headings()).toEqual([[channelProfiles[id!]!.name, true]]);
+      });
+
+      it("is the home page's own, its wordmark, where no VTuber is picked: the page has no other", () => {
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        onTestFinished(() => release());
+        vi.stubGlobal("fetch", vi.fn(() => gate.then(() => new Response("no", { status: 500 }))));
+        render(<TimelinePage looks={looks} />);
+
+        expect(screen.getByText("載入中…")).toBeInTheDocument();
+        expect(headings()).toEqual([["timeline.oshi.tw", false]]);
+      });
+    });
+
     it("counts the numbers of the VTuber who is chosen, and those of the next one when another is chosen", async () => {
       serve();
       await open();
       await waitFor(() => expect(tiles()[1]).toEqual(["2", "場", "接下來"]));
 
       await pickVTuber("c02");
-      const other = await screen.findByRole("heading", { level: 1, name: "c02" });
+      const other = await nameCardHeading("c02");
       expect(other.parentElement).toHaveTextContent("直播中 · 20 分");
       // c02 has one stream to come and no debut that the archive knows, so there are two tiles: the days, and the streams to come. Their days are the 2nd, from
       // the file of this month that the page has read already, the 10th and today.
@@ -1511,6 +1597,198 @@ describe("Home page", () => {
     });
   });
 
+  // The boxes that the page says its states in (site redesign §7.9): loading, an error, nothing found, a VTuber that is not known, a month that is not there, and history
+  // that is waited for or cannot be had. Each is a panel of the page's look with the block of a card behind it and its words in the quiet colour, and each button in
+  // one is the page's pill. The old look of the site's boxes was `.glass`, and the filter bar's was `.glass-toolbar`: the timeline draws none of it.
+  describe("the states of the page", () => {
+    const INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
+    /** A state's box: the panel of the page, in the page's quiet colour, with only layout beside it. */
+    const noteOf = (words: Parameters<typeof screen.getByText>[0]) => {
+      const box = screen.getByText(words).closest("[role='status']") as HTMLElement;
+      expect(box).toHaveClass("tl-panel", "tl-block", "text-[var(--tl-muted)]");
+      // The panel's rules are in no layer: colour, border, radius and shadow are not asked for beside them, and none of them is the glass.
+      expect(box.className).not.toMatch(/\b(?:bg|border|rounded|shadow)-|glass|text-text-/);
+      return box;
+    };
+    /** A button of a state: the page's pill, which has the look and the 44 px, whose ring the page draws and whose colours do not fade. */
+    const pillOf = (name: string) => {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveClass("tl-pill-button");
+      expect(button.className).not.toMatch(/\b(?:bg|border|rounded|shadow)-|glass|text-text-|focus-visible|ring-|outline-|\btransition-(?:colors|all)\b/);
+      return button;
+    };
+    const noGlass = (container: HTMLElement) => {
+      // Something of the page is there to be looked at, and none of it is drawn in the old look.
+      expect(container.querySelector(".tl-page")).not.toBeNull();
+      expect(container.querySelectorAll(".glass, .glass-toolbar")).toHaveLength(0);
+    };
+
+    it("draws no part of the timeline in the old glass", async () => {
+      // The error, with its retry.
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
+      const failed = render(<Home />);
+      await screen.findByText("載入失敗，請稍後再試。");
+      noteOf("載入失敗，請稍後再試。");
+      pillOf("重試");
+      noGlass(failed.container);
+      failed.unmount();
+
+      // Nothing found, with its two ways out.
+      localStorage.clear();
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })));
+      window.history.replaceState(null, "", "/?q=zzzznotarealname&type=upcoming");
+      const empty = render(<Home />);
+      await screen.findByText("目前沒有符合的直播動態");
+      const emptyBox = noteOf("目前沒有符合的直播動態");
+      pillOf("改看全部類型");
+      pillOf("改看所有 VTuber");
+      // The moon and the words are what they were.
+      expect(emptyBox).toHaveTextContent("🌙");
+      noGlass(empty.container);
+      empty.unmount();
+
+      // A VTuber that is not known.
+      localStorage.clear();
+      stubArchive();
+      window.history.replaceState(null, "", "/?channel=unknown");
+      const unknown = render(<Home />);
+      await screen.findByText(/找不到這個 VTuber/);
+      noteOf(/找不到這個 VTuber/);
+      pillOf("查看全部 VTuber");
+      noGlass(unknown.container);
+      unknown.unmount();
+
+      // A month that is not there.
+      localStorage.clear();
+      stubArchive();
+      window.history.replaceState(null, "", "/?channel=channel-mizuki&type=recent&month=2026-06");
+      const missing = render(<Home />);
+      await screen.findByText(sentence("2026 年 6 月 沒有符合篩選的封存。"));
+      noteOf(sentence("2026 年 6 月 沒有符合篩選的封存。"));
+      pillOf("查看最新月份");
+      noGlass(missing.container);
+      missing.unmount();
+
+      // History that cannot be had: the archive's index is not answered, and a month's file is not, and each has the box and the button of the footer.
+      localStorage.clear();
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input).endsWith("/archive/index.json")
+        ? new Response("no", { status: 500 }) : new Response(JSON.stringify(typeFilterFixture), { status: 200 })));
+      window.history.replaceState(null, "", "/?type=recent");
+      const noIndex = render(<Home />);
+      await screen.findByText("歷史紀錄暫時無法載入，請稍後重試。");
+      noteOf("歷史紀錄暫時無法載入，請稍後重試。");
+      pillOf("重試讀取封存");
+      noGlass(noIndex.container);
+      noIndex.unmount();
+
+      localStorage.clear();
+      const fetchMock = stubArchive();
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input) => String(input).endsWith("/archive/2026-07.json") ? new Response("no", { status: 500 }) : served(input));
+      window.history.replaceState(null, "", "/");
+      const noMonth = render(<Home />);
+      await screen.findByText("歷史紀錄暫時無法載入，請稍後重試。");
+      noteOf("歷史紀錄暫時無法載入，請稍後重試。");
+      pillOf("重新載入這個月");
+      noGlass(noMonth.container);
+      noMonth.unmount();
+
+      // History that is waited for, and a page that is. Both are held until the test ends, whatever its end: a request that is still out is kept for the next test to share.
+      localStorage.clear();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      onTestFinished(() => release());
+      stubFetch({
+        [SNAPSHOT_URL]: json(typeFilterFixture),
+        [INDEX_URL]: () => gate.then(() => new Response(JSON.stringify({ version: "1.0.0", generated_at: "2026-07-21T19:00:00Z", months: [] }))),
+      });
+      window.history.replaceState(null, "", "/");
+      const waiting = render(<Home />);
+      await screen.findByText("正在讀取歷史紀錄…");
+      noteOf("正在讀取歷史紀錄…");
+      noGlass(waiting.container);
+      waiting.unmount();
+
+      localStorage.clear();
+      vi.stubGlobal("fetch", vi.fn(() => gate.then(() => new Response("no", { status: 500 }))));
+      const loading = render(<Home />);
+      noteOf("載入中…");
+      noGlass(loading.container);
+    });
+
+    it("draws the loading of the page's first paint in the same box, with its words", () => {
+      const named = render(<TimelineLoading name="測試用名字" />);
+      const box = named.container.querySelector("[role='status']");
+      expect(box).toHaveClass("tl-panel", "tl-block", "text-[var(--tl-muted)]");
+      expect(box).toHaveTextContent("正在載入 測試用名字 的直播時間軸…");
+      expect(named.container.querySelectorAll(".glass")).toHaveLength(0);
+      named.unmount();
+
+      const unnamed = render(<TimelineLoading />);
+      expect(unnamed.container.firstElementChild).toHaveClass("tl-panel", "tl-block", "text-[var(--tl-muted)]");
+      expect(unnamed.container.firstElementChild).toHaveTextContent("載入中…");
+      expect(unnamed.container.firstElementChild).toHaveAttribute("role", "status");
+    });
+
+    // The page that is exported for a VTuber is this loading and the top bar, and it is what a reader or a crawler has before the data comes: it has the VTuber's name as its one h1, read and
+    // not seen, which the name card takes over. The home page's has none of its own, since the wordmark of its top bar is its heading.
+    it("is the heading of a VTuber's page in the exported HTML, where the name card is not yet, and the home page's has none", () => {
+      const named = render(<TimelineLoading name="測試用名字" />);
+      const heading = screen.getByRole("heading", { level: 1 });
+      expect(heading).toHaveTextContent("測試用名字");
+      expect(heading).toHaveClass("sr-only");
+      // The heading comes before the words of the loading, as the page's heading comes first.
+      expect(heading.compareDocumentPosition(named.container.querySelector("[role='status']")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(renderToString(<TimelineLoading name="測試用名字" />).match(/<h1\b/g)).toHaveLength(1);
+      named.unmount();
+
+      render(<TimelineLoading />);
+      expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+      expect(renderToString(<TimelineLoading />)).not.toContain("<h1");
+    });
+
+    it("draws the footer of history in the page's own colours, with its buttons as the page's pill", async () => {
+      stubArchive();
+      window.history.replaceState(null, "", "/");
+      render(<Home />);
+
+      // The older month is a button that the footer offers, and the footer says what it says in the page's quiet colour: the old look's slate would be 4.4:1 on the paper.
+      const older = await screen.findByRole("button", { name: "看更早的 2026 年 6 月" });
+      expect(older).toHaveClass("tl-pill-button");
+      expect(older.className).not.toMatch(/\bopacity-|glass|focus-visible|ring-|outline-|\btransition-(?:colors|all)\b/);
+      // While the month that it names is being read the button is disabled: it keeps its words legible and shows that it waits with the cursor, and not with an opacity.
+      expect(older).toHaveClass("disabled:cursor-wait");
+      const footer = older.parentElement!;
+      expect(footer).toHaveClass("text-[var(--tl-muted)]");
+      expect(footer.className).not.toMatch(/text-text-/);
+    });
+
+    it("draws the notice of a failed refresh as the same kind of box, with its retry as the pill", async () => {
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      let page: ReturnType<typeof render> | undefined;
+      try {
+        const fetchMock = stubArchive();
+        window.history.replaceState(null, "", "/?type=upcoming");
+        page = render(<Home />);
+        await waitFor(() => expect(screen.getByText("稍後預定直播")).toBeInTheDocument());
+
+        // The next refresh fails: what the page has stays, and it says so.
+        fetchMock.mockRejectedValue(new Error("offline"));
+        clock.mockReturnValue(now + 60_000);
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+
+        const box = noteOf("資料更新失敗，暫時顯示上次載入的資料。");
+        expect(within(box).getByRole("button", { name: "重試更新" })).toBe(pillOf("重試更新"));
+        expect(screen.getByText("稍後預定直播")).toBeInTheDocument();
+      } finally {
+        page?.unmount();
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("loads archive history even when recent snapshot streams already match the selected channel", async () => {
     const fetchMock = stubArchive({ ...typeFilterFixture, live: [], upcoming: [], milestones: [] });
     window.history.replaceState(null, "", "/?channel=channel-mizuki");
@@ -1884,7 +2162,8 @@ describe("Home page", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "已完成直播" }));
 
-    await waitFor(() => expect(screen.getByText(/^共 1 場/)).toBeInTheDocument());
+    // The total is set with its numbers in Nunito, so that its words are in several spans: it is the span that has them all.
+    await waitFor(() => expect(screen.getByText((_, element) => element?.tagName === "SPAN" && /^共 1 場/.test(element.textContent ?? ""))).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "2026 年 7 月" })).toHaveTextContent("1 場");
     expect(screen.getByRole("button", { name: "2026 年 6 月" })).toBeDisabled();
   });
@@ -2130,7 +2409,7 @@ describe("Home page", () => {
     const fetchMock = stubArchive();
     window.history.replaceState(null, "", "/?channel=channel-mizuki&type=recent&month=2026-06");
     render(<Home />);
-    await waitFor(() => expect(screen.getByText("2026 年 6 月 沒有符合篩選的封存。")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(sentence("2026 年 6 月 沒有符合篩選的封存。"))).toBeInTheDocument());
     expect(monthRequests(fetchMock, "2026-06")).toBe(0);
     expect(monthRequests(fetchMock, "2026-07")).toBe(0);
     act(() => window.history.replaceState(null, "", "/?type=recent&month=2026-99"));

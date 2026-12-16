@@ -71,6 +71,14 @@ const NO_FACES: BannerFace[] = [];
 const PICKER_FACES = 3;
 
 /**
+ * A note of the page (site redesign §7.9): a message in a panel with the block of a card behind it, in the quiet colour, which is legible on the card in every look. The panel's
+ * rules are in no layer, so what is put beside these classes is room and layout, and its words are the ones that the old boxes had.
+ */
+const NOTE = "tl-panel tl-block text-center text-[14px] text-balance text-[var(--tl-muted)]";
+/** A button in a note, under history or after a section: the page's pill, with the room that its words need. */
+const PILL = "tl-pill-button px-5";
+
+/**
  * `recapIndex` is the published recaps as the build knew them, which a page is given thinned to what its entry point reads (lib/recap/entries.ts).
  * The data host may know more by the time the page is open: a recap published since the build, or one that a VTuber has had taken down. So after
  * mount it is asked, and what it answers replaces what the build knew. When it cannot be asked the build's index stands, and nothing is said of
@@ -162,10 +170,10 @@ export default function TimelinePage({ name, channelId, recapIndex: builtRecapIn
         <div className="mx-auto max-w-[760px] px-4 pb-6">
           <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} page={selectedId ? "vtuber" : "home"} />
           {snap && error && (
-            <p role="status" className="mb-3 text-xs text-text-secondary">
-              資料更新失敗，暫時顯示上次載入的資料。
-              <button type="button" onClick={() => load(true)} className="ml-2 underline">重試更新</button>
-            </p>
+            <div role="status" className={`${NOTE} mb-3 px-4 py-3`}>
+              <p>資料更新失敗，暫時顯示上次載入的資料。</p>
+              <button type="button" onClick={() => load(true)} className={`${PILL} mt-2`}>重試更新</button>
+            </div>
           )}
           {/* Only URL-dependent content waits for search params; the shell and home
               link remain in the exported HTML, before any JavaScript has run. */}
@@ -420,6 +428,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
         group: null, nationality: null, youtube_subs: null, twvtuber_id: null,
       })
     : null;
+  // The page's one h1 is the name card's, and the card is drawn with the data. Until it is, while the data is awaited, when it could not be had, and where the VTuber is not known,
+  // an h1 that is read and not seen is in its place, and it goes when the card comes. It is the VTuber's name where the page has it, which is the recap's and then the registry's,
+  // as the exported page says it, and the site's name where it does not. The top bar of a VTuber's page has no heading, and the home page's is its wordmark.
+  const standInHeading = selectedChannelId && !(snap && selectedChannel)
+    ? (Object.hasOwn(names, selectedChannelId) && names[selectedChannelId]) || registered?.name || "timeline.oshi.tw"
+    : null;
   const channelInArchive = selectedChannelId && archiveIndex?.months.some((month) =>
     Object.hasOwn(month.by_channel ?? {}, selectedChannelId));
   const unknownChannel = Boolean(selectedChannelId && snap && archiveIndex && !selectedChannel && !channelInArchive);
@@ -483,26 +497,26 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
 
   const clearWho = () => refilter({ query: "", selectedGroup: null, selectedChannelId: null });
   const whoFiltered = Boolean(query || selectedGroup || selectedChannelId);
-  const emptyAction = "rounded-pill bg-[var(--bg-surface-muted)] px-4 py-2 text-sm font-semibold text-text-primary hover:bg-[var(--bg-popover-hover)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink";
   // A dead end names its own way out: loosen whichever filter is doing the narrowing.
   const emptyActions = selectedKind || whoFiltered ? (
     <>
       {selectedKind && (
-        <button type="button" className={emptyAction} onClick={() => refilter({ selectedKind: null })}>改看全部類型</button>
+        <button type="button" className={PILL} onClick={() => refilter({ selectedKind: null })}>改看全部類型</button>
       )}
-      {whoFiltered && <button type="button" className={emptyAction} onClick={clearWho}>改看所有 VTuber</button>}
+      {whoFiltered && <button type="button" className={PILL} onClick={clearWho}>改看所有 VTuber</button>}
     </>
   ) : undefined;
 
   return (
     <>
+        {standInHeading && <h1 className="sr-only">{standInHeading}</h1>}
         {!snap && error ? (
-          <div role="status" aria-live="polite" className="glass mx-auto max-w-2xl rounded-2xl p-6 text-center text-text-secondary">
+          <div role="status" aria-live="polite" className={`${NOTE} mx-auto max-w-2xl p-6`}>
             <p>載入失敗，請稍後再試。</p>
-            <button type="button" onClick={() => load(true)} className="glass mt-3 rounded-pill px-4 py-1 text-sm text-text-secondary">重試</button>
+            <button type="button" onClick={() => load(true)} className={`${PILL} mt-3`}>重試</button>
           </div>
         ) : !snap ? (
-          <div role="status" aria-live="polite" className="glass mx-auto max-w-2xl rounded-2xl p-6 text-center text-text-secondary">載入中…</div>
+          <div role="status" aria-live="polite" className={`${NOTE} mx-auto max-w-2xl p-6`}>載入中…</div>
         ) : (
           <div className="min-w-0">
             {banner && <RecapBanner key={banner.year} year={banner.year} choices={bannerChoices} />}
@@ -627,7 +641,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                     <button
                       type="button"
                       onClick={() => refilter({ selectedKind: "upcoming" })}
-                      className="tl-pill inline-flex h-11 items-center gap-1.5 px-5 text-[14px]"
+                      className={PILL}
                     >
                       <NumberText text={`看之後的 ${windowed.moreCount} 場`} />
                       <ChevronRight size={16} strokeWidth={2.2} aria-hidden />
@@ -639,23 +653,23 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
             {/* What the filter leaves of history, with the way to the months before it. 直播中 and 預定 have none, so the box that holds it has no space of its own there. */}
             <div ref={railRef} className={["scroll-mt-20", historyKind || unknownChannel ? (selectedKind === null ? "mt-7" : "mt-5") : ""].filter(Boolean).join(" ")}>
               {unknownChannel ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   <p>找不到這個 VTuber，連結中的頻道可能尚未收錄。</p>
-                  <button type="button" className="mt-3 rounded-pill px-4 py-2 font-semibold text-text-primary" onClick={() => update({ selectedChannelId: null })}>查看全部 VTuber</button>
+                  <button type="button" className={`${PILL} mt-3`} onClick={() => update({ selectedChannelId: null })}>查看全部 VTuber</button>
                 </div>
               ) : monthUnavailable ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   <p>{pickedMonth && isArchiveMonth(pickedMonth)
-                    ? `${formatArchiveMonth(pickedMonth)} 沒有符合篩選的封存。`
+                    ? <NumberText text={`${formatArchiveMonth(pickedMonth)} 沒有符合篩選的封存。`} />
                     : "連結中的月份格式無效，請重新選擇月份。"}</p>
-                  <button type="button" className="mt-3 rounded-pill px-4 py-2 font-semibold text-text-primary" onClick={() => update({ month: null })}>查看最新月份</button>
+                  <button type="button" className={`${PILL} mt-3`} onClick={() => update({ month: null })}>查看最新月份</button>
                 </div>
               ) : waitingForHistory ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   正在讀取歷史紀錄…
                 </div>
               ) : historyKind && ((monthError && !archiveData) || (!archiveIndex && archiveError)) ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   歷史紀錄暫時無法載入，請稍後重試。
                 </div>
               ) : historyKind && !(items.length === 0 && (currentItems.length > 0 || upcomingMilestones.length > 0)) && (
@@ -678,13 +692,13 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 )
               )}
               {historyKind && !monthUnavailable && !unknownChannel && (
-                <div className="mt-5 flex flex-col items-center gap-2 text-center text-xs text-text-secondary" aria-live="polite">
+                <div className="mt-5 flex flex-col items-center gap-2 text-center text-xs text-[var(--tl-muted)]" aria-live="polite">
                   {!scopedNavIndex && !archiveError && <span>正在讀取永久封存…</span>}
                   {selectedKind === null && monthError && (
                     <button
                       type="button"
                       onClick={() => setMonthRetry((attempt) => attempt + 1)}
-                      className="glass rounded-pill px-4 py-2 text-sm font-semibold text-text-primary"
+                      className={PILL}
                     >
                       重新載入這個月
                     </button>
@@ -693,7 +707,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                     <button
                       type="button"
                       onClick={() => load(true)}
-                      className="glass rounded-pill px-4 py-2 text-sm font-semibold text-text-primary"
+                      className={PILL}
                     >
                       重試讀取封存
                     </button>
@@ -709,9 +723,9 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                       type="button"
                       onClick={() => goToMonth(olderMonth)}
                       disabled={archiveLoading}
-                      className="glass rounded-pill px-4 py-2 text-sm font-semibold text-text-primary disabled:cursor-wait disabled:opacity-60"
+                      className={`${PILL} disabled:cursor-wait`}
                     >
-                      看更早的 {formatArchiveMonth(olderMonth)}
+                      <NumberText text={`看更早的 ${formatArchiveMonth(olderMonth)}`} />
                     </button>
                   )}
                   {scopedNavIndex && historyTotal > 0 && !olderMonth && (

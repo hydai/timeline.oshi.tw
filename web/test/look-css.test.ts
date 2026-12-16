@@ -331,10 +331,6 @@ describe("the rail and its stickers, in globals.css", () => {
       expect(propertyOf(selector, "transition")).toBeUndefined();
     }
   });
-
-  it("gives a pill the colour of a card, the look's line round it and half its 44 px of radius", () => {
-    expect(declarationsOf(".tl-pill")).toBe("background-color: var(--tl-card); border: 1.5px solid var(--tl-line); border-radius: 22px; color: var(--tl-fg);");
-  });
 });
 
 // The filter bar (site redesign §7.3) and what opens from it. The bar, the picker's panel and the share menu are panels, and each says what is its own on
@@ -352,6 +348,14 @@ describe("the filter bar and what opens from it, in globals.css", () => {
 
   it("gives what floats over the page, the picker's panel and the share menu, the block of a card, 4 px right and down", () => {
     expect(declarationsOf(".tl-panel.tl-pop")).toBe("box-shadow: 4px 4px 0 var(--tl-card-shadow);");
+  });
+
+  // The notes of the page, its message boxes and the archive navigator, stand on the page and are no more than a card, so they have the card's block as well. It is the one
+  // look under two names, which say where the panel is, and so it is one rule: a second copy of the declarations would be a second place to change it.
+  it("gives what stands on the page, the notes and the archive navigator, the same block, from the one rule", () => {
+    expect(declarationsOf(".tl-panel.tl-block")).toBe("box-shadow: 4px 4px 0 var(--tl-card-shadow);");
+    expect(allDeclarationsOf(".tl-panel.tl-block")).toEqual(allDeclarationsOf(".tl-panel.tl-pop"));
+    expect(allDeclarationsOf(".tl-panel.tl-block")).toHaveLength(1);
   });
 
   it("rounds the picker's panel at its top corners only, on the screens that make it a sheet and no others", () => {
@@ -487,5 +491,120 @@ describe("the recap banner, in globals.css", () => {
     expect(propertyOf(".tl-banner-face::after", "background-color")).toBe("color-mix(in srgb, var(--recap-on-base) 85%, transparent)");
     // A face is the same in dark: the base of a VTuber is a shape, and it stands on the deep of the banner as it stands on the light.
     expect(allDeclarationsOf("html.dark .tl-banner-face")).toEqual([]);
+  });
+});
+
+// The pill button (site redesign §7.9): the look of the button in a note or under history, and of 「看之後的 N 場」, which is where the pill stood before. The
+// mockup draws it as a white pill with a thin line, 44 px high, its words at 14 px, and a chevron after them where it has one.
+describe("the pill button, in globals.css", () => {
+  it("is the card's colour with the look's line round it, the page's ink at 14 px, at least 44 px high, and a full round", () => {
+    expect(declarationsOf(".tl-pill-button")).toBe(
+      "display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; background-color: var(--tl-card); "
+      + "border: 1.5px solid var(--tl-line); border-radius: 999px; color: var(--tl-fg); font-size: 14px;",
+    );
+    // One rule for one look: the pill that stood here has no rule of its own, and nothing asks for it.
+    expect(allDeclarationsOf(".tl-pill")).toEqual([]);
+    expect(GLOBALS_CSS).not.toMatch(/\.tl-pill(?![\w-])/);
+  });
+
+  it("leaves its padding to the button, so that a button that needs less room can ask for it", () => {
+    // The rule is in no layer, so a padding in it could not be changed by a utility beside it.
+    expect(propertyOf(".tl-pill-button", "padding")).toBeUndefined();
+    expect(propertyOf(".tl-pill-button", "width")).toBeUndefined();
+  });
+
+  it("tints under a pointer that hovers, with the page's ink at 6% of the card, and has no fade", () => {
+    expect(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow")).toBe("inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent)");
+    // The tint is inside the query of a pointer that hovers, as a Tailwind hover utility is: a tap on a phone is no hover and would leave the button tinted. It is a tint over
+    // the card, and not another colour for the button, so that the button is the card's colour where there is no pointer, and over the paper as well as over a panel.
+    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ condition: match[1]!, body: match[2]! }));
+    const tinting = queries.filter(({ body }) => body.includes(".tl-pill-button"));
+    expect(tinting).toHaveLength(1);
+    expect(tinting[0]!.condition.trim()).toBe("(hover: hover)");
+    const outside = GLOBALS_CSS.replace(/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+    expect(outside).not.toMatch(/\.tl-pill-button[^{]*:hover/);
+    // Nothing fades: `transition-colors` would take the outline's colour with it, and the ring of a focused control would fade in.
+    expect(propertyOf(".tl-pill-button", "transition")).toBeUndefined();
+    expect(propertyOf(".tl-pill-button:not(:disabled):hover", "transition")).toBeUndefined();
+  });
+
+  // A disabled button is no dimmer in its words than an enabled one: it has the quiet colour of the page on the colour of a well, which are legible together (the next
+  // test measures them), and no opacity, which would take the words below 4.5:1 on the light paper.
+  it("shows a disabled one in the quiet colour on a well, with no opacity", () => {
+    expect(declarationsOf(".tl-pill-button:disabled")).toBe("background-color: var(--tl-well); color: var(--tl-muted);");
+    expect(allDeclarationsOf(".tl-pill-button:disabled").join(" ")).not.toContain("opacity");
+  });
+});
+
+// The text of the notes and the buttons, which is the page's ink or its quiet colour on a card, on a well, on the paper, or on a filled control, in each of the four looks and
+// for the palette of every route. The palette checks measure a palette's own colours on its own light, soft and ink; this measures the colours that the look makes of them
+// where the notes and the buttons put them. `--tl-muted` on `--tl-card` is the one that a note is read in, and on the paper the one that the words under history are.
+describe("the text of a note and of a button, in every look", () => {
+  const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  const hexOf = (values: number[]) => `#${values.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  /** What a token of a look is, as a hex colour: a role of the palette, a colour written out as it is, and white or another colour with an alpha, laid over `under` as the page shows it. */
+  const colour = (value: string, palette: Palette, under?: string): string => {
+    const role = /^var\(--recap-([a-z]+)\)$/.exec(value)?.[1];
+    if (role) return palette[role as keyof Palette] as string;
+    const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
+    if (!rgba) return value;
+    const alpha = Number(rgba[4]);
+    const below = channels(under!);
+    return hexOf([rgba[1], rgba[2], rgba[3]].map((channel, at) => Number(channel) * alpha + below[at]! * (1 - alpha)));
+  };
+  const LOOKS: Array<{ name: string; selector: string; dark: boolean }> = [
+    { name: "the house, in light", selector: HOUSE, dark: false },
+    { name: "the house, in dark", selector: HOUSE_DARK, dark: true },
+    { name: "a VTuber, in light", selector: VTUBER, dark: false },
+    { name: "a VTuber, in dark", selector: VTUBER_DARK, dark: true },
+  ];
+
+  for (const { name, selector, dark } of LOOKS) {
+    it(`keeps the ink, the quiet colour and the filled control legible on a card, a well, the paper and the fill, in ${name}`, () => {
+      const tokens = customPropertiesOf(selector);
+      for (const palette of [VIVID, BRIGHT, PASTEL]) {
+        const card = colour(tokens["--tl-card"]!, palette);
+        expect(card, `${name} card`).toMatch(/^#[0-9A-F]{6}$/i);
+        // The well is the paper in light and the card with white at 7% over it in dark, as the page sets it (the rule is pinned above).
+        const well = dark ? hexOf(channels(card).map((value) => value * 0.93 + 255 * 0.07)) : colour(tokens["--tl-bg"]!, palette);
+        const label = `${name} on the palette of the ${palette.route} route`;
+
+        expect(contrastRatio(colour(tokens["--tl-fg"]!, palette), card), `${label}: ink on a card`).toBeGreaterThanOrEqual(7);
+        expect(contrastRatio(colour(tokens["--tl-muted"]!, palette, card), card), `${label}: quiet words on a card`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colour(tokens["--tl-muted"]!, palette, well), well), `${label}: quiet words on a well`).toBeGreaterThanOrEqual(4.5);
+        const paper = colour(tokens["--tl-bg"]!, palette);
+        expect(contrastRatio(colour(tokens["--tl-muted"]!, palette, paper), paper), `${label}: quiet words on the paper`).toBeGreaterThanOrEqual(4.5);
+        // The chosen month, and the other controls that the look fills.
+        expect(contrastRatio(colour(tokens["--tl-solid-fg"]!, palette), colour(tokens["--tl-solid-bg"]!, palette)), `${label}: words on a filled control`).toBeGreaterThanOrEqual(7);
+      }
+    });
+  }
+});
+
+// What the site's boxes were drawn in before the redesign: `.glass` for a box, `.glass-toolbar` for the filter bar and `.popover-surface` for what floats over the page.
+// The timeline draws none of them now. The first is still the look of the pages that were not redrawn, the not-found page and the recap's page about its method, and the
+// other two have no user left, so their rules and what only they read are gone.
+describe("the old look of the site's boxes, in globals.css", () => {
+  it("has no rule for what nothing draws any more: the filter bar's glass and the floating panel's surface, and the tokens that only they read", () => {
+    expect(GLOBALS_CSS).not.toMatch(/glass-toolbar|popover-surface/);
+    for (const token of ["--bg-popover-glass", "--border-popover", "--shadow-popover", "--highlight-popover"]) {
+      expect(GLOBALS_CSS, token).not.toContain(token);
+    }
+    // The wider rules that were written around the surface go with it: a block that is only about it has nothing left to say.
+    expect(GLOBALS_CSS).not.toMatch(/prefers-reduced-transparency/);
+  });
+
+  it("keeps the glass, with the two tokens that it reads, for the pages that are still drawn in it", () => {
+    expect(propertyOf(".glass", "background")).toBe("var(--bg-surface-glass)");
+    expect(propertyOf(".glass", "backdrop-filter")).toBe("blur(12px)");
+    expect(propertyOf(".glass", "border")).toBe("1px solid var(--border-glass)");
+    expect(customPropertiesOf(":root")["--bg-surface-glass"]).toBeDefined();
+    expect(customPropertiesOf(":root")["--border-glass"]).toBeDefined();
+    expect(customPropertiesOf("html.dark")["--bg-surface-glass"]).toBeDefined();
+  });
+
+  // A token that is still read by what is left is kept: the retry button of the recap's rules and the dismiss button of the recap's share feedback read this one, in the recap's own components.
+  it("keeps the hover colour that the recap's own buttons read", () => {
+    expect(customPropertiesOf(":root")["--bg-popover-hover"]).toBeDefined();
   });
 });

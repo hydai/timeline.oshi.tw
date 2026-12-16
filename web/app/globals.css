@@ -82,11 +82,7 @@ html {
   --bg-surface-glass: #FFFFFF66;
   --bg-surface-muted: #FFFFFF80;
 
-  --bg-popover-glass: rgba(255, 255, 255, 0.94);
   --bg-popover-hover: rgba(15, 23, 42, 0.06);
-  --border-popover: rgba(148, 163, 184, 0.35);
-  --shadow-popover: rgba(30, 41, 59, 0.18);
-  --highlight-popover: rgba(255, 255, 255, 0.90);
 
   --bg-accent-pink: #FDF2F8;
   --bg-accent-pink-muted: #FCE7F3;
@@ -140,11 +136,7 @@ html.dark,
   --bg-surface-glass: rgba(30, 31, 52, 0.60);
   --bg-surface-muted: rgba(45, 46, 72, 0.50);
 
-  --bg-popover-glass: rgba(26, 27, 46, 0.94);
   --bg-popover-hover: rgba(255, 255, 255, 0.08);
-  --border-popover: rgba(255, 255, 255, 0.18);
-  --shadow-popover: rgba(0, 0, 0, 0.45);
-  --highlight-popover: rgba(255, 255, 255, 0.08);
 
   --bg-accent-pink: rgba(244, 114, 182, 0.10);
   --bg-accent-pink-muted: rgba(244, 114, 182, 0.15);
@@ -180,53 +172,12 @@ body {
   min-height: 100vh;
 }
 
+/* The look of a box on the pages that the timeline's look does not reach, the not-found page and the recap's page about its method. The timeline draws nothing in it. */
 .glass {
   background: var(--bg-surface-glass);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-glass);
-}
-
-/* Keep the toolbar's blur on a separate layer so it does not become a
-   backdrop root that prevents its popovers from blurring the timeline. */
-.glass-toolbar {
-  border: 1px solid var(--border-glass);
-}
-
-.glass-toolbar::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--bg-surface-glass);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-/* The look of a floating panel; each panel sets its own size and scrolling. */
-.popover-surface {
-  /* A solid fallback keeps the menu legible in older in-app browsers. */
-  background: var(--bg-surface);
-  border: 1px solid var(--border-popover);
-  box-shadow: 0 16px 40px var(--shadow-popover), inset 0 1px 0 var(--highlight-popover);
-}
-
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .popover-surface {
-    background: var(--bg-popover-glass);
-    -webkit-backdrop-filter: blur(24px) saturate(1.25);
-    backdrop-filter: blur(24px) saturate(1.25);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .popover-surface {
-    background: var(--bg-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 
 /* The VTuber picker rises as a sheet on a phone and drops down elsewhere. */
@@ -768,8 +719,11 @@ html.dark .tl-page {
   box-shadow: 0 4px 0 var(--tl-card-shadow);
 }
 
-/* What floats over the page, the picker's panel and the share menu: the block of a card behind it, 4 px right and down. */
-.tl-panel.tl-pop {
+/* The block of a card behind a panel, 4 px right and down. What floats over the page, the picker's panel and the share menu, has it as `tl-pop`, and what stands on the page, a
+   note (a message of the page, with its buttons) and the archive navigator, has it as `tl-block`. It is the one look under two names, which say where the panel is, and so it is
+   one rule. */
+.tl-panel.tl-pop,
+.tl-panel.tl-block {
   box-shadow: 4px 4px 0 var(--tl-card-shadow);
 }
 
@@ -997,13 +951,37 @@ html.dark .tl-card-big {
   color: var(--tl-solid-fg);
 }
 
-/* A button in the shape of a pill, such as 「看之後的 N 場」: the colour of a card with the line of the look round it, and a radius of half its 44 px.
-   The rule is in no layer, so what is put beside it is its size and its layout. */
-.tl-pill {
+/* A button in the shape of a pill (site redesign §7.9), such as 「看之後的 N 場」 and the buttons of a note or of the history under the rail: the colour of a card with the line
+   of the look round it, the page's ink at 14 px, a full round, and 44 px high at least, which is the least that a thumb can be asked to hit. The rule is in no layer, so it beats
+   a colour, a border or a radius utility on the same element. What is put beside it is room and layout: its padding is the button's own, since a step of the archive navigator has
+   less room to give than 「看之後」 has. */
+.tl-pill-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
   background-color: var(--tl-card);
   border: 1.5px solid var(--tl-line);
-  border-radius: 22px;
+  border-radius: 999px;
   color: var(--tl-fg);
+  font-size: 14px;
+}
+
+/* A button that cannot be pressed now is no dimmer in its words than one that can: it is the quiet colour of the page on a well, which are legible together in every look, where an
+   opacity over the card would not be. The button says what it waits for with its cursor. */
+.tl-pill-button:disabled {
+  background-color: var(--tl-well);
+  color: var(--tl-muted);
+}
+
+/* Under a pointer that hovers (a tap on a phone is no hover, and would leave the button tinted) the button takes the page's ink at 6% over its colour. An inset shadow is drawn over
+   the background and under the words, so what is under the tint is the card's colour wherever the button stands, on the paper or in a panel. Nothing fades: a transition of the
+   colours would take the outline's with it, and the ring of a focused button would fade in. */
+@media (hover: hover) {
+  .tl-pill-button:not(:disabled):hover {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent);
+  }
 }
 
 /* The frame of a holo card (site redesign §9.1 and §9.5): the one that holds the picture on the name card of a VTuber's page, and the small one on the link to their
