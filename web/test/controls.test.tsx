@@ -89,8 +89,8 @@ function inLooks(palettes: ChannelPalettes) {
   return ({ children }: { children: ReactNode }) => <LooksContext.Provider value={{ ...NO_LOOKS, palettes }}>{children}</LooksContext.Provider>;
 }
 
-function renderPicker(overrides: Partial<VTuberPickerProps> = {}, palettes: ChannelPalettes = {}) {
-  const props: VTuberPickerProps = {
+function pickerProps(overrides: Partial<VTuberPickerProps> = {}): VTuberPickerProps {
+  return {
     query: "",
     onQueryChange: vi.fn(),
     groups,
@@ -106,6 +106,10 @@ function renderPicker(overrides: Partial<VTuberPickerProps> = {}, palettes: Chan
     liveFaces: [],
     ...overrides,
   };
+}
+
+function renderPicker(overrides: Partial<VTuberPickerProps> = {}, palettes: ChannelPalettes = {}) {
+  const props = pickerProps(overrides);
   const view = render(<VTuberPicker {...props} />, { wrapper: inLooks(palettes) });
   return { props, ...view };
 }
@@ -759,6 +763,26 @@ describe("CommandBar", () => {
     // The panel's and the bar's rules are in no layer: only layout is asked for beside them, and the glass is gone.
     expect(bar.className).not.toMatch(/\b(?:bg|border|rounded|shadow)-|glass/);
     expect(bar.textContent).toBe("誰什麼分享");
+  });
+
+  // The scroll margin that a key's focus gets outside the bar (globals.css) stops at the bar's box: what is in it has none, so the page stays where it is when the focus comes back to the picker's button or
+  // moves into what the bar opens. The picker's panel and the share menu are drawn in that box, and not beside it.
+  it("draws what it opens inside its own box: the picker's panel and the share menu", async () => {
+    mockScreen({ small: false, touch: false });
+    const { container } = render(
+      <CommandBar
+        picker={<VTuberPicker {...pickerProps()} />}
+        typeFilter={<span>什麼</span>}
+        actions={<ShareButton viewHref="/v/c01?type=live" channelHref="/v/c01" onShare={vi.fn()} />}
+      />,
+      { wrapper: inLooks({}) },
+    );
+    const bar = container.firstElementChild as HTMLElement;
+
+    await userEvent.click(trigger());
+    expect(bar).toContainElement(dialog());
+    await userEvent.click(screen.getByRole("button", { name: "分享" }));
+    expect(bar).toContainElement(screen.getByRole("menu", { name: "分享" }));
   });
 });
 

@@ -368,7 +368,7 @@ describe("the filter bar and what opens from it, in globals.css", () => {
   });
 
   it("sets the colour of a control in a panel: the paper in light, and in dark the card with white at 7% over it", () => {
-    expect(customPropertiesOf(".tl-page")).toEqual({ "--tl-well": "var(--tl-bg)" });
+    expect(customPropertiesOf(".tl-page")["--tl-well"]).toBe("var(--tl-bg)");
     expect(customPropertiesOf("html.dark .tl-page")).toEqual({ "--tl-well": "color-mix(in srgb, #FFFFFF 7%, var(--tl-card))" });
   });
 
@@ -387,6 +387,136 @@ describe("the filter bar and what opens from it, in globals.css", () => {
   it("rings a face of the picker's button 2 px in the base that it carries, and lays the faces over each other by 8 px", () => {
     expect(declarationsOf(".tl-face")).toBe("border: 2px solid var(--recap-base); border-radius: 50%;");
     expect(declarationsOf(".tl-face + .tl-face")).toBe("margin-left: -8px;");
+  });
+});
+
+// The bar is sticky, 0.5rem from the top, and covers what scrolls under it. What a key focuses outside it would be put behind it by the page's own scroll, or have its ring cut at the bottom of the
+// screen, so such an element keeps the bar's room over it and 8 px under it, and so does the box of the history, which a button scrolls to. jsdom lays out nothing, so this holds the room to the files
+// that make the bar: every length of it is read from the class that sets it, and the room is worked out at the sizes of the root's font that a reader who has made the text larger gives it, as the bar is.
+describe("the room of the sticky filter bar, in globals.css", () => {
+  const source = (file: string) => readFileSync(join(import.meta.dirname, "../app/components", file), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+  const THEME = readFileSync(join(import.meta.dirname, "../node_modules/tailwindcss/theme.css"), "utf8");
+  /** A step of Tailwind's spacing scale, in rem: `top-2` is two of them. */
+  const STEP = Number.parseFloat(THEME.match(/--spacing:\s*([\d.]+)rem/)![1]!);
+  /** The width at which `md:` starts, as a media query reads it. */
+  const MD = THEME.match(/--breakpoint-md:\s*([\w.]+)/)![1]!;
+
+  /** The classes of the element that has every one of `anchors` among them: the string in quotes round the first place in the file where the first of them stands as a class, and the others with it. */
+  const classesWith = (file: string, ...anchors: string[]) => {
+    const text = source(file);
+    for (let at = text.indexOf(anchors[0]!); at !== -1; at = text.indexOf(anchors[0]!, at + 1)) {
+      const classes = text.slice(text.lastIndexOf('"', at) + 1, text.indexOf('"', at)).split(/\s+/);
+      if (anchors.every((anchor) => classes.includes(anchor))) return classes;
+    }
+    throw new Error(`No list of classes in ${file} has ${anchors.join(" and ")} in it`);
+  };
+  interface Length { rem: number; px: number }
+  /** What a size class says, as the rem and the px that it is made of: `h-11` is eleven steps of the scale, and `h-[38px]` says its own pixels. */
+  const lengthOf = (classes: string[], utility: string): Length => {
+    const value = classes.map((name) => name.match(new RegExp(`^${utility}-(.+)$`))?.[1]).find((found) => found !== undefined);
+    if (value === undefined) throw new Error(`No ${utility}- class among ${classes.join(" ")}`);
+    const pixels = value.match(/^\[([\d.]+)px\]$/);
+    return pixels ? { rem: 0, px: Number(pixels[1]) } : { rem: Number(value) * STEP, px: 0 };
+  };
+  const px = (length: Length, root: number) => length.rem * root + length.px;
+
+  const BAR = classesWith("CommandBar.tsx", "tl-bar"); // `top-2` and `p-1.5`.
+  const ROW = classesWith("CommandBar.tsx", "md:flex-nowrap"); // `flex-wrap`, `gap-1.5`, and one row from `md:` on.
+  const TYPES_CELL = classesWith("CommandBar.tsx", "md:order-none"); // The types are the last, and as wide as the bar, on a phone: a row of their own.
+  const PICKER = classesWith("VTuberPicker.tsx", "h-11", "[--ring-gap:var(--tl-well)]"); // The well that the picker's button is in: `h-11`.
+  const SHARE = classesWith("ShareButton.tsx", "tl-round"); // The share button: `h-11`.
+  const WELL = classesWith("TimelineTypeFilter.tsx", "p-[3px]"); // The well of the types, with 3 px round ...
+  const TYPE = classesWith("TimelineTypeFilter.tsx", "h-[38px]"); // ... buttons of 38 px.
+  const BORDER = Number.parseFloat(propertyOf(".tl-panel", "border")!);
+  const UNDER = 8; // What a card keeps under the bar, and what a focused one keeps over the bottom edge of the screen.
+
+  /** The room at a size of the root's font: from the top of the screen to the bottom edge of a bar of `rows` rows, with the line that a browser may draw its panel in at the most, and UNDER more. */
+  const room = (rows: 1 | 2, root: number) => {
+    const first = Math.max(px(lengthOf(PICKER, "h"), root), px(lengthOf(SHARE, "h"), root));
+    const types = 2 * px(lengthOf(WELL, "p"), root) + px(lengthOf(TYPE, "h"), root);
+    const height = rows === 2 ? first + px(lengthOf(ROW, "gap"), root) + types : Math.max(first, types);
+    return px(lengthOf(BAR, "top"), root) + 2 * BORDER + 2 * px(lengthOf(BAR, "p"), root) + height + UNDER;
+  };
+
+  /** What a length that is written with calc(), max() and min() of rem and px comes to in px at a size of the root's font: the forms that the room is written in. */
+  const evaluate = (expression: string, root: number) => {
+    const tokens = expression.match(/calc|max|min|[\d.]+(?:rem|px)?|[-+*/(),]/g) ?? [];
+    let at = 0;
+    const list = (): number[] => {
+      const values = [sum()];
+      while (tokens[at] === ",") { at++; values.push(sum()); }
+      return values;
+    };
+    const factor = (): number => {
+      const token = tokens[at++]!;
+      if (token === "calc" || token === "(") {
+        if (token === "calc") at++; // The bracket after it.
+        const value = sum();
+        at++; // The bracket that closes.
+        return value;
+      }
+      if (token === "max" || token === "min") {
+        at++;
+        const values = list();
+        at++;
+        return Math[token](...values);
+      }
+      const unit = token.match(/rem$|px$/)?.[0];
+      return Number.parseFloat(token) * (unit === "rem" ? root : 1);
+    };
+    const product = (): number => {
+      let value = factor();
+      while (tokens[at] === "*" || tokens[at] === "/") value = tokens[at++] === "*" ? value * factor() : value / factor();
+      return value;
+    };
+    function sum(): number {
+      let value = product();
+      while (tokens[at] === "+" || tokens[at] === "-") value = tokens[at++] === "+" ? value + product() : value - product();
+      return value;
+    }
+    return sum();
+  };
+
+  const ROOMS = allDeclarationsOf(".tl-page").flatMap((declarations) => [...declarations.matchAll(/--tl-bar-room:\s*([^;]+);/g)].map(([, value]) => value!.trim()));
+
+  it("reads the lengths that it works the room out of the way a browser does", () => {
+    expect(evaluate("calc(0.5rem + 3px)", 20)).toBe(13);
+    expect(evaluate("calc(1rem + max(2.75rem, 44px) + 8px)", 12)).toBe(12 + 44 + 8);
+    expect(evaluate("calc(1rem + max(2.75rem, 44px) + 8px)", 20)).toBe(20 + 55 + 8);
+    expect(evaluate("calc(2 * (1rem - 4px))", 16)).toBe(24);
+  });
+
+  it("keeps no padding on the root, and gives what a key focuses outside the bar the bar's room over it and 8 px under it", () => {
+    // A padding on the root would be in the way of the bar's own controls, which stand in the padded zone: the focus that comes back to one of them would scroll the page away from under the bar.
+    expect(GLOBALS_CSS).not.toMatch(/scroll-padding/);
+    expect(declarationsOf(".tl-page :focus-visible:not(.tl-bar *)")).toBe(`scroll-margin-top: var(--tl-bar-room); scroll-margin-bottom: ${UNDER}px;`);
+    // That rule is the one margin of the stylesheet; the marker of a filter change and the box of the history have theirs as classes, in TimelinePage.
+    expect(GLOBALS_CSS.match(/scroll-margin[\w-]*:/g)).toEqual(["scroll-margin-top:", "scroll-margin-bottom:"]);
+  });
+
+  it("makes the room of a phone the bar's two rows and of the wide screen its one row, with 8 px more, at every size of the root's font", () => {
+    // The sizes stand on what the files say: the bar rests at `top-2`, its panel has `p-1.5` and a line of 1.5 px round its rows, which are `gap-1.5` apart, and a phone gives the types a row of their own.
+    expect(BORDER).toBe(1.5);
+    expect(ROW).toContain("flex-wrap");
+    expect(TYPES_CELL).toEqual(expect.arrayContaining(["order-last", "w-full"]));
+    expect(ROOMS).toHaveLength(2);
+    const [phone, wide] = ROOMS as [string, string];
+    expect(evaluate(phone, 16)).toBe(125);
+    expect(evaluate(wide, 16)).toBe(75);
+    // At 12 px the 44 px of the types is higher than the 2.75rem of the picker's button and the share button, and at 16 px and over it is the other way round: the one row is the higher of them.
+    for (const root of [12, 16, 20, 24]) {
+      expect(evaluate(phone, root), `a phone at ${root} px`).toBeCloseTo(room(2, root), 9);
+      expect(evaluate(wide, root), `a wide screen at ${root} px`).toBeCloseTo(room(1, root), 9);
+    }
+  });
+
+  it("changes the room where the bar's rows become one, at the width that CommandBar's `md:` is", () => {
+    expect(ROW).toContain("md:flex-nowrap");
+    expect(MD).toBe("48rem");
+    const queries = [...GLOBALS_CSS.matchAll(/@media\s*([^{]*)\{\s*\.tl-page\s*\{([^{}]*)\}/g)]
+      .filter(([, , body]) => body!.includes("--tl-bar-room"))
+      .map(([, query, body]) => [query!.trim(), body!.replace(/\s+/g, " ").trim()]);
+    expect(queries).toEqual([[`(min-width: ${MD})`, `--tl-bar-room: ${ROOMS[1]};`]]);
   });
 });
 

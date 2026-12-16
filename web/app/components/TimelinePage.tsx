@@ -660,8 +660,15 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 )}
               </RailSection>
             )}
-            {/* What the filter leaves of history, with the way to the months before it. 直播中 and 預定 have none, so the box that holds it has no space of its own there. */}
-            <div ref={railRef} className={["scroll-mt-20", historyKind || unknownChannel || nothingMatches ? (selectedKind === null ? "mt-7" : "mt-5") : ""].filter(Boolean).join(" ")}>
+            {/* What the filter leaves of history, with the way to the months before it. 直播中 and 預定 have none, so the box that holds it has no space of its own there.
+                It is scrolled to by 「看更早的 …」, which puts it under the sticky bar: the room of the bar (`--tl-bar-room`, in globals.css) is its scroll margin, so it lands 8 px under the bar's bottom edge. */}
+            <div
+              ref={railRef}
+              className={[
+                "scroll-mt-[var(--tl-bar-room)]",
+                historyKind || unknownChannel || nothingMatches ? (selectedKind === null ? "mt-7" : "mt-5") : "",
+              ].filter(Boolean).join(" ")}
+            >
               {unknownChannel ? (
                 <div role="status" className={`${NOTE} p-6`}>
                   <p>找不到這個 VTuber，連結中的頻道可能尚未收錄。</p>

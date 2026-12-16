@@ -830,6 +830,24 @@ describe("Home page", () => {
     expect(scroll).toHaveBeenCalledWith({ block: "start" });
   });
 
+  // The jump goes to a marker that stands right over the sticky bar, with the margin that the bar rests at (`top-2`, 8 px), so that the bar sits where it sticks and the results start under it.
+  it("jumps to a marker that rests the bar where it sticks, 8 px from the top", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(typeFilterFixture), { status: 200 })),
+    );
+    render(<Home />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "預定直播" })).toBeInTheDocument());
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -2000, 300, 40));
+
+    await userEvent.click(screen.getByRole("button", { name: "重要里程碑" }));
+    const marker = scroll.mock.contexts[0] as Element;
+    expect(marker).toHaveAttribute("aria-hidden", "true");
+    expect(marker).toHaveClass("scroll-mt-2");
+    expect(marker.nextElementSibling).toHaveClass("tl-bar");
+  });
+
   it("offers a way back from a type with nothing in it", async () => {
     vi.stubGlobal(
       "fetch",
@@ -2331,6 +2349,27 @@ describe("Home page", () => {
     expect(screen.getByRole("region", { name: "依內容類型篩選" }).textContent).toBe(counts);
     expect(screen.getByRole("button", { name: "全部類型" })).toHaveAttribute("aria-pressed", "true");
     expect(window.location.search).toBe("?month=2026-06");
+  });
+
+  // The button that takes the page to an earlier month scrolls to the box that holds the history, and the box lands under the sticky bar: its scroll margin is the bar's room (globals.css), which puts it 8 px
+  // under the bar's bottom edge. It is the box that has the history in it, with the spacing above it that history has.
+  it("scrolls to the box of the history when it goes to an earlier month, and the box keeps the bar's room over it", async () => {
+    stubArchive();
+    render(<Home />);
+    await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+
+    await userEvent.click(screen.getByRole("button", { name: "看更早的 2026 年 6 月" }));
+    await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+    const at = scroll.mock.calls.findIndex(([options]) => (options as ScrollIntoViewOptions).behavior === "smooth");
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(scroll.mock.calls[at]).toEqual([{ behavior: "smooth", block: "start" }]);
+    const box = scroll.mock.contexts[at] as Element;
+    expect(box).toContainElement(screen.getByText("六月封存直播"));
+    expect(box).toHaveClass("mt-7", "scroll-mt-[var(--tl-bar-room)]");
+    // It has that margin and no other: a second one, of another side or of a variant or in a style, would add to the room or take from it.
+    expect(box.className.split(/\s+/).filter((token) => token.includes("scroll-m"))).toEqual(["scroll-mt-[var(--tl-bar-room)]"]);
+    expect(box.getAttribute("style") ?? "").not.toMatch(/scroll-m/);
   });
 
   it("lists a milestone that is far ahead on a VTuber's page, and opens no month for it", async () => {

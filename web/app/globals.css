@@ -720,6 +720,32 @@ html.dark .tl-page {
   box-shadow: 0 4px 0 var(--tl-card-shadow);
 }
 
+/* The room that the sticky filter bar takes at the top of the screen: the room that a card keeps clear of it when a key brings the card into view (the rule below), and that the box of the history
+   keeps when 「看更早的 …」 scrolls to it. The bar rests 0.5rem from the top (`top-2`); its panel has 0.375rem of padding (`p-1.5`) and a line of 1.5 px round it, which a browser may draw 1 px wide
+   (Chrome and Firefox do) or 1.5 px (Safari does, on a screen of 2x); and it is as tall as its rows. On a phone they are two, 0.375rem apart (`gap-1.5`): the picker's button and the share button of
+   2.75rem (`h-11`), and under them the types, a well with 3 px round buttons of 38 px, which is 44 px. From 768 px CommandBar's `md:` puts them in one row, as high as the highest of them. The room is the
+   bar from the top of the screen to its bottom edge, and 8 px more, the gap that a card keeps under the bar. It is written in the units that the bar is made in, rem for what Tailwind sizes in rem and
+   px for the lines and the 44 px, so that it follows the size of the font on the root as the bar does. */
+.tl-page {
+  --tl-bar-room: calc(0.5rem + 3px + 0.75rem + 2.75rem + 0.375rem + 44px + 8px);
+}
+
+@media (min-width: 48rem) {
+  .tl-page {
+    --tl-bar-room: calc(0.5rem + 3px + 0.75rem + max(2.75rem, 44px) + 8px);
+  }
+}
+
+/* What a key focuses outside the bar keeps the bar's room over it and 8 px under it when the page scrolls to bring it into view, so that Shift+Tab does not leave a card behind the bar and Tab does
+   not leave the ring of a card, 4 px out, past the bottom of the screen. It is a margin of the focused element and not a padding of the root: the bar's own controls would stand in the padded zone of the
+   root, and as the bar is sticky and always in view, a focus that comes back to one of them (the picker's Escape, a tap on the backdrop of its sheet, Tab from one type to the next) would scroll the page
+   up to clear them of it. What is in the bar takes no margin, and the picker's panel and the share menu, which the bar opens, are in it, so the page stays where it is. `:focus-visible` is what a key's
+   focus matches, as a click's on a button or a link does not. */
+.tl-page :focus-visible:not(.tl-bar *) {
+  scroll-margin-top: var(--tl-bar-room);
+  scroll-margin-bottom: 8px;
+}
+
 /* The block of a card behind a panel, 4 px right and down. What floats over the page, the picker's panel, the share menu and the feedback of a share link, has it as `tl-pop`, and what stands on the page, a
    note (a message of the page, with its buttons) and the archive navigator, has it as `tl-block`. It is the one look under two names, which say where the panel is, and so it is
    one rule. */
