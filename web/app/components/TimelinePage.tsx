@@ -583,13 +583,13 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
             />
             {share.feedback}
             {selectedKind === "milestone" && upcomingMilestones.length > 0 && (
-              <section aria-labelledby="upcoming-milestones-heading" className="mt-5">
-                <h2 id="upcoming-milestones-heading" className="mb-3 text-base font-extrabold text-text-primary">
-                  即將到來
-                  <span className="ml-2 text-xs font-semibold text-text-secondary">{upcomingMilestones.length} 筆</span>
-                </h2>
+              <RailSection
+                id="upcoming-milestones-heading"
+                title="即將到來"
+                aside={<NumberText text={`${upcomingMilestones.length} 筆`} className="text-[13px] text-[var(--tl-muted)]" />}
+              >
                 <MilestoneList items={upcomingMilestones} nowMs={nowMs} debutYears={channelDebutYears} upcoming />
-              </section>
+              </RailSection>
             )}
             {(selectedKind === "recent" || selectedKind === "milestone") && scopedNavIndex && (
               <ArchiveNavigator

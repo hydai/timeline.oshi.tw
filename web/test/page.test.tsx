@@ -2514,6 +2514,48 @@ describe("Home page", () => {
     expect(screen.getAllByText("小夜")).toHaveLength(1);
   });
 
+  // 即將到來 is a section of the rail like 正在直播 and 接下來 (site redesign §7.9, the same language): a landmark that its 21 px heading names, with the count of its milestones after the
+  // words in the page's quiet colour, set in Nunito. The old heading was a 16 px line in the slate of the old look, and its count was 4.4:1 on the paper.
+  it("draws 即將到來 as a section of the rail, with the count of its milestones after the words in the quiet colour", async () => {
+    const soon = at(24 * HOUR).slice(0, 10);
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const body = url.endsWith("/archive/index.json") ? {
+        version: "1.0.0", generated_at: "2026-07-21T19:00:00Z", facets: "channel",
+        months: [{ month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-mizuki": { streams: 0, milestones: 1 } } }],
+      } : url.endsWith("/archive/2026-06.json") ? {
+        version: "1.0.0", month: "2026-06", channels: filterFixture.channels, streams: [],
+        milestones: [{ channelId: "channel-mizuki", type: "anniversary", date: "2026-06-10" }],
+      } : {
+        ...typeFilterFixture,
+        milestones: [
+          { channelId: "channel-gabu", type: "anniversary", date: FUTURE_MILESTONE_DATE },
+          { channelId: "channel-mizuki", type: "anniversary", date: soon },
+        ],
+      };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    window.history.replaceState(null, "", "/?type=milestone");
+    render(<Home />);
+
+    const upcoming = await screen.findByRole("region", { name: /即將到來/ });
+    const heading = within(upcoming).getByRole("heading", { level: 2 });
+    expect(upcoming).toHaveAttribute("aria-labelledby", "upcoming-milestones-heading");
+    expect(heading).toHaveAttribute("id", "upcoming-milestones-heading");
+
+    // The heading and the room round the section are those of the rail's other sections, and none of the old look's names is on either.
+    expect(upcoming).toHaveClass("mt-7");
+    expect(heading).toHaveClass("mb-2.5", "flex", "items-center", "gap-2", "text-[21px]", "sm:text-[24px]");
+    for (const element of [upcoming, heading]) expect(element.className).not.toMatch(/text-text-|font-(?:bold|semibold|extrabold)|text-base|text-xs/);
+    expect(heading).toHaveTextContent(/^即將到來\s*2 筆$/);
+
+    // The count is the heading's aside, in Nunito and in the quiet colour, which is 4.5:1 on the paper in every look; no weight is asked for.
+    const count = within(heading).getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "2 筆" && element.classList.contains("text-[var(--tl-muted)]"));
+    expect(count.className).not.toMatch(/text-text-|font-/);
+    expect([...count.querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["2"]);
+    expect(within(upcoming).getAllByRole("listitem")).toHaveLength(2);
+  });
+
   it("opens milestone history where it normally would when a link names a month still ahead", async () => {
     // The previous milestone view shared whichever month it had open, usually next month.
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-27T04:00:00Z"));
