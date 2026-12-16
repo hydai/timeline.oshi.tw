@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { paletteVars } from "@/app/components/recap/surfaces";
 import { SHEET_MEDIA } from "@/app/components/VTuberPicker";
-import { checkPalette, contrastRatio, type Palette } from "@/lib/recap/palette";
+import { checkPalette, contrastRatio, DEFAULT_PALETTE, type Palette } from "@/lib/recap/palette";
 import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
 import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf } from "./recap/css";
 
@@ -393,5 +394,98 @@ describe("the holo frame, in globals.css", () => {
 
   it("is a gradient and nothing else: no role of the palette, and no shadow on the element that has it", () => {
     expect(declarationsOf(".tl-holo")).not.toMatch(/--recap|--tl-|shadow/);
+  });
+});
+
+// The recap banner of the home page (site redesign §8.5): the paper of the default pink palette, which it writes on itself as `--recap-*` (paletteVars of DEFAULT_PALETTE), in light,
+// and in dark that palette's deep. `.tl-banner` makes of the roles the seven tokens that its block, its text, its label, its link and its close button read, and the
+// rules of the faces on it are `.tl-banner-face`'s. The banner always has the default palette, so that is the one whose contrast is measured.
+describe("the recap banner, in globals.css", () => {
+  const BANNER = ".tl-banner";
+  const BANNER_DARK = "html.dark .tl-banner";
+
+  it("gives the block the radius of 22 px, a block 6 px behind it, and the dots of a paper, from the colours of its tokens", () => {
+    expect(propertyOf(BANNER, "border-radius")).toBe("22px");
+    expect(propertyOf(BANNER, "box-shadow")).toBe("6px 6px 0 var(--banner-shadow)");
+    expect(propertyOf(BANNER, "background-color")).toBe("var(--banner-bg)");
+    expect(propertyOf(BANNER, "background-image")).toBe("radial-gradient(circle, var(--banner-dots) 1.5px, transparent 1.6px)");
+    expect(propertyOf(BANNER, "background-size")).toBe("18px 18px");
+    expect(propertyOf(BANNER, "color")).toBe("var(--banner-fg)");
+    // A shape is no colour, so it is the same in dark, where only the roles change.
+    expect(allDeclarationsOf(BANNER_DARK).join(" ")).not.toMatch(/(?:^|\s)(?:border-radius|box-shadow|background-image|background-size|background-color|color):/);
+  });
+
+  it("sets its tokens from the roles, as spec §8.5 says: in light the light with a soft block and an ink button, in dark the deep with a strong block and a light button", () => {
+    expect(customPropertiesOf(BANNER)).toEqual({
+      "--banner-bg": "var(--recap-light)",
+      "--banner-dots": "var(--recap-light-dots)",
+      "--banner-shadow": "var(--recap-soft)",
+      "--banner-fg": "var(--recap-ink)",
+      "--banner-label": "var(--recap-strong)",
+      "--banner-button-bg": "var(--recap-ink)",
+      "--banner-button-fg": "#FFFFFF",
+    });
+    expect(customPropertiesOf(BANNER_DARK)).toEqual({
+      "--banner-bg": "var(--recap-deep)",
+      "--banner-dots": "rgba(255, 255, 255, 0.07)",
+      "--banner-shadow": "var(--recap-strong)",
+      "--banner-fg": "var(--recap-light)",
+      "--banner-label": "var(--recap-soft)",
+      "--banner-button-bg": "var(--recap-light)",
+      "--banner-button-fg": "var(--recap-ink)",
+    });
+    // The dark rule names html.dark before the class, which makes it the more specific of the two, so that it wins from wherever it stands in the file.
+    expect(GLOBALS_CSS).toContain("html.dark .tl-banner {");
+  });
+
+  // What the banner's text is read on is the paper and its dots, both of them, since a letter lies over both. The dots of a light paper are the middle of the light and the soft
+  // (`--recap-light-dots`), and those of a dark one are white at 7% over the deep, which is as the page shows them.
+  it("keeps its headline, its description, its label, its link and its close button legible on the paper and on its dots, in light and in dark", () => {
+    const vars = paletteVars(DEFAULT_PALETTE) as Record<string, string>;
+    /** What a token is in the palette: a role as it is, white or a colour that is written out as it is, and an `rgba` of white laid over `under` as the page shows it. */
+    const colour = (value: string, under?: string): string => {
+      const role = /^var\((--recap-[a-z-]+)\)$/.exec(value)?.[1];
+      if (role) return vars[role]!;
+      const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
+      if (!rgba) return value;
+      const alpha = Number(rgba[4]);
+      const over = [rgba[1], rgba[2], rgba[3]].map(Number);
+      const base = [1, 3, 5].map((at) => Number.parseInt(under!.slice(at, at + 2), 16));
+      return `#${over.map((channel, at) => Math.round(channel * alpha + base[at]! * (1 - alpha)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+    };
+    for (const selector of [BANNER, BANNER_DARK]) {
+      const tokens = customPropertiesOf(selector);
+      const paper = colour(tokens["--banner-bg"]!);
+      const dots = colour(tokens["--banner-dots"]!, paper);
+      for (const ground of [paper, dots]) {
+        expect(ground).toMatch(/^#[0-9A-F]{6}$/);
+        // The headline and the description are the block's text colour: 7 and more, as the palette's own checks hold the ink to its light and the light to its deep.
+        expect(contrastRatio(colour(tokens["--banner-fg"]!), ground), `${selector} text on ${ground}`).toBeGreaterThanOrEqual(7);
+        // The label is small text in a quieter colour: the strong on the light, the soft on the deep.
+        expect(contrastRatio(colour(tokens["--banner-label"]!), ground), `${selector} label on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // The link's words on its own fill, and the close button's cross, which is the block's text colour, on the paper.
+      expect(contrastRatio(colour(tokens["--banner-button-fg"]!), colour(tokens["--banner-button-bg"]!)), `${selector} link`).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it("draws a face as a card of 62 by 80 px in the base of its VTuber with the dots of the base, a block of their strong colour 4 px behind it, and a bar at its foot", () => {
+    expect(propertyOf(".tl-banner-face", "background-color")).toBe("var(--recap-base)");
+    expect(propertyOf(".tl-banner-face", "background-image")).toBe("radial-gradient(circle, var(--recap-base-dots) 1.5px, transparent 1.6px)");
+    expect(propertyOf(".tl-banner-face", "background-size")).toBe("18px 18px");
+    expect(propertyOf(".tl-banner-face", "border-radius")).toBe("12px");
+    expect(propertyOf(".tl-banner-face", "box-shadow")).toBe("4px 4px 0 var(--recap-strong)");
+    expect(propertyOf(".tl-banner-face", "width")).toBe("62px");
+    expect(propertyOf(".tl-banner-face", "height")).toBe("80px");
+    expect(propertyOf(".tl-banner-face", "padding")).toBe("5px");
+    // The bar is drawn in CSS, so it is no element: 30 by 6 px, 4 px under the picture, in the colour that goes on the base at 85%.
+    expect(propertyOf(".tl-banner-face::after", "content")).toBe('""');
+    expect(propertyOf(".tl-banner-face::after", "width")).toBe("30px");
+    expect(propertyOf(".tl-banner-face::after", "height")).toBe("6px");
+    expect(propertyOf(".tl-banner-face::after", "margin-top")).toBe("4px");
+    expect(propertyOf(".tl-banner-face::after", "border-radius")).toBe("3px");
+    expect(propertyOf(".tl-banner-face::after", "background-color")).toBe("color-mix(in srgb, var(--recap-on-base) 85%, transparent)");
+    // A face is the same in dark: the base of a VTuber is a shape, and it stands on the deep of the banner as it stands on the light.
+    expect(allDeclarationsOf("html.dark .tl-banner-face")).toEqual([]);
   });
 });

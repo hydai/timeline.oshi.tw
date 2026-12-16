@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { channelProfiles } from "@/lib/channel-aliases";
 import {
-  bannerDismissKey, channelRecapLink, defaultHubPeriod, entryWindowEnd, homeBanner, hubChannels, hubPeriods, matchesHubQuery,
-  withChannelOnly, withoutChannels, type HubChannel,
+  bannerChannelIds, bannerDismissKey, channelRecapLink, defaultHubPeriod, entryWindowEnd, homeBanner, hubChannels, hubPeriods, matchesHubQuery,
+  pickBannerFaces, withChannelOnly, withYearChannels, type HubChannel,
 } from "@/lib/recap/entries";
 import type { RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
@@ -440,26 +440,142 @@ describe("a year published early, counted to 11/30", () => {
   });
 });
 
-// What a timeline page is sent of the index is thinned to what its entry point reads (a page of the site is seen far more often than a recap
-// is), and the thinned index has to give the answer the whole one does.
-describe("withoutChannels", () => {
-  it("empties the list of VTubers of every period and keeps the rest of the index as it was", () => {
+// The home page is sent the lists of VTubers of the year's recap and none of the months', since the banner draws three of the year's VTubers and reads
+// nothing of the months' (the page is seen far more often than a recap is).
+describe("withYearChannels", () => {
+  it("keeps the year's channels and thins the months", () => {
+    const thin = withYearChannels(crowdedIndex());
+    expect(thin.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
+    expect(thin.periods.map((period) => period.channels)).toEqual([
+      [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: HITOMI, displayName: "Hitomi" }], [], [], [],
+    ]);
+  });
+
+  it("keeps the rest of the index as it was", () => {
     const expected = crowdedIndex();
-    for (const period of expected.periods) period.channels = [];
-    expect(withoutChannels(crowdedIndex())).toEqual(expected);
+    for (const period of expected.periods) if (period.kind === "month") period.channels = [];
+    expect(withYearChannels(crowdedIndex())).toEqual(expected);
+  });
+
+  it("keeps the channels of every year there is, and thins the months of each", () => {
+    const index = crowdedIndex();
+    index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-12-31" }, { ...index.periods[1]!, id: "2027-01", from: "2027-01-01", to: "2027-01-31" });
+    expect(withYearChannels(index).periods.map((period) => [period.id, period.channels.length])).toEqual([
+      ["2027", 2], ["2027-01", 0], ["2026", 2], ["2026-12", 0], ["2026-11", 0], ["2026-10", 0],
+    ]);
   });
 
   it("leaves the index it is given as it was", () => {
     const index = crowdedIndex();
-    withoutChannels(index);
+    withYearChannels(index);
     expect(index).toEqual(crowdedIndex());
   });
 
   it("gives the banner the answer the whole index gives, at any time", () => {
     for (const now of [Date.UTC(2027, 0, 5, 3, 59), jan, taipei("2027-02-28T23:59:59"), mar, taipei("2028-01-10T12:00:00")]) {
-      expect(homeBanner(withoutChannels(crowdedIndex()), now)).toEqual(homeBanner(crowdedIndex(), now));
+      expect(homeBanner(withYearChannels(crowdedIndex()), now)).toEqual(homeBanner(crowdedIndex(), now));
     }
-    expect(homeBanner(withoutChannels(crowdedIndex()), jan)).toEqual({ year: 2026 });
+    expect(homeBanner(withYearChannels(crowdedIndex()), jan)).toEqual({ year: 2026 });
+  });
+
+  it("has nobody in any period when no period is a year", () => {
+    expect(withYearChannels(indexOf("2026-12", "2026-11")).periods.map((period) => period.channels)).toEqual([[], []]);
+  });
+});
+
+describe("bannerChannelIds", () => {
+  it("lists the channels of a year", () => {
+    expect(bannerChannelIds(crowdedIndex(), 2026)).toEqual([MINA_ID, HITOMI]);
+  });
+
+  it("reads the year's recap and no month's, and lists nobody for a year that has none", () => {
+    const index = crowdedIndex();
+    index.periods.find((period) => period.id === "2026-12")!.channels = [{ id: NOBODY, displayName: "別人" }];
+    expect(bannerChannelIds(index, 2026)).toEqual([MINA_ID, HITOMI]);
+    expect(bannerChannelIds(index, 2025)).toEqual([]);
+    expect(bannerChannelIds(indexOf("2026-12", "2026-11"), 2026)).toEqual([]);
+    expect(bannerChannelIds({ ...recapIndex(), periods: [] }, 2026)).toEqual([]);
+  });
+
+  it("takes the year that it is asked for, whichever years are in the index", () => {
+    const index = crowdedIndex();
+    index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-12-31", channels: [{ id: NOBODY, displayName: "別人" }] });
+    expect(bannerChannelIds(index, 2027)).toEqual([NOBODY]);
+    expect(bannerChannelIds(index, 2026)).toEqual([MINA_ID, HITOMI]);
+  });
+
+  it("lists the same channels from the index that the home page is sent as from the whole one", () => {
+    expect(bannerChannelIds(withYearChannels(crowdedIndex()), 2026)).toEqual(bannerChannelIds(crowdedIndex(), 2026));
+  });
+
+  it("lists nobody from an index whose periods have no list of VTubers", () => {
+    const index = crowdedIndex();
+    for (const period of index.periods) period.channels = [];
+    expect(bannerChannelIds(index, 2026)).toEqual([]);
+  });
+});
+
+/** A seeded `random` (mulberry32): the same numbers for the same seed, each in [0, 1). */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6D2B79F5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("pickBannerFaces", () => {
+  const six = ["a", "b", "c", "d", "e", "f"];
+
+  it("draws three faces, none twice, all of them when fewer, and none from none", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const drawn = pickBannerFaces(six, 3, seeded(seed));
+      expect(drawn).toHaveLength(3);
+      expect(new Set(drawn).size).toBe(3);
+      for (const face of drawn) expect(six).toContain(face);
+    }
+    // Fewer than are asked for: every one that there is, whatever the order of the draw.
+    expect([...pickBannerFaces(["a", "b"], 3, seeded(7))].sort()).toEqual(["a", "b"]);
+    expect(pickBannerFaces(["a"], 3, seeded(7))).toEqual(["a"]);
+    expect([...pickBannerFaces(["a", "b", "c"], 3, seeded(7))].sort()).toEqual(["a", "b", "c"]);
+    // Nobody to draw.
+    expect(pickBannerFaces([], 3, seeded(7))).toEqual([]);
+    expect(pickBannerFaces(six, 0, seeded(7))).toEqual([]);
+  });
+
+  it("draws with the random it is given: the same one draws the same, another draws another, and any of them can come up", () => {
+    expect(pickBannerFaces(six, 3, seeded(5))).toEqual(pickBannerFaces(six, 3, seeded(5)));
+    const draws = new Set<string>();
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 200; seed++) {
+      const drawn = pickBannerFaces(six, 3, seeded(seed));
+      draws.add(drawn.join(""));
+      for (const face of drawn) seen.add(face);
+    }
+    expect(draws.size).toBeGreaterThan(20);
+    expect([...seen].sort()).toEqual(six);
+    // A random that always says 0 takes the first of what is left, three times.
+    expect(pickBannerFaces(six, 3, () => 0)).toEqual(["a", "b", "c"]);
+  });
+
+  it("draws from the end of the list too, and never past it, for a random that is as high as it gets", () => {
+    const drawn = pickBannerFaces(six, 3, () => 0.9999999);
+    expect(new Set(drawn).size).toBe(3);
+    expect(drawn.every((face) => six.includes(face))).toBe(true);
+  });
+
+  it("draws about as often each of them, and leaves the list it is given as it was", () => {
+    const given = [...six];
+    const counts = new Map<string, number>();
+    const random = seeded(99);
+    for (let round = 0; round < 3000; round++) {
+      for (const face of pickBannerFaces(given, 3, random)) counts.set(face, (counts.get(face) ?? 0) + 1);
+    }
+    expect(given).toEqual(six);
+    // Each of the six is in half of the draws: 1500 of 3000, give or take a hundred and fifty.
+    for (const face of six) expect(Math.abs((counts.get(face) ?? 0) - 1500)).toBeLessThan(150);
   });
 });
 

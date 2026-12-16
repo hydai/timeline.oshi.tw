@@ -17,7 +17,7 @@ import {
   filterTimeline,
 } from "@/lib/filter";
 import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { channelRecapLink, homeBanner } from "@/lib/recap/entries";
+import { bannerChannelIds, channelRecapLink, homeBanner } from "@/lib/recap/entries";
 import type { RecapIndex } from "@/lib/recap/types";
 import type { ArchiveIndex, ArchiveMonth, Snapshot, SnapshotChannel, TimelineItem } from "@/lib/types";
 import { forwardSections, homeWindow, liveFaces } from "@/lib/sections";
@@ -39,7 +39,7 @@ import ArchiveNavigator from "./ArchiveNavigator";
 import ShareButton from "./ShareButton";
 import NameCard from "./NameCard";
 import VTuberStats from "./VTuberStats";
-import RecapBanner from "./RecapBanner";
+import RecapBanner, { type BannerFace } from "./RecapBanner";
 import RecapChannelLink from "./RecapChannelLink";
 import { LooksContext } from "./LooksContext";
 import { lookVars, NEUTRAL_PALETTE, paletteOf } from "./look";
@@ -65,6 +65,7 @@ function isCurrentActivity(item: TimelineItem, today: string): boolean {
 }
 
 const NO_ITEMS: TimelineItem[] = [];
+const NO_FACES: BannerFace[] = [];
 
 /** How many of those who are live the button of the picker shows a face of. */
 const PICKER_FACES = 3;
@@ -436,6 +437,15 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the numbers of one that has a slug on the site.
   // Both are drawn with the content below, so they come in the render that brings it and never push it down.
   const banner = !selectedChannelId && recapIndex ? homeBanner(recapIndex, nowMs) : null;
+  // The VTubers that the banner draws its faces from: those that the year's recap lists and the snapshot knows, since the snapshot has their pictures and their names (as
+  // the page shows them). One that the snapshot does not know is left out, and so is one that the index does not list; the banner draws no more than it is given.
+  const bannerYear = banner?.year;
+  const bannerChoices = useMemo<BannerFace[]>(() => {
+    if (!snap || !recapIndex || bannerYear === undefined) return NO_FACES;
+    return bannerChannelIds(recapIndex, bannerYear).flatMap((id) => (
+      Object.hasOwn(snap.channels, id) ? [{ channelId: id, name: snap.channels[id]!.name, avatar: snap.channels[id]!.avatar }] : []
+    ));
+  }, [bannerYear, recapIndex, snap]);
   const recapSlug = registered?.slug;
   const recapLink = selectedChannelId && recapSlug && recapIndex
     ? channelRecapLink(recapIndex, selectedChannelId, recapSlug, nowMs) : null;
@@ -495,7 +505,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
           <div role="status" aria-live="polite" className="glass mx-auto max-w-2xl rounded-2xl p-6 text-center text-text-secondary">載入中…</div>
         ) : (
           <div className="min-w-0">
-            {banner && <RecapBanner key={banner.year} year={banner.year} />}
+            {banner && <RecapBanner key={banner.year} year={banner.year} choices={bannerChoices} />}
             {/* Keyed by the VTuber, so that a picture that failed to load for one does not stay failed for the next. */}
             {selectedChannel && selectedChannelId && channelForward && (
               <div key={selectedChannelId} className="mb-4">

@@ -1013,6 +1013,65 @@ html.dark .tl-card-big {
   background: linear-gradient(140deg, #C4B5FD 0%, #A5F3FC 28%, #FBCFE8 52%, #FDE68A 74%, #C4B5FD 100%);
 }
 
+/* The recap banner of the home page (site redesign §8.5): the paper of the default pink palette, which the banner writes on itself as `--recap-*`
+   (`paletteVars` of the default palette), so that it is the same pink whoever's look the page is in. In light it is that palette's light with the dots of
+   a paper, a block of its soft 6 px behind it, and an ink button with white words. In dark it is its deep with white dots at 7%, a block of its strong,
+   light text, and a light button with ink words. The seven tokens are what the block, the text, the label, the link and the close button of the banner
+   read, so that every colour of those is in these two rules, and the test that measures their contrast reads them from here. The faces on the banner are not in them:
+   `.tl-banner-face`, below, reads the roles of its own VTuber, and not the default pink. The dark rule names
+   `html.dark` before the class, which makes it the more specific of the two, so that it wins from wherever it stands in the file. The rules are in no
+   layer, so they beat a colour, a radius or a shadow utility on the same element: put only layout in the classes next to them. */
+.tl-banner {
+  --banner-bg: var(--recap-light);
+  --banner-dots: var(--recap-light-dots);
+  --banner-shadow: var(--recap-soft);
+  --banner-fg: var(--recap-ink);
+  --banner-label: var(--recap-strong);
+  --banner-button-bg: var(--recap-ink);
+  --banner-button-fg: #FFFFFF;
+  background-color: var(--banner-bg);
+  background-image: radial-gradient(circle, var(--banner-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+  border-radius: 22px;
+  box-shadow: 6px 6px 0 var(--banner-shadow);
+  color: var(--banner-fg);
+}
+
+html.dark .tl-banner {
+  --banner-bg: var(--recap-deep);
+  --banner-dots: rgba(255, 255, 255, 0.07);
+  --banner-shadow: var(--recap-strong);
+  --banner-fg: var(--recap-light);
+  --banner-label: var(--recap-soft);
+  --banner-button-bg: var(--recap-light);
+  --banner-button-fg: var(--recap-ink);
+}
+
+/* A face on the banner (site redesign §8.5): a small card of a VTuber of the year, 62 by 80 px, in their base with the dots of the base, a block of their
+   strong colour 4 px behind it, and a bar at its foot in the colour that goes on the base. It carries its VTuber's palette as `--recap-*` on itself, as a
+   card of the rail does. It is the same in light and in dark: the base draws a shape here, and it stands on the deep of the banner as it stands on its
+   light. The picture goes in the padding, 52 px square, and the banner says where the face lies and how it is tilted. */
+.tl-banner-face {
+  width: 62px;
+  height: 80px;
+  padding: 5px;
+  background-color: var(--recap-base);
+  background-image: radial-gradient(circle, var(--recap-base-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 var(--recap-strong);
+}
+
+.tl-banner-face::after {
+  content: "";
+  display: block;
+  width: 30px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background-color: color-mix(in srgb, var(--recap-on-base) 85%, transparent);
+}
+
 /* The body shows past the ends of the page when it is pulled, and it carries the gradient of the pages that have no paper of their own. A page that
    has the timeline's takes the colour of its paper there, and in dark the colour of the night that is drawn over it, so that no gradient shows. The
    page of not-found keeps the gradient. */
