@@ -11,7 +11,7 @@ import { TIMELINE_FONT_FAMILY, timelineFontFace } from "@/app/components/timelin
 import {
   checkTimelineFont, collectTimelineText, preloadedTimelineFont, runTimelineFont, stripComments, timelineNames, timelineSourceFiles,
 } from "../scripts/lib/timeline-font.mjs";
-import { GLOBALS_CSS, propertyOf } from "./recap/css";
+import { customPropertiesOf, GLOBALS_CSS, propertyOf } from "./recap/css";
 
 // The step before `next build` that cuts Huninn down to the timeline's own words (scripts/timeline-font.mjs), the step at the end of the build that
 // reads the exported pages for the font (scripts/verify-timeline-font.mjs), and the two small things that the page takes from the first: the
@@ -550,7 +550,8 @@ describe("the type of the timeline, in globals.css", () => {
   });
 
   it("sets what comes from the data in the font of the system, and lets it break wherever it must, since a title may have no space", () => {
-    expect(propertyOf(".tl-data", "font-family")).toBe(`-apple-system, ${SYSTEM}`);
+    expect(customPropertiesOf(":root")["--tl-system-font"]).toBe(`-apple-system, ${SYSTEM}`);
+    expect(propertyOf(".tl-data", "font-family")).toBe("var(--tl-system-font)");
     expect(propertyOf(".tl-data", "word-break")).toBe("normal");
     expect(propertyOf(".tl-data", "overflow-wrap")).toBe("anywhere");
   });
@@ -570,7 +571,7 @@ describe("the type of the timeline, in globals.css", () => {
   // recap's and the not-found page, has no such root and keeps the DM Sans of its body.
   it("sets the html and the body of a page that has the type in the fonts of the system, so that nothing outside the root has DM Sans to inherit", () => {
     for (const selector of ["html:has(.tl-type)", "body:has(.tl-type)"]) {
-      expect(propertyOf(selector, "font-family"), selector).toBe(`-apple-system, ${SYSTEM}`);
+      expect(propertyOf(selector, "font-family"), selector).toBe("var(--tl-system-font)");
     }
     expect(propertyOf("body", "font-family")).toBe("var(--font-primary)");
   });
