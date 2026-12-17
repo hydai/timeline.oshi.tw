@@ -1197,7 +1197,7 @@ describe("Home page", () => {
       expect(titles(live)).toEqual(["最晚開的直播", "中間開的直播", "最早開的直播"]);
       // Each row says when its stream began, and the heading says how many are live.
       expect(within(live).getAllByText(/^\d\d:\d\d$/).map((clock) => clock.textContent)).toEqual(["20:04", "19:10", "18:26"]);
-      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播3");
+      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播3場");
       expect(within(live).getByText("3")).toHaveClass("tl-num-big");
       // What is live is live now, so no day is written on it.
       expect(stickers(live)).toEqual([]);
@@ -1361,7 +1361,7 @@ describe("Home page", () => {
       // Not live, so there is no 正在直播.
       expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
       // The sticker counts the scheduled streams: not the milestone, and not the stream with no time.
-      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來2");
+      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來2場");
       expect(ahead.querySelector(".tl-num-big")).toHaveClass("bg-recap-base", "text-recap-on-base");
       // Everything is listed, later days too, and the streams with no time last. The first stream is the big card and is off the rail, so today, which it was the only
       // stream of, has no sticker of its own there.
@@ -1401,7 +1401,7 @@ describe("Home page", () => {
       // It is the first thing in the section, under the heading, which counts both of the VTuber's streams. The other is on the rail after it, in a card of
       // its own, and neither is drawn twice.
       expect(live.querySelector("h2")!.nextElementSibling).toBe(big);
-      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2");
+      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2場");
       expect(railTitles(live)).toEqual(["早開的直播"]);
       expect(big.compareDocumentPosition(live.querySelector(".tl-card-live")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.getAllByText("晚開的直播")).toHaveLength(1);
@@ -1436,7 +1436,7 @@ describe("Home page", () => {
       expect(within(big).getByRole("link", { name: "先去等" })).toHaveAttribute("href", "https://example.test/c01");
       expect(ahead.querySelector("h2")!.nextElementSibling).toBe(big);
       // The heading counts it with the others. It is off the rail: drawn once, and today, which it was the only stream of, has no sticker of its own there.
-      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來3");
+      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來3場");
       expect(screen.getAllByText("今晚的直播")).toHaveLength(1);
       expect(railTitles(ahead)).toEqual(["明晚的直播", "下週的直播"]);
       expect(stickers(ahead)).toEqual(["明天", "12/22"]);
@@ -1692,7 +1692,7 @@ describe("Home page", () => {
 
         const live = await screen.findByRole("region", { name: /正在直播/ });
         expect(titles(live)).toEqual(["還在播的直播", "要結束的直播"]);
-        expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2");
+        expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2場");
 
         // A minute on, the next snapshot has the stream among the finished ones.
         snapshot = snapshotOf({
@@ -1704,7 +1704,7 @@ describe("Home page", () => {
         await act(async () => { vi.advanceTimersByTime(60_000); });
 
         await waitFor(() => expect(titles(screen.getByRole("region", { name: /正在直播/ }))).toEqual(["還在播的直播"]));
-        expect(screen.getByRole("region", { name: /正在直播/ })).toHaveAccessibleName("正在直播1");
+        expect(screen.getByRole("region", { name: /正在直播/ })).toHaveAccessibleName("正在直播1場");
         // The finished stream is history now.
         expect(titles(await screen.findByRole("region", { name: /歷史紀錄/ }))).toEqual(["要結束的直播"]);
 

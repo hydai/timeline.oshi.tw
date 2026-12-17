@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import Timeline from "@/app/components/Timeline";
+import Timeline, { CountSticker } from "@/app/components/Timeline";
 import { LooksContext } from "@/app/components/LooksContext";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
 import { NO_LOOKS, type ChannelPalettes } from "@/lib/channel-looks";
@@ -305,5 +305,20 @@ describe("Timeline", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe("CountSticker", () => {
+  it("says the unit of its count to a screen reader, and shows the number alone", () => {
+    const { container } = render(<CountSticker count={2} page="home" />);
+    const sticker = container.firstElementChild!;
+
+    // A reader hears 「2場」 and not a bare 「2」: both counts are of streams, the live ones and the scheduled ones.
+    expect(sticker.textContent).toBe("2場");
+    // The unit is in a span of its own that only a screen reader gets, so what is shown is the number alone: the text that the sticker holds itself is the number.
+    expect(sticker.querySelector(".sr-only")).toHaveTextContent("場");
+    expect([...sticker.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent)).toEqual(["2"]);
+    // A search by text reads that own text, so the sticker is still found by its number.
+    expect(screen.getByText("2")).toBe(sticker);
   });
 });

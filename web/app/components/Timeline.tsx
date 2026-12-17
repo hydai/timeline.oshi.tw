@@ -25,13 +25,14 @@ const NO_CLOCK: Record<TimelineItem["kind"], string> = { milestone: "全天", up
 
 /**
  * The sticker after the heading of a section, which says how many there are (site redesign §7.4): the site's pink on the home page and the base of the
- * VTuber on their page, each with the colour of its text. It stays tilted and does not move.
+ * VTuber on their page, each with the colour of its text. It stays tilted and does not move. Both counts are of streams, the live ones and the scheduled
+ * ones, so a screen reader hears 「場」 after the number, as it does after the type filter's counts, and the sticker shows the number alone.
  */
 export function CountSticker({ count, page }: { count: number; page: CardPage }) {
   const colours = page === "home" ? "bg-[var(--tl-count-bg)] text-[var(--tl-count-fg)]" : "bg-recap-base text-recap-on-base";
   return (
     <span className={`tl-num-big inline-grid min-h-[26px] min-w-[26px] -rotate-4 place-items-center rounded-[13px] px-[7px] text-[14px] leading-none ${colours}`}>
-      {count}
+      {count}<span className="sr-only">場</span>
     </span>
   );
 }
