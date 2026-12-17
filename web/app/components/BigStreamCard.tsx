@@ -48,8 +48,9 @@ function Card({ item, nowMs }: { item: StreamItem; nowMs: number }) {
     <article style={paletteVars(palette) as CSSProperties} className="tl-card tl-card-big p-2.5 sm:flex sm:items-center sm:gap-[18px] sm:p-3">
       <span className="relative block aspect-video overflow-hidden rounded-[14px] bg-recap-soft sm:min-w-0 sm:flex-[0_1_360px]">
         {picture ? (
-          // This is the first thing that the page lists, near the top of it, so the picture is not asked for late.
-          <img src={picture} alt="" className="h-full w-full object-cover" onError={() => setFailed(picture)} />
+          // This is the first thing that the page lists, near the top of it, so the picture is not asked for late. It is scaled a little, as a small card's
+          // thumbnail is (StreamCard), so that the black bands of a letterboxed hqdefault.jpg leave no dark hairline at the box's top or bottom.
+          <img src={picture} alt="" className="h-full w-full object-cover scale-[1.03]" onError={() => setFailed(picture)} />
         ) : (
           <ThumbnailFallback channel={channel} avatarSize={FALLBACK_AVATAR} />
         )}

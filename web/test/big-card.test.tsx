@@ -111,6 +111,16 @@ describe("BigStreamCard", () => {
     expect(container.querySelector('img[src="https://example.test/t.jpg"]')).toBeNull();
   });
 
+  // The box is 16:9, so `object-cover` crops away the black bands over and under the picture of YouTube's 4:3 hqdefault.jpg, but the row at the box's edge still
+  // takes some of their black: a dark hairline along the top or the bottom. The picture is scaled as a small card's is (cards.test.tsx), and the box's overflow and
+  // its rounded corners cut what the scale adds. jsdom lays nothing out, so this pins the classes.
+  it("scales the thumbnail a little in its box, so that a letterboxed picture leaves no dark edge", () => {
+    const { container } = inLooks(<BigStreamCard item={upcoming("c01", IN_HALF_AN_HOUR, { thumbnail: "https://example.test/t.jpg" })} nowMs={NOW} />);
+    const picture = container.querySelector('img[src="https://example.test/t.jpg"]')!;
+    expect(picture).toHaveClass("scale-[1.03]", "object-cover");
+    expect(picture.parentElement).toHaveClass("overflow-hidden");
+  });
+
   it("tries the picture of another stream afresh when the card is handed one, after a picture that failed", () => {
     const first = upcoming("c01", IN_HALF_AN_HOUR, { thumbnail: "https://example.test/first.jpg" });
     const { container, rerender } = inLooks(<BigStreamCard item={first} nowMs={NOW} />);
