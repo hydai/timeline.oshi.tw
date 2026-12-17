@@ -9,8 +9,9 @@ import { BRIGHT, live, milestone, NOW, PASTEL, recent, upcoming } from "./fixtur
 
 // The rail of the timeline (site redesign §7.5 and §7.6): a row for each item, with its time at the left, a bead on the line, and the card; a sticker for
 // each day. jsdom lays nothing out and reads no stylesheet, so these tests pin what the rail writes into the DOM: the words, the classes that say what a
-// sticker is, the colour that a bead is given, and the line between the beads with the places where it stops. What the classes make of it is in
-// look-css.test.ts.
+// sticker is, the colour that a bead is given, and the line between the beads with the places where it stops. What the bead's and the sticker's classes
+// make of it is in look-css.test.ts; the line between the beads is drawn by Tailwind's utilities, which these tests pin. They pin the count sticker after
+// a section's heading (§7.4) too: the unit that it says to a screen reader, and the number alone that it shows.
 
 /** The rail is drawn inside the page's context, which has the palettes that the build listed. */
 const inLooks = (ui: ReactElement, palettes: ChannelPalettes = {}) => render(<LooksContext.Provider value={{ ...NO_LOOKS, palettes }}>{ui}</LooksContext.Provider>);

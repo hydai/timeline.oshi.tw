@@ -47,8 +47,8 @@ function HeldName({ name }: { name: string }) {
  * rather than left to run out of the column.
  * The clamp cuts at the bottom of the second line, which is 1.15 times the size of the type, and in Huninn the tail of a g or a j runs 0.011 em below that, and that of
  * a p, a q or a y 0.006 em. So the name has 0.06 em of room under its lines, inside the clamp, which its margin takes back so that nothing after the name moves. The
- * room is less than where the ink of a third line begins (0.13 em down, for a Chinese character), so a name that takes three lines is cut as it was, with none of the
- * third showing.
+ * room is less than where the ink of a third line begins (0.111 em down, for 「, the nearest in the subset), so a name that takes three lines is cut as it was, with
+ * none of the third showing.
  * The channel's title is left out when it says what the name does, as it does when no recap names the VTuber. The card is above the fold, so its picture is not
  * asked for late.
  *

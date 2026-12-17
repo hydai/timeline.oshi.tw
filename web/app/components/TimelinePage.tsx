@@ -473,6 +473,10 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // The big card (site redesign §9.4) is the first stream that a VTuber's page lists: the newest live stream where 正在直播 is shown and has one, and otherwise the first
   // scheduled stream of 接下來. A milestone is no stream, and a stream with no believable time is not scheduled, so neither is ever the big card; a page with none of these
   // has no big card, and neither has the home page, 已完成 or 里程碑, which list neither section. The card is drawn at the head of its section and is off the rail below it.
+  // The card is chosen from what the page lists, which a search, a group and a type narrow. The sticker of the name card is the VTuber's own, and counts from their newest
+  // live stream whatever the page lists (`channelForward`, below). So the two can part: under 預定 the card is the stream that starts next and the sticker counts from the one
+  // on air, and where a search or a group leaves the VTuber out there is no card and the sticker stays. Both are right: the card is the first stream that the page lists, and
+  // the sticker is what the VTuber is doing.
   const bigLive = !home && showLive ? forward.live[0] : undefined;
   const bigAhead = !home && showAhead && !bigLive ? forward.ahead.find((item) => item.kind === "upcoming") : undefined;
   const liveRail = useMemo(() => (bigLive ? forward.live.slice(1) : forward.live), [bigLive, forward.live]);

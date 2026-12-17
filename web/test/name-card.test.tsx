@@ -43,9 +43,9 @@ describe("NameCard", () => {
     it("keeps the tails of its last line whole: room under the lines inside the clamp, which the margin takes back so that nothing below it moves", () => {
       card();
       // The clamp cuts at the bottom of the second line, a line being 1.15 times the size of the type, and in Huninn the tail of a g or a j runs 0.011 em below that, and
-      // that of a p, a q or a y 0.006 em. The room is 0.06 em: more than the tails need, and less than the 0.13 em at which the ink of a third line begins, so that a name
-      // of three lines is cut with none of its third showing. It is in em, so that it is the same share of the type at every size, and the margin is the room's own size,
-      // so that the title, the group and the sticker, which come after the name, stay where they are.
+      // that of a p, a q or a y 0.006 em. The room is 0.06 em: more than the tails need, and less than the 0.111 em at which the ink of a third line begins (for 「, the
+      // nearest in the subset), so that a name of three lines is cut with none of its third showing. It is in em, so that it is the same share of the type at every size,
+      // and the margin is the room's own size, so that the title, the group and the sticker, which come after the name, stay where they are.
       expect(heading()).toHaveClass("pb-[0.06em]", "-mb-[0.06em]");
     });
 
