@@ -232,6 +232,9 @@ describe("Timeline", () => {
     const { container } = render(<Timeline items={[live("c01", "2026-12-15T20:04:00+08:00"), live("c02", "2026-12-15T19:00:00+08:00")]} nowMs={NOW} mode="live" page="home" />);
 
     const bar = container.querySelector<HTMLElement>(BAR)!;
+    // The bar is laid over its column and takes no room in it, which is what lets it go past the row: the column is the box that its offsets are measured from.
+    expect(bar).toHaveClass("absolute");
+    expect(bar.parentElement).toHaveClass("relative");
     // The bar runs from the top of its row to the gap below it, which the rows are set apart by: the stretches of a group read as one line.
     expect(bar).toHaveClass("top-0", "-bottom-3");
     expect(container.firstElementChild).toHaveClass("gap-3");

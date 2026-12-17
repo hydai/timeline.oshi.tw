@@ -319,6 +319,10 @@ describe("Home page", () => {
       // The roles of the page are the house's, so that what is painted in the base has a colour.
       expect(root.style.getPropertyValue("--recap-base")).toBe("#6B6375");
       expect(root.style.getPropertyValue("--recap-light")).toBe("#F7F5F2");
+      // The house's count colours are set by globals.css, and a VTuber's root writes its own on itself as variables. On the house's root such a variable would beat the rule that sets the house's.
+      const style = root.getAttribute("style") ?? "";
+      expect(style).toContain("--recap-base");
+      expect(style).not.toMatch(/--tl-count-/);
       await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
     });
 
