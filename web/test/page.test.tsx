@@ -1447,7 +1447,7 @@ describe("Home page", () => {
       expect(screen.queryByText("別人的直播")).not.toBeInTheDocument();
     });
 
-    it("has no big card on the home page or in 已完成", async () => {
+    it("has no big card on the home page, in 已完成 or in 里程碑", async () => {
       clockAt("2026-12-15T20:30:00+08:00");
       const finished = listed("c01", { title: "播完的直播", actualStart: "2026-12-15T18:00:00+08:00", actualEnd: "2026-12-15T19:00:00+08:00" });
       const snapshot = snapshotOf({
@@ -1478,6 +1478,16 @@ describe("Home page", () => {
       const over = render(<Home />);
       expect(await screen.findByText("播完的直播")).toBeInTheDocument();
       expect(over.container.querySelector(".tl-card-big")).toBeNull();
+      expect(screen.queryByText("正在播的直播")).not.toBeInTheDocument();
+      expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
+      over.unmount();
+
+      // 里程碑 lists milestones, and a VTuber's page in it has neither 正在直播 nor 接下來. The name card comes with the snapshot, which has the VTuber's live stream and the one to come, so once it is
+      // drawn the two are left out because the view has no place for them, and not because they have not come yet.
+      window.history.replaceState(null, "", "/?channel=c01&type=milestone");
+      const milestones = render(<Home />);
+      await nameCardHeading("c01");
+      expect(milestones.container.querySelector(".tl-card-big")).toBeNull();
       expect(screen.queryByText("正在播的直播")).not.toBeInTheDocument();
       expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
     });
@@ -1651,6 +1661,50 @@ describe("Home page", () => {
       expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
       expect(screen.queryByRole("region", { name: /歷史紀錄/ })).not.toBeInTheDocument();
       expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
+    });
+
+    // 正在直播 is for 全部 and 直播中: in the other types the home page has no such section, not even its sentence that nobody is live. Somebody is live here, so it is the type that leaves the
+    // section out, and not a world with nobody on air. The filter's buttons are drawn with the data: once the chosen one is pressed, the page has what its sections are made of.
+    const TYPES_WITHOUT_LIVE = [["已完成", "recent", "已完成直播"], ["里程碑", "milestone", "重要里程碑"], ["預定", "upcoming", "預定直播"]] as const;
+
+    it.each(TYPES_WITHOUT_LIVE)("lists no 正在直播 on the home page in %s", async (_, type, button) => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c02", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", `/?type=${type}`);
+      render(<Home />);
+
+      await screen.findByRole("button", { name: button, pressed: true });
+      expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
+      expect(screen.queryByText("現在沒有人在播")).not.toBeInTheDocument();
+    });
+
+    // 接下來 is for 全部 and 預定, as 正在直播 is for 全部 and 直播中: 已完成 and 里程碑 list history, and the page has no section of what is ahead there, on the home page or on a VTuber's page. A stream is
+    // to come in this world, so it is the type that leaves the section out, and not a world with nothing scheduled.
+    const TYPES_WITHOUT_AHEAD = [["已完成", "recent", "已完成直播"], ["里程碑", "milestone", "重要里程碑"]] as const;
+
+    it.each(TYPES_WITHOUT_AHEAD)("lists no 接下來 in %s, on the home page or on a VTuber's page", async (_, type, button) => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", `/?type=${type}`);
+      const homePage = render(<Home />);
+
+      await screen.findByRole("button", { name: button, pressed: true });
+      expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
+      homePage.unmount();
+
+      localStorage.clear();
+      window.history.replaceState(null, "", `/?channel=c01&type=${type}`);
+      render(<Home />);
+
+      await nameCardHeading("c01");
+      await screen.findByRole("button", { name: button, pressed: true });
+      expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
     });
 
     it("moves today's milestone from history to 接下來", async () => {
@@ -1833,6 +1887,47 @@ describe("Home page", () => {
         expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
         noSections();
         expect(screen.getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+      });
+
+      // 已完成 and 里程碑 list history, and neither 正在直播 nor 接下來 is in them. A search that finds nothing there is still answered by the empty state alone, with both ways out in it: the one that
+      // loosens the type and the one that loosens the search.
+      it("answers a search in 已完成 and in 里程碑 the same way, with both ways out", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&type=recent");
+        const recent = render(<Home />);
+
+        const emptyRecent = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        expect(within(emptyRecent).getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(within(emptyRecent).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+        recent.unmount();
+
+        localStorage.clear();
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&type=milestone");
+        render(<Home />);
+
+        const emptyMilestone = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        expect(within(emptyMilestone).getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(within(emptyMilestone).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+      });
+
+      // 直播中 lists 正在直播 and nothing else, so a group with nobody on air in it is answered by the empty state in the section's place, with both ways out in it.
+      it("answers a group in 直播中 the same way, with both ways out", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        // The only streams are c03's, which is in no group, so the group has nothing to list.
+        stubSnapshot(snapshotOf({
+          live: [listed("c03", { title: "沒有團體的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+          upcoming: [listed("c03", { title: "沒有團體的晚上直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        }));
+        window.history.replaceState(null, "", `/?group=${encodeURIComponent(company.group)}&type=live`);
+        render(<Home />);
+
+        const empty = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        expect(within(empty).getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(within(empty).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
       });
 
       // The footer of history says, for the kind that is on, that the archive has nothing in it: one sentence each for 全部, 已完成 and 里程碑. Under a search that finds nothing the archive of the

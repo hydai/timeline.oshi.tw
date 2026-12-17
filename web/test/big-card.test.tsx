@@ -234,7 +234,7 @@ describe("BigStreamCard", () => {
     const button = screen.getByRole("link", { name: "去看直播" });
 
     // The title: 15 px on two lines as it was, and from 640 px 18 px on three, with no margin of its own, since the text's gap does that. Its lines are balanced at every width, so that a
-    // character or two does not stand alone on its last line: the column is narrow from 640 px (real titles did so, in 3 of 60 cards across 640 to 1280 px), and a phone's is narrow too.
+    // character or two does not stand alone on its last line: the column is narrow from 640 px, and a phone's is narrow too.
     expect(title).toHaveClass("mx-1", "mt-2.5", "line-clamp-2", "text-balance", "text-[15px]", "leading-[1.45]");
     expect(title).toHaveClass("sm:mx-0", "sm:mt-0", "sm:line-clamp-3", "sm:text-[18px]", "sm:leading-[1.5]");
     // One class for every width: a variant of it for 640 px and up would leave a phone's title as it was.
