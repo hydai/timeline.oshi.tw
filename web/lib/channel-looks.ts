@@ -37,6 +37,14 @@ export function recapNames(index: RecapIndex): ChannelNames {
 }
 
 /**
+ * The recap name that the build listed for a channel, or undefined when it listed none. Only the channels of the list count: the id of a channel is
+ * never taken for something that every object has, such as "constructor".
+ */
+export function recapNameOf(names: ChannelNames, channelId: string): string | undefined {
+  return Object.hasOwn(names, channelId) ? names[channelId] : undefined;
+}
+
+/**
  * A copy in which a channel with a recap name has it as `name`. Every channel keeps its own name in `channelTitle`, the one that has no recap name
  * as well, so that whatever shows the title can tell when it says the same as the name. It is for the data as it arrives, not for channels it has
  * renamed already, whose title would then be the recap name. The channels it is handed are not changed: they may be the cache's.
@@ -44,8 +52,7 @@ export function recapNames(index: RecapIndex): ChannelNames {
 export function showNames(channels: Readonly<Record<string, SnapshotChannel>>, names: ChannelNames): Record<string, SnapshotChannel> {
   return Object.fromEntries(Object.entries(channels).map(([id, channel]) => [
     id,
-    // Only a name that `names` has itself counts: a channel is never named for something that every object has.
-    { ...channel, name: (Object.hasOwn(names, id) ? names[id] : undefined) ?? channel.name, channelTitle: channel.name },
+    { ...channel, name: recapNameOf(names, id) ?? channel.name, channelTitle: channel.name },
   ]));
 }
 

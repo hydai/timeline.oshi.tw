@@ -11,7 +11,7 @@ import {
   pastMilestoneIndex, stepArchiveMonth, withPendingMilestones,
 } from "@/lib/archive-nav";
 import { debutMonths, debutYears } from "@/lib/milestones";
-import { NO_LOOKS, showNames, type ChannelNames, type TimelineLooks } from "@/lib/channel-looks";
+import { NO_LOOKS, recapNameOf, showNames, type ChannelNames, type TimelineLooks } from "@/lib/channel-looks";
 import {
   buildTimelineFilterStats,
   filterTimeline,
@@ -42,7 +42,7 @@ import VTuberStats from "./VTuberStats";
 import RecapBanner, { type BannerFace } from "./RecapBanner";
 import RecapChannelLink from "./RecapChannelLink";
 import { LooksContext } from "./LooksContext";
-import { lookVars, NEUTRAL_PALETTE, paletteOf } from "./look";
+import { lookVars, NEUTRAL_PALETTE, ownPalette } from "./look";
 import NightBackground from "./recap/NightBackground";
 import { paletteVars } from "./recap/surfaces";
 import { timelineFontFace } from "./timelineFont";
@@ -159,7 +159,7 @@ export default function TimelinePage({ name, channelId, recapIndex: builtRecapIn
 
   // The look is the VTuber's when one is selected and the build has a palette for them. A VTuber with none, one that came after the build or that a link
   // brought in, is in the house look, with the house's roles on the root, which is also how the home page and a group are painted.
-  const palette = selectedId !== null && Object.hasOwn(looks.palettes, selectedId) ? paletteOf(looks.palettes, selectedId) : null;
+  const palette = ownPalette(looks.palettes, selectedId);
   const look = palette ? "vtuber" : "house";
 
   return (
@@ -454,7 +454,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const selectedChannel: SnapshotChannel | null | undefined = selectedChannelId
     ? (Object.hasOwn(channelDirectory, selectedChannelId) ? channelDirectory[selectedChannelId] : undefined)
       ?? (registered && {
-        name: names[selectedChannelId] ?? registered.name, channelTitle: registered.name, handle: null, avatar: registered.avatar,
+        name: recapNameOf(names, selectedChannelId) ?? registered.name, channelTitle: registered.name, handle: null, avatar: registered.avatar,
         group: null, nationality: null, youtube_subs: null, twvtuber_id: null,
       })
     : null;
@@ -462,7 +462,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // an h1 that is read and not seen is in its place, and it goes when the card comes. It is the VTuber's name where the page has it, which is the recap's and then the registry's,
   // as the exported page says it, and the site's name where it does not. The top bar of a VTuber's page has no heading, and the home page's is its wordmark.
   const standInHeading = selectedChannelId && !(snap && selectedChannel)
-    ? (Object.hasOwn(names, selectedChannelId) && names[selectedChannelId]) || registered?.name || "timeline.oshi.tw"
+    ? recapNameOf(names, selectedChannelId) || registered?.name || "timeline.oshi.tw"
     : null;
   const channelInArchive = selectedChannelId && archiveIndex?.months.some((month) =>
     Object.hasOwn(month.by_channel ?? {}, selectedChannelId));

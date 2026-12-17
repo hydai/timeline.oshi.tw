@@ -17,9 +17,18 @@ export const NEUTRAL_PALETTE: Palette = {
   strong: "#4A4255", ink: "#2A2233", deep: "#1D1A38", accent: "#FBBF24", bar: "#6B6375", sky: "#1D1A38",
 };
 
+/**
+ * The palette that the build listed for a channel, or null when it listed none, when there is no channel, and when the id is something that every object
+ * has, such as "constructor". Only the channels of the list count.
+ */
+export function ownPalette(palettes: ChannelPalettes, channelId: string | null): Palette | null {
+  if (channelId === null || !Object.hasOwn(palettes, channelId)) return null;
+  return palettes[channelId] ?? null;
+}
+
 /** The palette that the build listed for a channel, or the neutral one when it listed none. Only the channels of the list count, never what every object has. */
 export function paletteOf(palettes: ChannelPalettes, channelId: string): Palette {
-  return (Object.hasOwn(palettes, channelId) ? palettes[channelId] : undefined) ?? NEUTRAL_PALETTE;
+  return ownPalette(palettes, channelId) ?? NEUTRAL_PALETTE;
 }
 
 /**

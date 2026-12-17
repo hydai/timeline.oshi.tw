@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { NO_LOOKS, recapNames, showNames, timelineLooks } from "@/lib/channel-looks";
+import { NO_LOOKS, recapNameOf, recapNames, showNames, timelineLooks } from "@/lib/channel-looks";
 import { readRecapBuildData, recapName } from "@/lib/recap/build-data";
 import { DEFAULT_PALETTE } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
@@ -70,6 +70,16 @@ describe("recapNames", () => {
     expect(Object.hasOwn(names, "c03")).toBe(false);
     expect(Object.keys(names).sort()).toEqual([MINA_ID, "c01", "c02"].sort());
     expect(recapNames({ ...recapIndex(), periods: [] })).toEqual({});
+  });
+});
+
+describe("recapNameOf", () => {
+  const names = { c01: "測試用名字" };
+
+  it("gives the recap name the build lists, and nothing for a channel with none or a property that every object has", () => {
+    expect(recapNameOf(names, "c01")).toBe("測試用名字");
+    expect(recapNameOf({}, "c01")).toBeUndefined();
+    for (const id of ["c02", "constructor", "toString", "hasOwnProperty", "__proto__"]) expect(recapNameOf(names, id), id).toBeUndefined();
   });
 });
 

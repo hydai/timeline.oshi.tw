@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { channelAliases, channelIdFromSlug, channelProfiles } from "@/lib/channel-aliases";
-import { timelineLooks } from "@/lib/channel-looks";
+import { recapNameOf, timelineLooks } from "@/lib/channel-looks";
 import { readRecapBuildData } from "@/lib/recap/build-data";
 import { withChannelOnly } from "@/lib/recap/entries";
 import { channelMetadata } from "@/lib/site";
@@ -29,7 +29,7 @@ export default async function ChannelAliasPage({ params }: Props) {
   // The link reads whether this VTuber is in each period and what it calls them, so the page is sent the index with only them in its lists.
   return (
     <TimelinePage
-      name={looks.names[channelId] ?? channelProfiles[channelId]!.name}
+      name={recapNameOf(looks.names, channelId) ?? channelProfiles[channelId]!.name}
       channelId={channelId}
       recapIndex={withChannelOnly(data.index, channelId)}
       looks={looks}

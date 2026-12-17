@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lookVars, NEUTRAL_PALETTE, paletteOf } from "@/app/components/look";
+import { lookVars, NEUTRAL_PALETTE, ownPalette, paletteOf } from "@/app/components/look";
 import { paletteVars } from "@/app/components/recap/surfaces";
 import { checkPalette, contrastRatio, type Palette } from "@/lib/recap/palette";
 import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
@@ -44,6 +44,15 @@ describe("lookVars", () => {
       expect(lookVars(palette)).toMatchObject(paletteVars(palette));
       expect(Object.keys(lookVars(palette)).sort()).toEqual([...Object.keys(paletteVars(palette)), "--tl-count-bg", "--tl-count-fg"].sort());
     }
+  });
+});
+
+describe("ownPalette", () => {
+  const listed = { c01: BRIGHT };
+
+  it("gives the palette the build lists for the VTuber, and null for none, for no VTuber and for a property that every object has", () => {
+    expect(ownPalette(listed, "c01")).toBe(BRIGHT);
+    for (const id of ["c02", null, "constructor", "toString"]) expect(ownPalette(listed, id), String(id)).toBeNull();
   });
 });
 
