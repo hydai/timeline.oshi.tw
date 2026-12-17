@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import NumberText from "@/app/components/NumberText";
+
+// NumberText holds the runs that `heldRuns` gives it. A test may set `held.runs` to hand it runs of its own; with none set, which is how every test starts,
+// `heldRuns` is the recap's own.
+const held = vi.hoisted(() => ({ runs: null as Array<[number, number]> | null }));
+vi.mock("@/app/components/recap/NoBreakUnits", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/app/components/recap/NoBreakUnits")>();
+  return { ...actual, heldRuns: (...args: Parameters<typeof actual.heldRuns>) => held.runs ?? actual.heldRuns(...args) };
+});
+afterEach(() => {
+  held.runs = null;
+});
 
 /** What each element of the container that matches the selector reads, in order. */
 const texts = (container: HTMLElement, selector: string) => [...container.querySelectorAll(selector)].map((element) => element.textContent);
@@ -73,5 +84,26 @@ describe("NumberText", () => {
     expect(container.children).toHaveLength(1);
     expect(container.firstElementChild).toHaveClass("text-[12px]");
     expect(container.firstElementChild?.textContent).toBe("已播 22 分");
+  });
+
+  it("takes a run that ends inside a number out to the number's end", () => {
+    // No run of `heldRuns` ends inside a number today, so the test hands one in: the run of 「開 20」, which stops inside the clock time 「20:00」. NumberText takes
+    // it out to the end of the number, so that the clock time is one number in one run of Nunito, and not a 「20」 and a 「00」.
+    held.runs = [[0, 4]];
+    const { container } = render(<NumberText text="開 20:00 起" />);
+    expect(container.textContent).toBe("開 20:00 起");
+    expect(texts(container, ".whitespace-pre")).toEqual(["開 20:00"]);
+    expect(texts(container, ".tl-num")).toEqual(["20:00"]);
+  });
+
+  it("holds the dot of the live sticker to the word before it, and each count to its unit", () => {
+    // The sticker of a live VTuber, through the real `heldRuns`. The dot is held to the 「中」 before it, so that a line breaks after the dot, at the space that
+    // follows it, and never starts with it.
+    const { container: minutes } = render(<NumberText text="直播中 · 26 分" />);
+    expect(minutes.textContent).toBe("直播中 · 26 分");
+    expect(texts(minutes, ".whitespace-pre")).toEqual(["中 ·", "26 分"]);
+    const { container: hours } = render(<NumberText text="直播中 · 1 小時 33 分" />);
+    expect(hours.textContent).toBe("直播中 · 1 小時 33 分");
+    expect(texts(hours, ".whitespace-pre")).toEqual(["中 ·", "1 小時", "33 分"]);
   });
 });
