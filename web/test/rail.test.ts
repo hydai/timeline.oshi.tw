@@ -6,10 +6,10 @@ import type { SnapshotChannel, TimelineItem } from "@/lib/types";
 import * as fixture from "./fixtures/timeline";
 
 const channel: SnapshotChannel = {
-  name: "水樹",
+  name: "琴音",
   handle: null,
   avatar: null,
-  group: "子午計畫",
+  group: "辰光企劃",
   nationality: "TW",
   youtube_subs: 1,
   twvtuber_id: "t",

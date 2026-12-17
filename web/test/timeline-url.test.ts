@@ -4,25 +4,27 @@ import { changeTimelineSelection, EMPTY_SELECTION, parseTimelineUrl, timelineHre
 import { UNGROUPED_FILTER_VALUE } from "@/lib/filter";
 import { channelMetadata } from "@/lib/site";
 
-const MIZUKI = "UCjv4bfP_67WLuPheS-Z8Ekg";
+// The registry's channel with the slug "mizuki". The alias and metadata tests below need a slug that the registry really has, so this id, the
+// `/v/mizuki` paths and the registry's own name stay real; only the name of the const follows the made-up cast.
+const KOTONE = "UCjv4bfP_67WLuPheS-Z8Ekg";
 const parse = (url: string) => { const u = new URL(url, "https://timeline.oshi.tw"); return parseTimelineUrl(u.pathname, u.searchParams); };
 
 describe("timeline URLs", () => {
   it("makes an alias and an ID link equivalent with every other filter intact", () => {
-    const suffix = "group=子午計畫&type=recent&q=浠&month=2026-08";
-    expect(parse(`/v/mizuki?${suffix}`)).toEqual(parse(`/?channel=${MIZUKI}&${suffix}`));
-    expect(parse(`/v/mizuki?channel=someone-else&${suffix}`).selectedChannelId).toBe(MIZUKI);
+    const suffix = "group=辰光企劃&type=recent&q=琴&month=2026-08";
+    expect(parse(`/v/mizuki?${suffix}`)).toEqual(parse(`/?channel=${KOTONE}&${suffix}`));
+    expect(parse(`/v/mizuki?channel=someone-else&${suffix}`).selectedChannelId).toBe(KOTONE);
   });
 
   it("round trips encoded names, groups, and a chosen month", () => {
-    const selection = { ...EMPTY_SELECTION, selectedChannelId: MIZUKI, selectedGroup: "A & B", query: "名字 + @handle", selectedKind: "recent" as const, month: "2026-08" };
+    const selection = { ...EMPTY_SELECTION, selectedChannelId: KOTONE, selectedGroup: "A & B", query: "名字 + @handle", selectedKind: "recent" as const, month: "2026-08" };
     const href = timelineHref(selection);
     expect(href).toMatch(/^\/v\/mizuki\?/);
     expect(parse(href)).toEqual(selection);
   });
 
   it("shares all-types history months and ignores months for live or upcoming filters", () => {
-    const selection = { ...EMPTY_SELECTION, selectedChannelId: MIZUKI, month: "2026-08" };
+    const selection = { ...EMPTY_SELECTION, selectedChannelId: KOTONE, month: "2026-08" };
     const href = timelineHref(selection);
     expect(href).toBe("/v/mizuki?month=2026-08");
     expect(parse(href)).toEqual(selection);
@@ -47,7 +49,7 @@ describe("timeline URLs", () => {
   });
 
   it("resets a month only on actual UI filter changes and clears incompatible channel selections", () => {
-    const current = parse(`/?channel=${MIZUKI}&type=recent&month=2026-08`);
+    const current = parse(`/?channel=${KOTONE}&type=recent&month=2026-08`);
     expect(changeTimelineSelection(current, { selectedKind: "recent" })).toEqual(current);
     expect(changeTimelineSelection(current, { selectedKind: "milestone" }).month).toBeNull();
     expect(changeTimelineSelection(current, { selectedGroup: "新團體" })).toMatchObject({ selectedChannelId: null, month: null });
@@ -68,15 +70,15 @@ describe("published aliases", () => {
 
   it("rejects a duplicate alias instead of pointing a published URL at a different person", () => {
     expect(() => indexChannelAliases({
-      [MIZUKI]: { slug: "duplicate", aliases: [], name: "A", avatar: null },
-      UCCHsCWNTcGJ8Jml_oZ6nG2Q: { slug: "gabu", aliases: ["duplicate"], name: "B", avatar: null },
+      [KOTONE]: { slug: "duplicate", aliases: [], name: "A", avatar: null },
+      UCfenuFictional000000000: { slug: "fenu", aliases: ["duplicate"], name: "B", avatar: null },
     })).toThrow("Duplicate channel alias");
   });
 
   it("gives each alias page server-renderable personal metadata and a stable canonical URL", () => {
-    const metadata = channelMetadata(MIZUKI);
+    const metadata = channelMetadata(KOTONE);
     expect(metadata.title).toContain("浠Mizuki");
     expect(metadata.alternates?.canonical).toBe("https://timeline.oshi.tw/v/mizuki");
-    expect(metadata.openGraph).toMatchObject({ url: "https://timeline.oshi.tw/v/mizuki", images: [{ url: channelProfiles[MIZUKI]!.avatar, alt: channelProfiles[MIZUKI]!.name }] });
+    expect(metadata.openGraph).toMatchObject({ url: "https://timeline.oshi.tw/v/mizuki", images: [{ url: channelProfiles[KOTONE]!.avatar, alt: channelProfiles[KOTONE]!.name }] });
   });
 });

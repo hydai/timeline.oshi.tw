@@ -28,7 +28,7 @@ describe("persistent data cache", () => {
     await fetchCachedJson("/data.json", decode, policy);
     vi.resetModules();
     const { fetchCachedJson: afterReload } = await import("@/lib/data-cache");
-    window.history.replaceState(null, "", "/v/mizuki?month=2026-08");
+    window.history.replaceState(null, "", "/v/kotone?month=2026-08");
     const onCached = vi.fn();
     const result = afterReload("/data.json", decode, policy, { onCached });
     expect(onCached).toHaveBeenCalledWith({ value: "saved" });

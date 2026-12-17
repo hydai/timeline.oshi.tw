@@ -7,26 +7,26 @@ const index: ArchiveIndex = {
   generated_at: "2026-09-27T00:00:00Z",
   facets: "channel",
   months: [
-    { month: "2026-10", streams: 0, milestones: 1, by_channel: { hitomi: { streams: 0, milestones: 1 } } },
-    { month: "2025-10", streams: 9, milestones: 1, by_channel: { hitomi: { streams: 8, milestones: 1 }, rei: { streams: 1, milestones: 0 } } },
-    { month: "2024-02", streams: 3, milestones: 1, by_channel: { rei: { streams: 3, milestones: 1 } } },
+    { month: "2026-10", streams: 0, milestones: 1, by_channel: { fomira: { streams: 0, milestones: 1 } } },
+    { month: "2025-10", streams: 9, milestones: 1, by_channel: { fomira: { streams: 8, milestones: 1 }, pia: { streams: 1, milestones: 0 } } },
+    { month: "2024-02", streams: 3, milestones: 1, by_channel: { pia: { streams: 3, milestones: 1 } } },
   ],
 };
 
 describe("debutMonths", () => {
   it("takes each channel's debut month from its earliest month with a milestone", () => {
     // A channel's first milestone is its debut; streams alone say nothing about it.
-    expect(debutMonths(index)).toEqual(new Map([["hitomi", "2025-10"], ["rei", "2024-02"]]));
+    expect(debutMonths(index)).toEqual(new Map([["fomira", "2025-10"], ["pia", "2024-02"]]));
   });
 
   it("takes the earliest month, of two in one year too, whatever order the months come in", () => {
     const months: ArchiveIndex["months"] = [
-      { month: "2025-03", streams: 2, milestones: 1, by_channel: { hitomi: { streams: 1, milestones: 1 } } },
-      { month: "2023-05", streams: 4, milestones: 0, by_channel: { rei: { streams: 4, milestones: 0 } } },
-      { month: "2025-10", streams: 9, milestones: 1, by_channel: { hitomi: { streams: 8, milestones: 1 }, rei: { streams: 1, milestones: 1 } } },
+      { month: "2025-03", streams: 2, milestones: 1, by_channel: { fomira: { streams: 1, milestones: 1 } } },
+      { month: "2023-05", streams: 4, milestones: 0, by_channel: { pia: { streams: 4, milestones: 0 } } },
+      { month: "2025-10", streams: 9, milestones: 1, by_channel: { fomira: { streams: 8, milestones: 1 }, pia: { streams: 1, milestones: 1 } } },
     ];
-    // rei streamed in 2023-05, and has no milestone before 2025-10: a month of streams alone is no debut.
-    const expected = new Map([["hitomi", "2025-03"], ["rei", "2025-10"]]);
+    // pia streamed in 2023-05, and has no milestone before 2025-10: a month of streams alone is no debut.
+    const expected = new Map([["fomira", "2025-03"], ["pia", "2025-10"]]);
     expect(debutMonths({ ...index, months })).toEqual(expected);
     expect(debutMonths({ ...index, months: [...months].reverse() })).toEqual(expected);
   });
@@ -40,7 +40,7 @@ describe("debutMonths", () => {
 describe("debutYears", () => {
   it("takes each channel's debut from its earliest month with a milestone", () => {
     // A channel's first milestone is its debut; streams alone say nothing about it.
-    expect(debutYears(index)).toEqual(new Map([["hitomi", 2025], ["rei", 2024]]));
+    expect(debutYears(index)).toEqual(new Map([["fomira", 2025], ["pia", 2024]]));
   });
 
   it("is the years of the debut months", () => {
@@ -56,8 +56,8 @@ describe("debutYears", () => {
 
 describe("milestoneLabel", () => {
   it("counts which anniversary it is from the debut year", () => {
-    expect(milestoneLabel({ channelId: "hitomi", type: "anniversary", date: "2026-10-06" }, 2025)).toBe("出道 1 週年");
-    expect(milestoneLabel({ channelId: "rei", type: "anniversary", date: "2028-02-11" }, 2024)).toBe("出道 4 週年");
+    expect(milestoneLabel({ channelId: "fomira", type: "anniversary", date: "2026-10-06" }, 2025)).toBe("出道 1 週年");
+    expect(milestoneLabel({ channelId: "pia", type: "anniversary", date: "2028-02-11" }, 2024)).toBe("出道 4 週年");
   });
 
   it("falls back to a plain anniversary when the debut year is unknown or makes no sense", () => {
@@ -73,8 +73,8 @@ describe("milestoneLabel", () => {
 
 describe("anniversaryYears", () => {
   it("is the years from the debut year to the year of an anniversary", () => {
-    expect(anniversaryYears({ channelId: "hitomi", type: "anniversary", date: "2026-10-06" }, 2025)).toBe(1);
-    expect(anniversaryYears({ channelId: "rei", type: "anniversary", date: "2028-02-11" }, 2024)).toBe(4);
+    expect(anniversaryYears({ channelId: "fomira", type: "anniversary", date: "2026-10-06" }, 2025)).toBe(1);
+    expect(anniversaryYears({ channelId: "pia", type: "anniversary", date: "2028-02-11" }, 2024)).toBe(4);
   });
 
   it("is not known without a debut year, or when the year does not come after it", () => {

@@ -20,8 +20,8 @@ const index: ArchiveIndex = {
 };
 
 const channel: SnapshotChannel = {
-  name: "水樹", handle: "@mizuki", avatar: null, group: "子午計畫",
-  nationality: "TW", youtube_subs: 1, twvtuber_id: "mizuki",
+  name: "琴音", handle: "@kotone", avatar: null, group: "辰光企劃",
+  nationality: "TW", youtube_subs: 1, twvtuber_id: "kotone",
 };
 
 describe("latestArchiveMonth", () => {
@@ -131,8 +131,8 @@ describe("filterArchiveIndex", () => {
         streams: 5,
         milestones: 1,
         by_channel: {
-          mizuki: { streams: 2, milestones: 1 },
-          gabu: { streams: 3, milestones: 0 },
+          kotone: { streams: 2, milestones: 1 },
+          fenu: { streams: 3, milestones: 0 },
         },
       },
       {
@@ -140,19 +140,19 @@ describe("filterArchiveIndex", () => {
         streams: 4,
         milestones: 2,
         by_channel: {
-          mizuki: { streams: 1, milestones: 0 },
-          gabu: { streams: 3, milestones: 2 },
+          kotone: { streams: 1, milestones: 0 },
+          fenu: { streams: 3, milestones: 2 },
         },
       },
     ],
   };
   const channels = {
-    mizuki: channel,
-    gabu: { ...channel, name: "Gabu", handle: "@gabu", group: null },
+    kotone: channel,
+    fenu: { ...channel, name: "Fenu", handle: "@fenu", group: null },
   };
 
   it("scopes every month to the selected channel instead of keeping global totals", () => {
-    const filtered = filterArchiveIndex(faceted, channels, "", "mizuki", null);
+    const filtered = filterArchiveIndex(faceted, channels, "", "kotone", null);
 
     expect(filtered.months).toEqual([
       expect.objectContaining({ month: "2026-08", streams: 2, milestones: 1 }),
@@ -162,12 +162,12 @@ describe("filterArchiveIndex", () => {
   });
 
   it("applies search and group filters to archive counts", () => {
-    expect(archiveTotal(filterArchiveIndex(faceted, channels, "gab", null, null), "recent")).toBe(6);
-    expect(archiveTotal(filterArchiveIndex(faceted, channels, "", null, "子午計畫"), "milestone")).toBe(1);
+    expect(archiveTotal(filterArchiveIndex(faceted, channels, "fen", null, null), "recent")).toBe(6);
+    expect(archiveTotal(filterArchiveIndex(faceted, channels, "", null, "辰光企劃"), "milestone")).toBe(1);
   });
 
   it("keeps a channel's months for a search by its title", () => {
-    const shown = { ...channels, mizuki: { ...channel, name: "測試用名字", channelTitle: "Test Ch. c01" } };
+    const shown = { ...channels, kotone: { ...channel, name: "測試用名字", channelTitle: "Test Ch. c01" } };
 
     const filtered = filterArchiveIndex(faceted, shown, "test ch", null, null);
 
@@ -177,14 +177,14 @@ describe("filterArchiveIndex", () => {
     ]);
     // The recap name and the handle are found as before.
     expect(archiveTotal(filterArchiveIndex(faceted, shown, "測試", null, null), "recent")).toBe(3);
-    expect(archiveTotal(filterArchiveIndex(faceted, shown, "@mizuki", null, null), "recent")).toBe(3);
+    expect(archiveTotal(filterArchiveIndex(faceted, shown, "@kotone", null, null), "recent")).toBe(3);
     expect(archiveTotal(filterArchiveIndex(faceted, shown, "nobody", null, null), "recent")).toBe(0);
   });
 
   it("does not present unfilterable legacy totals as filtered results", () => {
     const legacy = { ...faceted, facets: undefined };
 
-    expect(archiveTotal(filterArchiveIndex(legacy, channels, "", "mizuki", null), "recent")).toBe(0);
+    expect(archiveTotal(filterArchiveIndex(legacy, channels, "", "kotone", null), "recent")).toBe(0);
   });
 });
 

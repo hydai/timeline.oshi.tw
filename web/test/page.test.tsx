@@ -79,42 +79,42 @@ const filterFixture = {
   generated_at: "2026-07-21T18:40:41.302Z",
   heavy_refreshed_at: "2026-07-21T18:40:41.302Z",
   channels: {
-    "channel-mizuki": {
-      name: "水樹",
-      handle: "@mizuki",
+    "channel-kotone": {
+      name: "琴音",
+      handle: "@kotone",
       avatar: null,
-      group: "子午計畫",
+      group: "辰光企劃",
       nationality: "TW",
       youtube_subs: 1,
-      twvtuber_id: "mizuki",
+      twvtuber_id: "kotone",
     },
-    "channel-gabu": {
-      name: "Gabu",
-      handle: "@gabu",
+    "channel-fenu": {
+      name: "Fenu",
+      handle: "@fenu",
       avatar: null,
       group: null,
       nationality: "TW",
       youtube_subs: 1,
-      twvtuber_id: "gabu",
+      twvtuber_id: "fenu",
     },
   },
-  groups: ["子午計畫"],
+  groups: ["辰光企劃"],
   live: [],
   upcoming: [
     {
-      videoId: "video-mizuki",
-      channelId: "channel-mizuki",
-      title: "水樹的直播",
+      videoId: "video-kotone",
+      channelId: "channel-kotone",
+      title: "琴音的直播",
       thumbnail: null,
-      url: "https://example.com/mizuki",
+      url: "https://example.com/kotone",
       scheduledStart: at(3 * HOUR),
     },
     {
-      videoId: "video-gabu",
-      channelId: "channel-gabu",
-      title: "Gabu 的直播",
+      videoId: "video-fenu",
+      channelId: "channel-fenu",
+      title: "Fenu 的直播",
       thumbnail: null,
-      url: "https://example.com/gabu",
+      url: "https://example.com/fenu",
       scheduledStart: at(4 * HOUR),
     },
   ],
@@ -131,7 +131,7 @@ const typeFilterFixture = {
   ...filterFixture,
   live: [{
     videoId: "video-live",
-    channelId: "channel-mizuki",
+    channelId: "channel-kotone",
     title: "現在正在直播",
     thumbnail: null,
     url: "https://example.com/live",
@@ -139,7 +139,7 @@ const typeFilterFixture = {
   }],
   upcoming: [{
     videoId: "video-upcoming",
-    channelId: "channel-gabu",
+    channelId: "channel-fenu",
     title: "稍後預定直播",
     thumbnail: null,
     url: "https://example.com/upcoming",
@@ -147,7 +147,7 @@ const typeFilterFixture = {
   }],
   recent: [{
     videoId: "video-completed",
-    channelId: "channel-mizuki",
+    channelId: "channel-kotone",
     title: "已完成的直播",
     thumbnail: null,
     url: "https://example.com/completed",
@@ -155,7 +155,7 @@ const typeFilterFixture = {
     actualEnd: todayTaipei(),
   }],
   milestones: [{
-    channelId: "channel-gabu",
+    channelId: "channel-fenu",
     type: "anniversary",
     date: TOMORROW_MILESTONE_DATE,
   }],
@@ -400,10 +400,10 @@ describe("Home page", () => {
 
     it("gives a VTuber's view the way back, from a ?channel= link too", async () => {
       stubSnapshot();
-      window.history.replaceState(null, "", "/?channel=channel-mizuki");
+      window.history.replaceState(null, "", "/?channel=channel-kotone");
       render(<TimelinePage looks={NO_LOOKS} />);
 
-      await waitFor(() => expect(pickerTrigger()).toHaveTextContent("水樹"));
+      await waitFor(() => expect(pickerTrigger()).toHaveTextContent("琴音"));
       expect(wayBack()).toHaveAttribute("href", "/");
       expect(wordmark()).not.toBeInTheDocument();
     });
@@ -416,7 +416,7 @@ describe("Home page", () => {
         return [...holder.querySelectorAll("header a")].map((link) => link.textContent);
       };
 
-      const vtuber = renderToString(<TimelinePage channelId="channel-mizuki" name="水樹" looks={NO_LOOKS} />);
+      const vtuber = renderToString(<TimelinePage channelId="channel-kotone" name="琴音" looks={NO_LOOKS} />);
       expect(headerLinks(vtuber)).toEqual(["所有 VTuber"]);
       expect(vtuber).not.toContain("timeline.oshi.tw 首頁");
 
@@ -432,7 +432,7 @@ describe("Home page", () => {
       expect(wordmark()).toBeInTheDocument();
       expect(wayBack()).not.toBeInTheDocument();
 
-      await pickVTuber("水樹");
+      await pickVTuber("琴音");
       await waitFor(() => expect(wayBack()).toBeInTheDocument());
       expect(wordmark()).not.toBeInTheDocument();
 
@@ -477,8 +477,8 @@ describe("Home page", () => {
       expect(pickerTrigger().querySelector(".tl-face")).toBeNull();
       expect(pickerTrigger()).toHaveTextContent("所有 VTuber");
 
-      await pickVTuber("水樹");
-      expect(pickerTrigger()).toHaveTextContent("水樹");
+      await pickVTuber("琴音");
+      expect(pickerTrigger()).toHaveTextContent("琴音");
       expect(pickerTrigger().querySelector(".tl-face")).toBeNull();
       expect(pickerTrigger().querySelector(".tl-avatar-ring")).not.toBeNull();
     });
@@ -860,7 +860,7 @@ describe("Home page", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "改看全部類型" }));
 
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /琴音的直播/ })).toBeInTheDocument();
     expect(window.location.search).toBe("");
   });
 
@@ -875,7 +875,7 @@ describe("Home page", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "改看所有 VTuber" }));
 
-    expect(screen.getByRole("link", { name: /Gabu 的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fenu 的直播/ })).toBeInTheDocument();
     expect(window.location.search).toBe("?type=upcoming");
   });
 
@@ -887,21 +887,21 @@ describe("Home page", () => {
     render(<Home />);
 
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Gabu 的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /琴音的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fenu 的直播/ })).toBeInTheDocument();
 
-    await pickVTuber("水樹");
+    await pickVTuber("琴音");
 
     // On their page their stream is the first that is listed, so it is the big card: its title is no link, and the way to the stream is its button.
-    expect(screen.getByText("水樹的直播").closest(".tl-card-big")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "先去等" })).toHaveAttribute("href", "https://example.com/mizuki");
-    expect(screen.queryByRole("link", { name: /Gabu 的直播/ })).not.toBeInTheDocument();
-    expect(pickerTrigger()).toHaveTextContent("水樹");
+    expect(screen.getByText("琴音的直播").closest(".tl-card-big")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "先去等" })).toHaveAttribute("href", "https://example.com/kotone");
+    expect(screen.queryByRole("link", { name: /Fenu 的直播/ })).not.toBeInTheDocument();
+    expect(pickerTrigger()).toHaveTextContent("琴音");
 
     await pickVTuber("全部 VTuber");
 
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Gabu 的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /琴音的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fenu 的直播/ })).toBeInTheDocument();
   });
 
   it("finds a VTuber by search, then lets the search go once one is chosen", async () => {
@@ -912,13 +912,13 @@ describe("Home page", () => {
     render(<Home />);
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
 
-    await searchFor("gab");
-    expect(screen.queryByRole("option", { name: "水樹" })).not.toBeInTheDocument();
+    await searchFor("fen");
+    expect(screen.queryByRole("option", { name: "琴音" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Enter}");
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(pickerTrigger()).toHaveTextContent("Gabu");
-    expect(new URLSearchParams(window.location.search).get("channel")).toBe("channel-gabu");
+    expect(pickerTrigger()).toHaveTextContent("Fenu");
+    expect(new URLSearchParams(window.location.search).get("channel")).toBe("channel-fenu");
     expect(new URLSearchParams(window.location.search).has("q")).toBe(false);
   });
 
@@ -927,14 +927,14 @@ describe("Home page", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })),
     );
-    window.history.replaceState(null, "", "/?group=%E5%AD%90%E5%8D%88%E8%A8%88%E7%95%AB&channel=channel-mizuki");
+    window.history.replaceState(null, "", "/?group=%E8%BE%B0%E5%85%89%E4%BC%81%E5%8A%83&channel=channel-kotone");
     render(<Home />);
-    await waitFor(() => expect(pickerTrigger()).toHaveTextContent("水樹"));
+    await waitFor(() => expect(pickerTrigger()).toHaveTextContent("琴音"));
 
     await userEvent.click(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }));
 
     expect(window.location.search).toBe("");
-    expect(screen.getByRole("link", { name: /Gabu 的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fenu 的直播/ })).toBeInTheDocument();
   });
 
   it("filters by company, narrows VTuber choices, and clears an incompatible VTuber selection", async () => {
@@ -945,31 +945,31 @@ describe("Home page", () => {
     render(<Home />);
 
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
-    await pickGroup("子午計畫");
+    await pickGroup("辰光企劃");
 
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Gabu 的直播/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /琴音的直播/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Fenu 的直播/ })).not.toBeInTheDocument();
 
     // The picker stays open on the company's members.
-    expect(screen.getByRole("option", { name: "水樹" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Gabu" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("option", { name: "水樹" }));
-    expect(pickerTrigger()).toHaveTextContent("水樹");
+    expect(screen.getByRole("option", { name: "琴音" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Fenu" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: "琴音" }));
+    expect(pickerTrigger()).toHaveTextContent("琴音");
 
     // Re-picking the same company must not disturb the channel selection.
-    await pickGroup("子午計畫");
-    expect(pickerTrigger()).toHaveTextContent("水樹");
+    await pickGroup("辰光企劃");
+    expect(pickerTrigger()).toHaveTextContent("琴音");
 
     await pickGroup("個人勢");
 
-    expect(screen.queryByRole("link", { name: /水樹的直播/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Gabu 的直播/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /琴音的直播/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fenu 的直播/ })).toBeInTheDocument();
     expect(pickerTrigger()).toHaveTextContent("個人勢");
-    expect(pickerTrigger()).not.toHaveTextContent("水樹");
+    expect(pickerTrigger()).not.toHaveTextContent("琴音");
 
     await pickGroup("全部團體");
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Gabu 的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /琴音的直播/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Fenu 的直播/ })).toBeInTheDocument();
   });
 
   it("switches to a company typed into the search", async () => {
@@ -980,14 +980,14 @@ describe("Home page", () => {
     render(<Home />);
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
 
-    await searchFor("子午");
-    await userEvent.click(screen.getByRole("option", { name: "子午計畫" }));
+    await searchFor("辰光");
+    await userEvent.click(screen.getByRole("option", { name: "辰光企劃" }));
 
     const params = new URLSearchParams(window.location.search);
-    expect(params.get("group")).toBe("子午計畫");
+    expect(params.get("group")).toBe("辰光企劃");
     expect(params.has("q")).toBe(false);
-    expect(screen.getByRole("link", { name: /水樹的直播/ })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Gabu 的直播/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /琴音的直播/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Fenu 的直播/ })).not.toBeInTheDocument();
   });
 
   it("shows a search that still narrows a linked VTuber", async () => {
@@ -995,11 +995,11 @@ describe("Home page", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(filterFixture), { status: 200 })),
     );
-    window.history.replaceState(null, "", "/?channel=channel-gabu&q=%E6%B0%B4");
+    window.history.replaceState(null, "", "/?channel=channel-fenu&q=%E7%90%B4");
     render(<Home />);
 
-    await waitFor(() => expect(pickerTrigger()).toHaveTextContent("Gabu"));
-    expect(pickerTrigger()).toHaveTextContent("「水」");
+    await waitFor(() => expect(pickerTrigger()).toHaveTextContent("Fenu"));
+    expect(pickerTrigger()).toHaveTextContent("「琴」");
   });
 
   it("shows current activity and expanded history together in all types", async () => {
@@ -1891,7 +1891,7 @@ describe("Home page", () => {
       // A month that is not there.
       localStorage.clear();
       stubArchive();
-      window.history.replaceState(null, "", "/?channel=channel-mizuki&type=recent&month=2026-06");
+      window.history.replaceState(null, "", "/?channel=channel-kotone&type=recent&month=2026-06");
       const missing = render(<Home />);
       await screen.findByText(sentence("2026 年 6 月 沒有符合篩選的封存。"));
       noteOf(sentence("2026 年 6 月 沒有符合篩選的封存。"));
@@ -2021,7 +2021,7 @@ describe("Home page", () => {
 
   it("loads archive history even when recent snapshot streams already match the selected channel", async () => {
     const fetchMock = stubArchive({ ...typeFilterFixture, live: [], upcoming: [], milestones: [] });
-    window.history.replaceState(null, "", "/?channel=channel-mizuki");
+    window.history.replaceState(null, "", "/?channel=channel-kotone");
     render(<Home />);
 
     await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
@@ -2063,7 +2063,7 @@ describe("Home page", () => {
     videoId: string,
     title: string,
     actualEnd: string,
-    channelId = "channel-mizuki",
+    channelId = "channel-kotone",
   ) => ({
     version: "1.0.0",
     generated_at: "2026-07-21T19:00:00Z",
@@ -2092,11 +2092,11 @@ describe("Home page", () => {
           months: [
             {
               month: "2026-07", streams: 1, milestones: 0,
-              by_channel: { "channel-mizuki": { streams: 1, milestones: 0 } },
+              by_channel: { "channel-kotone": { streams: 1, milestones: 0 } },
             },
             {
               month: "2026-06", streams: 1, milestones: 0,
-              by_channel: { "channel-gabu": { streams: 1, milestones: 0 } },
+              by_channel: { "channel-fenu": { streams: 1, milestones: 0 } },
             },
           ],
         }), { status: 200 });
@@ -2108,7 +2108,7 @@ describe("Home page", () => {
       }
       if (url.endsWith("/archive/2026-06.json")) {
         return new Response(JSON.stringify(archiveMonth(
-          "2026-06", "archive-june", "六月封存直播", "2026-06-10T10:00:00Z", "channel-gabu",
+          "2026-06", "archive-june", "六月封存直播", "2026-06-10T10:00:00Z", "channel-fenu",
         )), { status: 200 });
       }
       return new Response(JSON.stringify(snapshot), { status: 200 });
@@ -2122,7 +2122,7 @@ describe("Home page", () => {
 
   it("restores the shared month from persistent cache after the entire page remounts", async () => {
     const fetchMock = stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-gabu&month=2026-06");
+    window.history.replaceState(null, "", "/?channel=channel-fenu&month=2026-06");
     const firstPage = render(<Home />);
     await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
     firstPage.unmount();
@@ -2131,7 +2131,7 @@ describe("Home page", () => {
     render(<Home />);
     await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "全部類型" })).toHaveAttribute("aria-pressed", "true");
-    expect(pickerTrigger()).toHaveTextContent("Gabu");
+    expect(pickerTrigger()).toHaveTextContent("Fenu");
     expect(screen.queryByText("七月封存直播")).not.toBeInTheDocument();
     // None of the timeline's own data is asked for again. The recap index is asked for on every mount while nothing is published: a 404 is not kept.
     expect(fetchMock.mock.calls.filter(([input]) => !String(input).includes("/recap/"))).toEqual([]);
@@ -2141,12 +2141,12 @@ describe("Home page", () => {
     stubArchive();
     // Not a VTuber's page, where a card names the platform and not the VTuber.
     window.history.replaceState(null, "", "/?type=recent&month=2026-06");
-    render(<TimelinePage looks={{ names: { "channel-gabu": "測試用名字" }, palettes: {}, font: null }} />);
+    render(<TimelinePage looks={{ names: { "channel-fenu": "測試用名字" }, palettes: {}, font: null }} />);
 
     // The snapshot has nothing of June, so the card is the archive month's own.
     const card = (await screen.findByText("六月封存直播")).closest("a")!;
     expect(within(card).getByText("測試用名字")).toBeInTheDocument();
-    expect(within(card).queryByText("Gabu")).not.toBeInTheDocument();
+    expect(within(card).queryByText("Fenu")).not.toBeInTheDocument();
   });
 
   it("hides upcoming activity when the clock passes six hours even if refreshing fails", async () => {
@@ -2232,7 +2232,7 @@ describe("Home page", () => {
     await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
     expect(screen.getByText("現在正在直播")).toBeInTheDocument();
 
-    await pickVTuber("Gabu");
+    await pickVTuber("Fenu");
 
     await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "全部類型" })).toHaveAttribute("aria-pressed", "true");
@@ -2266,13 +2266,13 @@ describe("Home page", () => {
 
   it("opens an explicit all-types month even when current activity is available", async () => {
     const fetchMock = stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-gabu&month=2026-06");
+    window.history.replaceState(null, "", "/?channel=channel-fenu&month=2026-06");
     render(<Home />);
     await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
     expect(screen.getByText("稍後預定直播")).toBeInTheDocument();
     expect(screen.getByText("出道週年")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "全部類型" })).toHaveAttribute("aria-pressed", "true");
-    expect(window.location.search).toBe("?channel=channel-gabu&month=2026-06");
+    expect(window.location.search).toBe("?channel=channel-fenu&month=2026-06");
     expect(monthRequests(fetchMock, "2026-07")).toBe(0);
 
     await userEvent.click(screen.getByRole("button", { name: "預定直播" }));
@@ -2286,23 +2286,23 @@ describe("Home page", () => {
       const body = url.endsWith("/archive/index.json") ? {
         version: "1.0.0", generated_at: "2026-07-21T19:00:00Z", facets: "channel",
         months: [
-          { month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-gabu": { streams: 0, milestones: 1 } } },
+          { month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-fenu": { streams: 0, milestones: 1 } } },
           // The debut, which says which anniversary June's is.
-          { month: "2024-06", streams: 0, milestones: 1, by_channel: { "channel-gabu": { streams: 0, milestones: 1 } } },
+          { month: "2024-06", streams: 0, milestones: 1, by_channel: { "channel-fenu": { streams: 0, milestones: 1 } } },
         ],
       } : url.endsWith("/archive/2026-06.json") ? {
         version: "1.0.0", month: "2026-06", channels: filterFixture.channels,
-        streams: [], milestones: [{ channelId: "channel-gabu", type: "anniversary", date: "2026-06-10" }],
+        streams: [], milestones: [{ channelId: "channel-fenu", type: "anniversary", date: "2026-06-10" }],
       } : { ...filterFixture, upcoming: [],
         // A past milestone is not visible on the forward rail either.
-        milestones: [{ channelId: "channel-gabu", type: "anniversary", date: "2026-06-10" }],
+        milestones: [{ channelId: "channel-fenu", type: "anniversary", date: "2026-06-10" }],
       };
       return new Response(JSON.stringify(body), { status: 200 });
     }));
-    window.history.replaceState(null, "", "/?channel=channel-gabu");
+    window.history.replaceState(null, "", "/?channel=channel-fenu");
     render(<Home />);
     // The card's first line is the name and the milestone, whose number is set apart in Nunito, so it is read as one line of text.
-    await waitFor(() => expect(screen.getByText((_, element) => element?.classList.contains("tl-card-title") === true && element.textContent === "Gabu 出道 2 週年")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText((_, element) => element?.classList.contains("tl-card-title") === true && element.textContent === "Fenu 出道 2 週年")).toBeInTheDocument());
     expect(screen.queryByRole("region", { name: "歷史封存" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "歷史紀錄2026 年 6 月" })).toBeInTheDocument();
     expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
@@ -2317,12 +2317,12 @@ describe("Home page", () => {
     render(<Home />);
     await waitFor(() => expect(monthRequests(fetchMock, "2026-07")).toBe(1));
     expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
-    expect(screen.getByText("水樹的直播")).toBeInTheDocument();
+    expect(screen.getByText("琴音的直播")).toBeInTheDocument();
     expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
 
     await act(async () => releaseMonth(new Response("failed", { status: 500 })));
     await waitFor(() => expect(screen.getByRole("button", { name: "重新載入這個月" })).toBeInTheDocument());
-    expect(screen.getByText("水樹的直播")).toBeInTheDocument();
+    expect(screen.getByText("琴音的直播")).toBeInTheDocument();
     expect(screen.queryByText("目前沒有符合的直播動態")).not.toBeInTheDocument();
     fetchMock.mockImplementation(originalFetch);
     await userEvent.click(screen.getByRole("button", { name: "重新載入這個月" }));
@@ -2330,7 +2330,7 @@ describe("Home page", () => {
   });
 
   it("keeps live activity visible while navigating history and does not open a future milestone month", async () => {
-    const futureMilestone = { channelId: "channel-mizuki", type: "anniversary" as const, date: "2099-01-01" };
+    const futureMilestone = { channelId: "channel-kotone", type: "anniversary" as const, date: "2099-01-01" };
     const fetchMock = stubArchive({ ...typeFilterFixture, milestones: [futureMilestone] });
     render(<Home />);
     await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
@@ -2373,9 +2373,9 @@ describe("Home page", () => {
   });
 
   it("lists a milestone that is far ahead on a VTuber's page, and opens no month for it", async () => {
-    const futureMilestone = { channelId: "channel-mizuki", type: "anniversary" as const, date: "2099-01-01" };
+    const futureMilestone = { channelId: "channel-kotone", type: "anniversary" as const, date: "2099-01-01" };
     const fetchMock = stubArchive({ ...typeFilterFixture, milestones: [futureMilestone] });
-    window.history.replaceState(null, "", "/?channel=channel-mizuki");
+    window.history.replaceState(null, "", "/?channel=channel-kotone");
     render(<Home />);
 
     await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
@@ -2405,7 +2405,7 @@ describe("Home page", () => {
     render(<Home />);
 
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
-    await pickVTuber("水樹");
+    await pickVTuber("琴音");
 
     expect(screen.getByRole("button", { name: "正在直播" })).toHaveTextContent("1");
     // What is to come has no count of its own: only 直播中 keeps one.
@@ -2458,18 +2458,18 @@ describe("Home page", () => {
       const body = url.endsWith("/archive/index.json") ? {
         version: "1.0.0", generated_at: "2026-07-21T19:00:00Z", facets: "channel",
         months: [
-          { month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-mizuki": { streams: 0, milestones: 1 } } },
-          { month: "2024-06", streams: 0, milestones: 1, by_channel: { "channel-mizuki": { streams: 0, milestones: 1 } } },
-          { month: "2023-08", streams: 0, milestones: 1, by_channel: { "channel-gabu": { streams: 0, milestones: 1 } } },
+          { month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-kotone": { streams: 0, milestones: 1 } } },
+          { month: "2024-06", streams: 0, milestones: 1, by_channel: { "channel-kotone": { streams: 0, milestones: 1 } } },
+          { month: "2023-08", streams: 0, milestones: 1, by_channel: { "channel-fenu": { streams: 0, milestones: 1 } } },
         ],
       } : url.endsWith("/archive/2026-06.json") ? {
         version: "1.0.0", month: "2026-06", channels: filterFixture.channels, streams: [],
-        milestones: [{ channelId: "channel-mizuki", type: "anniversary", date: "2026-06-10" }],
+        milestones: [{ channelId: "channel-kotone", type: "anniversary", date: "2026-06-10" }],
       } : {
         ...typeFilterFixture,
         milestones: [
-          { channelId: "channel-gabu", type: "anniversary", date: FUTURE_MILESTONE_DATE },
-          { channelId: "channel-mizuki", type: "anniversary", date: soon },
+          { channelId: "channel-fenu", type: "anniversary", date: FUTURE_MILESTONE_DATE },
+          { channelId: "channel-kotone", type: "anniversary", date: soon },
         ],
       };
       return new Response(JSON.stringify(body), { status: 200 });
@@ -2480,8 +2480,8 @@ describe("Home page", () => {
 
     const upcoming = await screen.findByRole("region", { name: /即將到來/ });
     const [first, second] = within(upcoming).getAllByRole("listitem");
-    expect(first).toHaveTextContent("水樹");
-    expect(second).toHaveTextContent("Gabu");
+    expect(first).toHaveTextContent("琴音");
+    expect(second).toHaveTextContent("Fenu");
     expect(second).toHaveTextContent(`出道 ${Number(FUTURE_MILESTONE_DATE.slice(0, 4)) - 2023} 週年`);
     expect(second).toHaveTextContent(/還有 \d 天/);
 
@@ -2492,35 +2492,35 @@ describe("Home page", () => {
   });
 
   it("names the VTuber on a card of the home page and the platform on a card of a VTuber's page", async () => {
-    // A second stream of 水樹, so that their page has a card on its rail: the first stream that it lists is the big card, which names neither.
+    // A second stream of 琴音, so that their page has a card on its rail: the first stream that it lists is the big card, which names neither.
     const later = {
-      videoId: "video-mizuki-later", channelId: "channel-mizuki", title: "水樹晚一點的直播", thumbnail: null,
-      url: "https://example.com/mizuki-later", scheduledStart: at(5 * HOUR),
+      videoId: "video-kotone-later", channelId: "channel-kotone", title: "琴音晚一點的直播", thumbnail: null,
+      url: "https://example.com/kotone-later", scheduledStart: at(5 * HOUR),
     };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ...filterFixture, upcoming: [...filterFixture.upcoming, later] }), { status: 200 })));
     render(<Home />);
 
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
-    const onHome = screen.getByRole("link", { name: /水樹的直播/ });
+    const onHome = screen.getByRole("link", { name: /琴音的直播/ });
     expect(onHome).toHaveAttribute("data-page", "home");
-    expect(within(onHome).getByText("水樹")).toBeInTheDocument();
+    expect(within(onHome).getByText("琴音")).toBeInTheDocument();
 
-    await pickVTuber("水樹");
+    await pickVTuber("琴音");
 
-    const onPage = screen.getByRole("link", { name: /水樹晚一點的直播/ });
+    const onPage = screen.getByRole("link", { name: /琴音晚一點的直播/ });
     expect(onPage).toHaveAttribute("data-page", "vtuber");
-    expect(within(onPage).queryByText("水樹")).not.toBeInTheDocument();
+    expect(within(onPage).queryByText("琴音")).not.toBeInTheDocument();
     expect(within(onPage).getByText("YouTube")).toBeInTheDocument();
     // Their first stream is the big card, and is not on the rail as well.
-    expect(screen.getByText("水樹的直播").closest(".tl-card-big")).not.toBeNull();
-    expect(screen.queryByRole("link", { name: /水樹的直播/ })).not.toBeInTheDocument();
+    expect(screen.getByText("琴音的直播").closest(".tl-card-big")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: /琴音的直播/ })).not.toBeInTheDocument();
   });
 
   it("lists today's milestone once, as today's, when history opens on this month", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-27T04:00:00Z"));
-    const channels = { ...filterFixture.channels, "channel-sayo": { ...filterFixture.channels["channel-gabu"], name: "小夜" } };
-    const past = { channelId: "channel-mizuki", type: "anniversary" as const, date: "2026-09-20" };
-    const todays = { channelId: "channel-gabu", type: "anniversary" as const, date: "2026-09-27" };
+    const channels = { ...filterFixture.channels, "channel-sayo": { ...filterFixture.channels["channel-fenu"], name: "小夜" } };
+    const past = { channelId: "channel-kotone", type: "anniversary" as const, date: "2026-09-20" };
+    const todays = { channelId: "channel-fenu", type: "anniversary" as const, date: "2026-09-27" };
     const later = { channelId: "channel-sayo", type: "anniversary" as const, date: "2026-09-29" };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -2528,7 +2528,7 @@ describe("Home page", () => {
         // Written this morning, so the archive already holds today's milestone.
         version: "1.0.0", generated_at: "2026-09-27T01:00:00Z", facets: "channel",
         months: [{ month: "2026-09", streams: 0, milestones: 2, by_channel: {
-          "channel-mizuki": { streams: 0, milestones: 1 }, "channel-gabu": { streams: 0, milestones: 1 },
+          "channel-kotone": { streams: 0, milestones: 1 }, "channel-fenu": { streams: 0, milestones: 1 },
         } }],
       } : url.endsWith("/archive/2026-09.json") ? {
         version: "1.0.0", month: "2026-09", channels, streams: [], milestones: [past, todays],
@@ -2540,7 +2540,7 @@ describe("Home page", () => {
 
     const upcoming = await screen.findByRole("region", { name: /即將到來/ });
     const [first, second] = within(upcoming).getAllByRole("listitem");
-    expect(first).toHaveTextContent("Gabu");
+    expect(first).toHaveTextContent("Fenu");
     expect(first).toHaveTextContent("今天");
     expect(second).toHaveTextContent("小夜");
     expect(second).toHaveTextContent("還有 2 天");
@@ -2549,7 +2549,7 @@ describe("Home page", () => {
     expect(screen.getByRole("button", { name: "2026 年 9 月" })).toHaveAttribute("aria-pressed", "true");
     // Counted once, in the list above, not again in history.
     expect(screen.getByRole("button", { name: "2026 年 9 月" })).toHaveTextContent("1 筆");
-    expect(screen.getAllByText("Gabu")).toHaveLength(1);
+    expect(screen.getAllByText("Fenu")).toHaveLength(1);
     expect(screen.getAllByText("小夜")).toHaveLength(1);
   });
 
@@ -2561,15 +2561,15 @@ describe("Home page", () => {
       const url = String(input);
       const body = url.endsWith("/archive/index.json") ? {
         version: "1.0.0", generated_at: "2026-07-21T19:00:00Z", facets: "channel",
-        months: [{ month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-mizuki": { streams: 0, milestones: 1 } } }],
+        months: [{ month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-kotone": { streams: 0, milestones: 1 } } }],
       } : url.endsWith("/archive/2026-06.json") ? {
         version: "1.0.0", month: "2026-06", channels: filterFixture.channels, streams: [],
-        milestones: [{ channelId: "channel-mizuki", type: "anniversary", date: "2026-06-10" }],
+        milestones: [{ channelId: "channel-kotone", type: "anniversary", date: "2026-06-10" }],
       } : {
         ...typeFilterFixture,
         milestones: [
-          { channelId: "channel-gabu", type: "anniversary", date: FUTURE_MILESTONE_DATE },
-          { channelId: "channel-mizuki", type: "anniversary", date: soon },
+          { channelId: "channel-fenu", type: "anniversary", date: FUTURE_MILESTONE_DATE },
+          { channelId: "channel-kotone", type: "anniversary", date: soon },
         ],
       };
       return new Response(JSON.stringify(body), { status: 200 });
@@ -2598,15 +2598,15 @@ describe("Home page", () => {
   it("opens milestone history where it normally would when a link names a month still ahead", async () => {
     // The previous milestone view shared whichever month it had open, usually next month.
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-27T04:00:00Z"));
-    const ahead = { channelId: "channel-gabu", type: "anniversary" as const, date: "2026-10-03" };
+    const ahead = { channelId: "channel-fenu", type: "anniversary" as const, date: "2026-10-03" };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       const body = url.endsWith("/archive/index.json") ? {
         version: "1.0.0", generated_at: "2026-09-27T01:00:00Z", facets: "channel",
-        months: [{ month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-mizuki": { streams: 0, milestones: 1 } } }],
+        months: [{ month: "2026-06", streams: 0, milestones: 1, by_channel: { "channel-kotone": { streams: 0, milestones: 1 } } }],
       } : url.endsWith("/archive/2026-06.json") ? {
         version: "1.0.0", month: "2026-06", channels: filterFixture.channels, streams: [],
-        milestones: [{ channelId: "channel-mizuki", type: "anniversary", date: "2026-06-10" }],
+        milestones: [{ channelId: "channel-kotone", type: "anniversary", date: "2026-06-10" }],
       } : { ...filterFixture, upcoming: [], milestones: [ahead] };
       return new Response(JSON.stringify(body), { status: 200 });
     }));
@@ -2614,7 +2614,7 @@ describe("Home page", () => {
     render(<Home />);
 
     const upcoming = await screen.findByRole("region", { name: /即將到來/ });
-    expect(within(upcoming).getByRole("listitem")).toHaveTextContent("Gabu");
+    expect(within(upcoming).getByRole("listitem")).toHaveTextContent("Fenu");
     await waitFor(() => expect(screen.getByText("6/10")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "2026 年 6 月" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText(/沒有符合篩選的封存/)).not.toBeInTheDocument();
@@ -2676,11 +2676,11 @@ describe("Home page", () => {
 
   it("opens a shared channel and month without fetching or resetting to the latest month", async () => {
     const fetchMock = stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-gabu&type=recent&month=2026-06");
+    window.history.replaceState(null, "", "/?channel=channel-fenu&type=recent&month=2026-06");
     render(<Home />);
 
     await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
-    expect(pickerTrigger()).toHaveTextContent("Gabu");
+    expect(pickerTrigger()).toHaveTextContent("Fenu");
     expect(monthRequests(fetchMock, "2026-07")).toBe(0);
     expect(window.location.search).toContain("month=2026-06");
   });
@@ -2700,7 +2700,7 @@ describe("Home page", () => {
 
   it("explains a missing or invalid requested month without substituting another month", async () => {
     const fetchMock = stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-mizuki&type=recent&month=2026-06");
+    window.history.replaceState(null, "", "/?channel=channel-kotone&type=recent&month=2026-06");
     render(<Home />);
     await waitFor(() => expect(screen.getByText(sentence("2026 年 6 月 沒有符合篩選的封存。"))).toBeInTheDocument());
     expect(monthRequests(fetchMock, "2026-06")).toBe(0);
@@ -2726,36 +2726,36 @@ describe("Home page", () => {
     const user = userEvent.setup();
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-mizuki&type=recent");
+    window.history.replaceState(null, "", "/?channel=channel-kotone&type=recent");
     render(<Home />);
     await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
     // One share button on a VTuber's page; both links live in its menu.
     expect(screen.getAllByRole("button", { name: /分享/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "分享" }));
     await user.click(screen.getByRole("menuitem", { name: "分享目前篩選" }));
-    expect(write).toHaveBeenLastCalledWith(`${window.location.origin}/?channel=channel-mizuki&type=recent&month=2026-07`);
+    expect(write).toHaveBeenLastCalledWith(`${window.location.origin}/?channel=channel-kotone&type=recent&month=2026-07`);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "分享" }));
     await user.click(screen.getByRole("menuitem", { name: "分享這位 VTuber" }));
-    expect(write).toHaveBeenLastCalledWith(`${window.location.origin}/?channel=channel-mizuki`);
+    expect(write).toHaveBeenLastCalledWith(`${window.location.origin}/?channel=channel-kotone`);
   });
 
   it("prioritizes an alias over a conflicting channel query and clears it when selecting all", async () => {
     const channelId = "UCjv4bfP_67WLuPheS-Z8Ekg";
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
       ...filterFixture,
-      channels: { ...filterFixture.channels, [channelId]: { ...filterFixture.channels["channel-mizuki"], ...channelProfiles[channelId] } },
+      channels: { ...filterFixture.channels, [channelId]: { ...filterFixture.channels["channel-kotone"], ...channelProfiles[channelId] } },
       upcoming: [{ ...filterFixture.upcoming[0], channelId }, filterFixture.upcoming[1]],
     }), { status: 200 })));
-    window.history.replaceState(null, "", "/v/mizuki?channel=channel-gabu&type=upcoming");
+    window.history.replaceState(null, "", "/v/mizuki?channel=channel-fenu&type=upcoming");
     render(<Home />);
-    await waitFor(() => expect(screen.getByText("水樹的直播")).toBeInTheDocument());
-    expect(screen.queryByText("Gabu 的直播")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("琴音的直播")).toBeInTheDocument());
+    expect(screen.queryByText("Fenu 的直播")).not.toBeInTheDocument();
     expect(window.location.search).toBe("?type=upcoming");
     await pickVTuber("全部 VTuber");
     expect(window.location.pathname).toBe("/");
     expect(window.location.search).toBe("?type=upcoming");
-    expect(screen.getByText("Gabu 的直播")).toBeInTheDocument();
+    expect(screen.getByText("Fenu 的直播")).toBeInTheDocument();
   });
 
   it("updates search using replace and preserves spaces and unrelated query parameters", async () => {
@@ -2764,9 +2764,9 @@ describe("Home page", () => {
     render(<Home />);
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
     const length = window.history.length;
-    await searchFor("Gabu ch");
-    expect(screen.getByLabelText("搜尋 VTuber")).toHaveValue("Gabu ch");
-    expect(new URLSearchParams(window.location.search).get("q")).toBe("Gabu ch");
+    await searchFor("Fenu ch");
+    expect(screen.getByLabelText("搜尋 VTuber")).toHaveValue("Fenu ch");
+    expect(new URLSearchParams(window.location.search).get("q")).toBe("Fenu ch");
     expect(new URLSearchParams(window.location.search).get("utm_source")).toBe("campaign");
     expect(window.history.length).toBe(length);
   });
@@ -2777,9 +2777,9 @@ describe("Home page", () => {
         ? { version: "1.0.0", months: [] }
         : { ...filterFixture, upcoming: [] },
     ), { status: 200 })));
-    window.history.replaceState(null, "", "/?channel=channel-mizuki");
+    window.history.replaceState(null, "", "/?channel=channel-kotone");
     render(<Home />);
-    await waitFor(() => expect(pickerTrigger()).toHaveTextContent("水樹"));
+    await waitFor(() => expect(pickerTrigger()).toHaveTextContent("琴音"));
     expect(screen.getByText("目前沒有符合的直播動態")).toBeInTheDocument();
     expect(screen.queryByText(/找不到這個 VTuber/)).not.toBeInTheDocument();
   });
@@ -2788,12 +2788,12 @@ describe("Home page", () => {
     const user = userEvent.setup();
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-mizuki&type=upcoming");
+    window.history.replaceState(null, "", "/?channel=channel-kotone&type=upcoming");
     render(<Home />);
     await waitFor(() => expect(screen.getByRole("button", { name: "分享" })).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "分享" }));
     await user.click(screen.getByRole("menuitem", { name: "分享這位 VTuber" }));
-    expect(screen.getByLabelText("分享連結")).toHaveValue(`${window.location.origin}/?channel=channel-mizuki`);
+    expect(screen.getByLabelText("分享連結")).toHaveValue(`${window.location.origin}/?channel=channel-kotone`);
     expect(screen.getByLabelText("分享連結")).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "全部類型" }));
     expect(screen.queryByLabelText("分享連結")).not.toBeInTheDocument();
@@ -2805,7 +2805,7 @@ describe("Home page", () => {
     window.history.replaceState(null, "", "/?type=upcoming");
     render(<Home />);
     await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
-    await pickVTuber("水樹");
+    await pickVTuber("琴音");
     await user.click(screen.getByRole("button", { name: "分享" }));
     expect(screen.getByRole("menu", { name: "分享" })).toBeInTheDocument();
 
@@ -2820,7 +2820,7 @@ describe("Home page", () => {
   it("dismisses the share menu when back or forward moves to another view of the same VTuber", async () => {
     const user = userEvent.setup();
     stubArchive();
-    window.history.replaceState(null, "", "/?channel=channel-mizuki");
+    window.history.replaceState(null, "", "/?channel=channel-kotone");
     render(<Home />);
     await waitFor(() => expect(screen.getByRole("button", { name: "預定直播" })).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "預定直播" }));
