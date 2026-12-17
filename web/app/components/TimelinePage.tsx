@@ -516,8 +516,8 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     : null;
   const debutMonth = selectedChannelId ? channelDebutMonths.get(selectedChannelId) : undefined;
   // The debut month is in the archive's index, which is read beside the snapshot and may come after it. Until it has answered, nothing says whether there is a
-  // debut, so the third tile is held, as the days' is, and it is held for good if the index cannot be read. The row has two tiles only once the index has answered
-  // and has no debut month of the VTuber.
+  // debut, so the third tile is held, as the days' is, and so is the place of the line under the picture on the name card, and both are held for good if the index
+  // cannot be read. The row has two tiles, and the card no line and no place for one, only once the index has answered and has no debut month of the VTuber.
   const career: CareerLength | "pending" | null = !selectedChannelId ? null : !archiveIndex ? "pending"
     : careerLength(debutMonth, today, (snap?.milestones ?? []).filter((milestone) => milestone.channelId === selectedChannelId));
   const shareHref = timelineHref({ ...selection, month: historyKind ? pickedMonth ?? archiveMonth : null });
@@ -559,6 +559,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                   avatar={selectedChannel.avatar}
                   group={selectedChannel.group}
                   debutMonth={debutMonth}
+                  debutPending={!archiveIndex}
                   sticker={sticker}
                 />
                 <VTuberStats month={Number(today.slice(5, 7))} activeDays={activeDays} scheduled={channelForward.scheduledCount} career={career} />

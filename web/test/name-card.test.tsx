@@ -134,6 +134,34 @@ describe("NameCard", () => {
       expect(holoOf(container).children).toHaveLength(1);
     });
 
+    it("holds the place of the debut month while it is not known, in a box of the line's height", () => {
+      const { container } = card({ debutPending: true });
+      // The words' line is 5 px of room above 11 px of type at a line height of 1, which is 16 px, and the place is the same 5 px above a block 11 px high. So the frame
+      // is the height that it will have when the month comes, and a screen reader, which has nothing to read yet, skips it.
+      expect(holoOf(container).children).toHaveLength(2);
+      const place = holoOf(container).children[1]!;
+      expect(place).toHaveAttribute("aria-hidden", "true");
+      expect(place).toHaveClass("pt-[5px]");
+      expect(place.children).toHaveLength(1);
+      expect(place.children[0]).toHaveClass("h-[11px]");
+      expect(screen.queryByText(/出道/)).not.toBeInTheDocument();
+    });
+
+    // The place of the month is as high as the line that takes its turn, so the frame is not a line taller when the month comes. The test above pins the place and this pins the line: the room above its
+    // words, their size and their line height make the 16 px that the place copies, and a change to one of them would bring back the jump by the difference.
+    it("writes the debut month in the line that its place copies, 5 px of room above 11 px of type at a line height of 1", () => {
+      card({ debutMonth: "2021-08" });
+      expect(screen.getByText("2021.08 出道")).toHaveClass("pt-[5px]", "text-[11px]", "leading-none");
+    });
+
+    it("holds no place for the debut month once it is given, though the page is still waiting for the archive's index", () => {
+      const { container } = card({ debutMonth: "2021-08", debutPending: true });
+      expect(holoOf(container).children).toHaveLength(2);
+      const line = holoOf(container).children[1]!;
+      expect(line).toHaveTextContent("2021.08 出道");
+      expect(line).not.toHaveAttribute("aria-hidden");
+    });
+
     it("has two stars beside it, one in the VTuber's accent and one in gold, which are for the eye only", () => {
       const { container } = card();
       const stars = [...container.querySelectorAll<SVGElement>("[data-sparkle]")];

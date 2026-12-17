@@ -577,6 +577,9 @@ describe("Home page", () => {
     ]);
     const daysTile = () => screen.getByText(/有開台/).closest(".tl-panel")!;
     const careerTile = () => screen.getByText(/出道到現在/).closest(".tl-panel")!;
+    /** The holo card's frame, and the place that it holds under the picture for the debut month, which is the one paragraph of it that is hidden from a screen reader. */
+    const holo = () => document.querySelector<HTMLElement>(".tl-holo")!;
+    const debutPlace = () => holo().querySelector("p[aria-hidden='true']");
     const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     it("opens on the name card, the numbers and the status, in the order of the page", async () => {
@@ -809,6 +812,47 @@ describe("Home page", () => {
       // Neither a number counted from what the page has nor a tile that is left out: what the index would have told is not known.
       expect(tiles()).toEqual([[null, null, "12 月有開台"], ["2", "場", "接下來"], [null, null, "出道到現在"]]);
       expect(careerTile().querySelector(".sr-only")).toHaveTextContent("讀取中");
+    });
+
+    // The debut month is written at the foot of the holo card, in the frame of the picture, and it too comes with the archive's index. A line that is drawn when the
+    // index answers makes the frame a line taller then, which the eye sees as the picture jumping, so its place is held as the third tile's is.
+    it("holds the place of the debut month under the picture until the archive's index has answered, and writes it then", async () => {
+      const release = serveIndexLater();
+      await open();
+
+      // Nothing says yet whether there is a debut, so there is a place and no word.
+      await waitFor(() => expect(debutPlace()).not.toBeNull());
+      expect(holo()).not.toHaveTextContent("出道");
+
+      await act(async () => { release(); });
+      await waitFor(() => expect(holo()).toHaveTextContent("2021.08 出道"));
+      expect(debutPlace()).toBeNull();
+    });
+
+    it("keeps the place of the debut month when the archive's index cannot be read", async () => {
+      const fetchMock = serve(undefined, undefined, status(500));
+      await open();
+
+      await waitFor(() => expect(requestsFor(fetchMock, INDEX_URL)).toBe(1));
+      await settle();
+      // What the index would have said is not known for good: the place stays, and no month is written that is not known.
+      expect(debutPlace()).not.toBeNull();
+      expect(holo()).not.toHaveTextContent("出道");
+    });
+
+    it("leaves neither the line nor its place for a VTuber with no debut month", async () => {
+      const release = serveIndexLater();
+      await open("/?channel=c02", "c02");
+
+      // Until the index has answered, nothing says that c02 has no debut, so the place is held for them as for any VTuber.
+      await waitFor(() => expect(debutPlace()).not.toBeNull());
+
+      await act(async () => { release(); });
+      // c02 has no milestone in the archive: the row is two tiles then, and the card has no line and no place for one, only the picture.
+      await waitFor(() => expect(tiles()).toEqual([["3", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+      expect(debutPlace()).toBeNull();
+      expect(holo()).not.toHaveTextContent("出道");
+      expect(holo().children).toHaveLength(1);
     });
   });
 
