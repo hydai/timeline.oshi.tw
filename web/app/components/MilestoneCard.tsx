@@ -9,7 +9,7 @@ import NumberText from "./NumberText";
 import { Sparkle } from "./recap/Sparkle";
 import { paletteVars } from "./recap/surfaces";
 
-export const MILESTONE_ICON: Record<Milestone["type"], LucideIcon> = {
+const MILESTONE_ICON: Record<Milestone["type"], LucideIcon> = {
   debut: PartyPopper,
   anniversary: Cake,
   graduate: GraduationCap,

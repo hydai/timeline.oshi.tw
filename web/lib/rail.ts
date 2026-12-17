@@ -16,9 +16,7 @@ export type RailRow =
   /** The sticker that stands before the streams with no believable time. */
   | { type: "undated"; key: "undated" }
   /** `clock` is empty for a milestone, which is an all-day event, and for a stream with no time that anyone believes; `undated` says it is one of those. */
-  | { type: "item"; key: string; clock: string; item: TimelineItem; undated: boolean }
-  /** The last row of every rail that has anything in it. The timeline draws nothing for it: the line of the rail stops at the last bead of a group because the row after that bead is not an item. */
-  | { type: "tail"; key: "tail" };
+  | { type: "item"; key: string; clock: string; item: TimelineItem; undated: boolean };
 
 function ms(iso: string | undefined): number {
   if (!iso) return 0;
@@ -119,14 +117,12 @@ function buildAhead(items: TimelineItem[], undated: TimelineItem[], todayKey: st
 }
 
 /**
- * Lays a list of the timeline out as rail rows, which end with a tail row that marks the end of the rail and that the timeline draws nothing for. `items` is in the
- * order it is to be read in, except for `history`, which sorts it; `undated` is the group of an `ahead` rail that has no believable time. A rail with nothing to lay
- * out has no rows at all.
+ * Lays a list of the timeline out as rail rows. `items` is in the order it is to be read in, except for `history`, which sorts it; `undated` is the group of an
+ * `ahead` rail that has no believable time. A rail with nothing to lay out has no rows at all.
  */
 export function buildRail(items: TimelineItem[], nowMs: number, mode: RailMode, undated: TimelineItem[] = []): RailRow[] {
   const todayKey = dayOf(nowMs);
-  const rows = mode === "live" ? items.map((item) => itemRow(item))
+  return mode === "live" ? items.map((item) => itemRow(item))
     : mode === "ahead" ? buildAhead(items, undated, todayKey, nowMs)
       : buildHistory(items, todayKey, nowMs);
-  return rows.length === 0 ? [] : [...rows, { type: "tail", key: "tail" }];
 }

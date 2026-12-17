@@ -28,9 +28,9 @@ import { buildChannelStatuses } from "@/lib/channel-status";
 import Header from "./Header";
 import TimelineLoading from "./TimelineLoading";
 import CommandBar from "./CommandBar";
-import VTuberPicker from "./VTuberPicker";
+import VTuberPicker, { MAX_FACES } from "./VTuberPicker";
 import TimelineTypeFilter from "./TimelineTypeFilter";
-import Timeline, { CountSticker, RailSection } from "./Timeline";
+import Timeline, { CountSticker, NO_ITEMS, RailSection } from "./Timeline";
 import BigStreamCard from "./BigStreamCard";
 import NumberText from "./NumberText";
 import MilestoneList, { type MilestoneItem } from "./MilestoneList";
@@ -65,11 +65,7 @@ function isCurrentActivity(item: TimelineItem, today: string): boolean {
   return item.kind === "live" || item.kind === "upcoming" || isUpcomingMilestone(item, today);
 }
 
-const NO_ITEMS: TimelineItem[] = [];
 const NO_FACES: BannerFace[] = [];
-
-/** How many of those who are live the button of the picker shows a face of. */
-const PICKER_FACES = 3;
 
 /**
  * `recapIndex` is the published recaps as the build knew them, which a page is given thinned to what its entry point reads (lib/recap/entries.ts).
@@ -409,7 +405,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // Who is live, for the faces on the picker's button (site redesign §7.3): the latest start first, from the snapshot as the page has it. Whichever type is
   // chosen, since the type says what the rail lists and not who is on air.
   const faces = useMemo(
-    () => liveFaces(forwardSections(filterTimeline(snapshotTimeline, query, null, "live", selectedGroup), nowMs).live, PICKER_FACES),
+    () => liveFaces(forwardSections(filterTimeline(snapshotTimeline, query, null, "live", selectedGroup), nowMs).live, MAX_FACES),
     [nowMs, query, selectedGroup, snapshotTimeline],
   );
   const inWindow = selectedKind === null && home;

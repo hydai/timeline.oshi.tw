@@ -41,6 +41,8 @@ const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
  * rail drops finished streams from previous days.
  */
 const todayTaipei = () => `${taipeiDayKey(new Date().toISOString())}T02:00:00Z`;
+/** Holds the clock that the page reads (`Date.now`) at `iso`, until the `afterEach` above puts it back. */
+const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
 
 /**
  * The paragraph whose text, all of it, is `text`. A sentence with a number in it is set in several spans, so that no one text node holds the whole of it
@@ -489,7 +491,6 @@ describe("Home page", () => {
   // Tuesday 2026-12-15 at 20:30 in Taipei, so that the day and the month a test names are what they get whenever the suite runs, and every time below is
   // written in Taipei's. The numbers come from the snapshot and from the archive's file for this month, which the page asks for itself.
   describe("a VTuber's page", () => {
-    const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
     const INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
     const monthUrl = (month: string) => archiveMonthUrl(INDEX_URL, month);
     const THIS_MONTH = "2026-12";
@@ -1162,7 +1163,6 @@ describe("Home page", () => {
   // The sections of the rail (site redesign §8): what is live, what is ahead, and history. The clock is the moment of the mockups, Tuesday 2026-12-15 at
   // 20:30 in Taipei, so that the day a test names is the day it gets whenever the suite runs, and every time below is written in Taipei's.
   describe("the sections of the rail", () => {
-    const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
     const company = { group: "測試用團體" };
     const channels = { c01: channel("c01", company), c02: channel("c02", company), c03: channel("c03") };
     const snapshotOf = (parts: Partial<Snapshot>): Snapshot => ({

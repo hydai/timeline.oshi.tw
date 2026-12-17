@@ -16,7 +16,7 @@ const STICKER_ROW = "ml-0.5 mt-1 flex items-center gap-2";
 const MUTED = "text-[var(--tl-muted)]";
 /** What follows a sticker across the row: a thin line in the look's line colour. It is no more than a decoration. */
 const STICKER_LINE = "h-px flex-1 bg-[var(--tl-line)]";
-const NO_ITEMS: TimelineItem[] = [];
+export const NO_ITEMS: TimelineItem[] = [];
 /**
  * The words that stand where the clock of an item would be, when it has none: a milestone is an all-day event, and a stream with no time that anyone believes is
  * still to be told one. A stream that is on air waits for no time, so with no known start it has no words there, and its card says that it is on air.
@@ -149,9 +149,6 @@ export default function Timeline({ items, nowMs, mode, undated = NO_ITEMS, page,
             return <StickerRow key={row.key} row={row} />;
           case "item":
             return <ItemRow key={row.key} row={row} connected={rows[at + 1]?.type === "item"} nowMs={nowMs} page={page} debutYears={debutYears} />;
-          case "tail":
-            // The line stops at the last bead of a group, so the end of the rail has nothing left to draw.
-            return null;
         }
       })}
     </div>

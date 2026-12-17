@@ -52,7 +52,7 @@ interface Section {
 export const SHEET_MEDIA = "(max-width: 639.98px), (max-height: 559.98px)";
 
 /** How many faces the button shows: of those who are live, or of the members of a chosen company. */
-const MAX_FACES = 3;
+export const MAX_FACES = 3;
 
 /**
  * How many of the faces a phone narrower than 360 px has room for. At 320 px the button is 224 px wide, and three faces of 26 px that lie over each other by
