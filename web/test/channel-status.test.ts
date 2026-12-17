@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { buildChannelStatuses, describeChannelStatus, isScheduledStart } from "@/lib/channel-status";
+import { buildChannelStatuses, describeChannelStatus, isScheduledStart, startWords } from "@/lib/channel-status";
 import type { SnapshotChannel, TimelineItem } from "@/lib/types";
+// The shared fixtures go by their namespace: this file has its own `NOW`, and the tests of startWords take the moment of the tests of bigCardWords.
+import * as fixture from "./fixtures/timeline";
 
 const channel: SnapshotChannel = {
   name: "琴音",
@@ -85,6 +87,22 @@ describe("buildChannelStatuses", () => {
   });
 });
 
+describe("startWords", () => {
+  // A time of day on 2026-12-15, the day of the fixtures' NOW, or on another day, as an ISO string in Taipei time.
+  const at = (clock: string, day = "2026-12-15") => `${day}T${clock}:00+08:00`;
+
+  it("writes the day and the Taipei time of a start, and the time alone when asked", () => {
+    expect(startWords(at("22:00", "2026-12-16"), fixture.NOW)).toBe("明天 22:00 開台");
+    expect(startWords(at("20:00", "2026-12-17"), fixture.NOW)).toBe("12/17 20:00 開台");
+    expect(startWords(at("20:04"), fixture.NOW, { day: false })).toBe("20:04 開台");
+  });
+
+  it("writes nothing for a start that is no time", () => {
+    expect(startWords("soon", fixture.NOW)).toBeNull();
+    expect(startWords(undefined, fixture.NOW)).toBeNull();
+  });
+});
+
 describe("describeChannelStatus", () => {
   it("says a live channel is live", () => {
     expect(describeChannelStatus({ live: true, nextStart: "2026-09-27T12:00:00Z" }, NOW))
@@ -107,5 +125,9 @@ describe("describeChannelStatus", () => {
 
   it("says nothing without activity", () => {
     expect(describeChannelStatus(undefined, NOW)).toBeNull();
+  });
+
+  it("says nothing for a next start that is no time", () => {
+    expect(describeChannelStatus({ live: false, nextStart: "soon" }, NOW)).toBeNull();
   });
 });

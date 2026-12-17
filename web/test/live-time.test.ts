@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import type { ChannelStatus } from "@/lib/channel-status";
 import { bigCardWords, elapsedWords, liveCardTime, statusSticker } from "@/lib/live-time";
+import type { TimelineItem } from "@/lib/types";
 import { NOW, live, upcoming } from "./fixtures/timeline";
 
 const MIN = 60_000;
@@ -94,6 +95,10 @@ describe("statusSticker", () => {
     expect(statusSticker(undefined, undefined, NOW)).toBeNull();
     expect(statusSticker({ live: false, nextStart: null }, undefined, NOW)).toBeNull();
   });
+
+  it("has no sticker for a next start that is no time", () => {
+    expect(statusSticker(next("soon"), undefined, NOW)).toBeNull();
+  });
 });
 
 describe("bigCardWords", () => {
@@ -135,5 +140,9 @@ describe("bigCardWords", () => {
 
   it("has no line for a stream with no start, which the page never draws as the big card", () => {
     expect(bigCardWords(upcoming("c01", undefined), NOW)).toEqual({ line: "", button: "先去等" });
+  });
+
+  it("takes only a stream that is on air or to come", () => {
+    expectTypeOf(bigCardWords).parameter(0).toEqualTypeOf<Extract<TimelineItem, { kind: "live" | "upcoming" }>>();
   });
 });

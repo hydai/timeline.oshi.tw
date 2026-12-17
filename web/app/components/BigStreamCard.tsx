@@ -1,7 +1,7 @@
 "use client";
 import { useState, type CSSProperties } from "react";
 import { Play } from "lucide-react";
-import { bigCardWords } from "@/lib/live-time";
+import { bigCardWords, type StreamItem } from "@/lib/live-time";
 import type { TimelineItem } from "@/lib/types";
 import { useChannelPalette } from "./LooksContext";
 import NumberText from "./NumberText";
@@ -10,8 +10,6 @@ import { LiveSticker, ThumbnailFallback } from "./StreamCard";
 
 /** The size of the avatar that stands where a picture is not: the box is a 16:9 one across the card, which the 34 px of a small card's would leave empty. */
 const FALLBACK_AVATAR = 72;
-
-type StreamItem = Extract<TimelineItem, { kind: "live" | "upcoming" }>;
 
 /**
  * The big card of a VTuber's page (site redesign §9.4), for the stream that the page lists first: a 16:9 thumbnail, with the LIVE sticker when the stream is on air
