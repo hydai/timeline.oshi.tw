@@ -118,9 +118,11 @@ describe("Header", () => {
     expect(toggle.style.borderRadius).toBe("");
     expect(toggle.className).not.toContain("glass");
 
-    // The server's markup, which is the page before it is mounted, keeps the room the button takes.
-    const placeholder = renderToStaticMarkup(<Header updatedAt="" nowMs={NOW} />);
-    expect(placeholder).toMatch(/<span class="[^"]*\bh-11\b[^"]*\bw-11\b[^"]*" aria-hidden="true">/);
+    // The server's markup, which is the page before it is mounted, keeps the room the button takes. The class of its empty box is read whole and split at the spaces,
+    // so that `min-h-11`, a minimum height, does not pass for `h-11`, the height.
+    const placeholder = renderToStaticMarkup(<Header updatedAt="" nowMs={NOW} />).match(/<span class="([^"]*)" aria-hidden="true">/);
+    expect(placeholder).not.toBeNull();
+    expect(placeholder![1]!.split(" ")).toEqual(expect.arrayContaining(["h-11", "w-11"]));
   });
 
   it("says how fresh the data is under either top bar, in the muted colour", () => {

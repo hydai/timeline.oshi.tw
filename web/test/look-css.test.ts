@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { paletteVars } from "@/app/components/recap/surfaces";
 import { SHEET_MEDIA } from "@/app/components/VTuberPicker";
 import { checkPalette, contrastRatio, DEFAULT_PALETTE, type Palette } from "@/lib/recap/palette";
+import { stripComments } from "../scripts/lib/timeline-font.mjs";
 import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
 import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf, selectorsContaining } from "./recap/css";
 
@@ -778,9 +779,9 @@ describe("the old look of the site's boxes, in globals.css", () => {
   });
 });
 
-// The old look of the site was named in its classes: the slate text of `text-text-*`, the tokens of its theme (`var(--bg-*)`, `var(--border-*)`), the pink of its rings and fills,
-// `.glass` and `.popover-surface`. The redesign draws the timeline from the tokens of the look (`--tl-*`) and from classes that read them, so what the components of the page
-// say is written in the new names alone, and a component that still names the old look is a box that was not redrawn. The recap has its own look and its own folder
+// The old look of the site was named in its classes: the slate text of `text-text-*`, the tokens of its theme (`var(--bg-*)`, `var(--border-*)`, `var(--text-*)`), the pink of its rings and fills,
+// `.glass`, `.popover-surface` and the pill radius of `rounded-pill`. The redesign draws the timeline from the tokens of the look (`--tl-*`) and from classes that read them, so what the
+// components of the page say is written in the new names alone, and a component that still names the old look is a box that was not redrawn. The recap has its own look and its own folder
 // (`components/recap`), which is not read here.
 describe("the old look's names, in the timeline's components", () => {
   const FOLDER = join(import.meta.dirname, "../app/components");
@@ -788,9 +789,11 @@ describe("the old look's names, in the timeline's components", () => {
     ["a slate text colour (text-text-*)", /text-text-/],
     ["a surface token of the old theme (var(--bg-*))", /var\(--bg-/],
     ["a border token of the old theme (var(--border-*))", /var\(--border-/],
+    ["a text token of the old theme (var(--text-*))", /var\(--text-/],
     ["the old pink (accent-pink)", /accent-pink/],
-    ["the glass", /glass/],
+    ["the glass", /(?<![\w-])glass/],
     ["the floating panel's surface (popover-surface)", /popover-surface/],
+    ["the old pill radius (rounded-pill)", /(?<![\w-])rounded-pill(?![\w-])/],
   ];
   // What is left of it on purpose, by file: the fallback of an avatar, the initial on a gradient from the site's pink to its blue, which the recap's hub draws as well and which
   // the picture of a VTuber replaces wherever there is one. It is one string in one file, and the rest of that file is read like any other.
@@ -799,19 +802,42 @@ describe("the old look's names, in the timeline's components", () => {
     .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
     .map((entry) => entry.name)
     .sort();
-  /** The source of a component, with its comments blanked out and its lines where they were: a comment may talk about the old look, and a class may not name it. */
-  const code = (name: string) => readFileSync(join(FOLDER, name), "utf8")
-    .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ""));
+  /**
+   * The source of a component without its comments, which may talk about the old look where a class may not name it. A string is kept whole, so a `"src/*"` does not start a comment.
+   * A block comment goes with the newlines inside it, so the line numbers of what is left are not the file's: a finding quotes its line and does not number it.
+   */
+  const code = (name: string) => stripComments(readFileSync(join(FOLDER, name), "utf8"));
+  /** What of the old look a line names. */
+  const oldLookIn = (line: string) => OLD_LOOK.filter(([, pattern]) => pattern.test(line)).map(([what]) => what);
 
   it("reads the components of the page, the hook of the share link among them", () => {
-    expect(names.length).toBeGreaterThan(25);
+    // Every module that the page imports from this folder is read, the recap's own (`./recap/…`) apart: a file that the page is drawn with cannot be left out of the guard.
+    const imported = [...code("TimelinePage.tsx").matchAll(/\bfrom\s+["']\.\/([^"'/]+)["']/g)].map((match) => match[1]!);
+    // A pattern that finds none of them would let the line after it pass, so two of them, `Header` and `recipes`, are asked for by name.
+    expect(imported).toEqual(expect.arrayContaining(["Header", "recipes"]));
+    expect(imported.filter((specifier) => !names.includes(`${specifier}.tsx`) && !names.includes(`${specifier}.ts`))).toEqual([]);
+    // The pattern above names no module that is in a folder of this one, so the recap's folder is the only one that the page may import from: a module in another would be left out of the guard.
+    expect([...code("TimelinePage.tsx").matchAll(/\bfrom\s+["'](\.\/[^"'/]+\/[^"']*)["']/g)].map((match) => match[1]!).filter((specifier) => !specifier.startsWith("./recap/"))).toEqual([]);
     expect(names).toEqual(expect.arrayContaining(["TimelinePage.tsx", "ArchiveNavigator.tsx", "EmptyState.tsx", "useShareLink.tsx", "VTuberPicker.tsx", "NameCard.tsx"]));
+  });
+
+  it("names the old look where it is written, and not inside other words or after a string that holds `/*`", () => {
+    for (const text of ["glass", "glass-toolbar", "var(--text-primary)", "rounded-pill"]) expect(oldLookIn(text), text).not.toEqual([]);
+    for (const text of ["Hourglass", "hourglass", "rounded-pillow", "not-rounded-pill", "var(--tl-fg)"]) expect(oldLookIn(text), text).toEqual([]);
+    // The old theme's `-glass` names are its tokens, `--bg-surface-glass` and `--border-glass`, which the entries of the surface and of the border name already: the hyphen
+    // before the glass keeps it from naming one of them a second time.
+    expect(oldLookIn("var(--border-glass)")).toEqual(["a border token of the old theme (var(--border-*))"]);
+
+    // The `/*` in a string does not open a comment that runs on to the `*/` of the note below it, so the line between them is kept.
+    const [, second] = stripComments('const glob = "src/*";\nconst box = "glass";\n/** a note */\n').split("\n");
+    expect(second).toContain("glass");
+    expect(oldLookIn(second!)).not.toEqual([]);
   });
 
   it("finds none of the old look's names in any of them", () => {
     const found = names.flatMap((name) => {
       const source = code(name).replace(KEPT[name] ?? "", "");
-      return source.split("\n").flatMap((line, at) => OLD_LOOK.filter(([, pattern]) => pattern.test(line)).map(([what]) => `${name}:${at + 1}: ${what}`));
+      return source.split("\n").flatMap((line) => oldLookIn(line).map((what) => `${name}: ${what}: ${line.trim()}`));
     });
     expect(found).toEqual([]);
   });
