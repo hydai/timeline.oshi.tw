@@ -345,7 +345,8 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   // index says that it has streams of theirs: it lists the month and, where it counts by channel (`facets`), counts a stream of the VTuber in it. A VTuber that the index
   // counts no stream of in this month has no day in the file, and the page does not ask for it. An index without complete counts says nothing of a
   // VTuber, so the file is read whenever the index lists the month. Where history is on this month too, the two ask for the same file and it is fetched once. The index is a
-  // dependency so that polling it revalidates the file on the same terms as history's. A file that cannot be read says nothing here: the tile that waits for it keeps its place.
+  // dependency so that polling it revalidates the file on the same terms as history's. Only a failed read, or a file that does not parse, is ignored here:
+  // the tile that waits for the file keeps its place.
   const thisMonth = today.slice(0, 7);
   const thisMonthCounts = archiveIndex?.months.find((month) => month.month === thisMonth);
   const thisMonthByChannel = thisMonthCounts?.by_channel ?? {};
@@ -357,7 +358,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     if (!vtuberSelected || !thisMonthHasVTuber) return;
     let cancelled = false;
     const receive = (data: ArchiveMonth) => { if (!cancelled) storeMonth(data); };
-    fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, thisMonth), { onCached: receive }).then(receive).catch(() => {});
+    fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, thisMonth), { onCached: receive }).then(receive, () => {});
     return () => { cancelled = true; };
   }, [archiveIndex, storeMonth, thisMonth, thisMonthHasVTuber, vtuberSelected]);
 
