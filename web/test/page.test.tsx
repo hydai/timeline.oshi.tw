@@ -1,4 +1,5 @@
-import "./next-navigation";
+import { applyUrlsLikeNext } from "./next-navigation";
+import { isDeepStrictEqual } from "node:util";
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -2370,6 +2371,140 @@ describe("Home page", () => {
     // It has that margin and no other: a second one, of another side or of a variant or in a style, would add to the room or take from it.
     expect(box.className.split(/\s+/).filter((token) => token.includes("scroll-m"))).toEqual(["scroll-mt-[var(--tl-bar-room)]"]);
     expect(box.getAttribute("style") ?? "").not.toMatch(/scroll-m/);
+  });
+
+  // 「看更早的 …」 lands the box of the history once the month that it goes to is drawn in it. While the month is read the box holds one line that says so, and the page is that much
+  // shorter: a smooth scroll that set off then would stop at the foot of the short page, and not every engine carries it on when the month comes in.
+  describe("the landing of the box of the history", () => {
+    const JUNE_URL = archiveMonthUrl(archiveIndexUrl(SNAPSHOT_URL), "2026-06");
+    /**
+     * Watches the page's calls of `scrollIntoView` from now on. `landings` gives the elements that the landings among them were made on, in order: a landing is the smooth scroll that
+     * brings an element's top in, and the jump of a filter change is not smooth.
+     */
+    const watchScrolls = () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      const landings = () => scroll.mock.calls.flatMap((call, at) => (
+        isDeepStrictEqual(call, [{ behavior: "smooth", block: "start" }]) ? [scroll.mock.contexts[at] as Element] : []));
+      return { scroll, landings };
+    };
+    /**
+     * Holds every read of June's file from now on, until `answer` gives it June's file as `stubArchive` has it or `fail` gives it a 500. What is still held is let go when the test ends,
+     * whatever its end: the page keeps a request that is still out for the next test to share.
+     */
+    const holdJune = (fetchMock: ReturnType<typeof stubArchive>) => {
+      const served = fetchMock.getMockImplementation()!;
+      let answerWith!: (response: Response | Promise<Response>) => void;
+      const held = new Promise<Response>((resolve) => { answerWith = resolve; });
+      onTestFinished(() => answerWith(new Response("gone", { status: 503 })));
+      fetchMock.mockImplementation((input) => String(input) === JUNE_URL ? held : served(input));
+      return { answer: () => answerWith(served(JUNE_URL)), fail: () => answerWith(new Response("failed", { status: 500 })) };
+    };
+    const olderButton = () => screen.getByRole("button", { name: "看更早的 2026 年 6 月" });
+    /** Lets what the page has started run its course: a read that has been answered, and what the page does with it. */
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    it("waits for an earlier month that is still being read, and lands its box once the month is drawn", async () => {
+      const fetchMock = stubArchive();
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+      expect(landings()).toEqual([]);
+
+      await act(async () => june.answer());
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      expect(landings()).toHaveLength(1);
+      expect(landings()[0]).toContainElement(screen.getByText("六月封存直播"));
+    });
+
+    it("lands the box on the retry when the earlier month cannot be read", async () => {
+      const fetchMock = stubArchive();
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+      expect(landings()).toEqual([]);
+
+      // The retry is in the footer of the history, and the footer is in the box.
+      await act(async () => june.fail());
+      await waitFor(() => expect(screen.getByRole("button", { name: "重新載入這個月" })).toBeInTheDocument());
+      expect(landings()).toHaveLength(1);
+      expect(landings()[0]).toContainElement(screen.getByRole("button", { name: "重新載入這個月" }));
+    });
+
+    // Under Next's own router the address that the button pushes is drawn in a later render than anything else that the press sets, as on the site. A failure of the month on screen
+    // that is still there when the earlier month's address comes in would land the box at once, and a render that the press brings with the old address would drop the landing.
+    it("waits for an earlier month after the month on screen could not be read, and lands its box once that month is drawn", async () => {
+      applyUrlsLikeNext();
+      const fetchMock = stubArchive();
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input) => String(input).endsWith("/archive/2026-07.json") ? new Response("failed", { status: 500 }) : served(input));
+      render(<Home />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "重新載入這個月" })).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      // June is asked for once its address has come in.
+      await waitFor(() => expect(monthRequests(fetchMock, "2026-06")).toBe(1));
+      expect(landings()).toEqual([]);
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+
+      await act(async () => june.answer());
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      expect(landings()).toHaveLength(1);
+      expect(landings()[0]).toContainElement(screen.getByText("六月封存直播"));
+    });
+
+    // On 已完成 the navigator goes to a month without a landing, so the page can have June before 「看更早的 …」 goes to it.
+    it("lands at once on an earlier month that the page already has", async () => {
+      const fetchMock = stubArchive();
+      window.history.replaceState(null, "", "/?type=recent");
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const { scroll, landings } = watchScrolls();
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 6 月" }));
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 7 月" }));
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      scroll.mockClear();
+      // From here on a read of June's file never comes back, so a landing that waited for one would never come.
+      holdJune(fetchMock);
+
+      await userEvent.click(olderButton());
+      expect(landings()).toHaveLength(1);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(landings()[0]).toContainElement(screen.getByText("六月封存直播"));
+    });
+
+    it("does not land when the reader has moved on before the month came", async () => {
+      const fetchMock = stubArchive();
+      window.history.replaceState(null, "", "/?type=recent");
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 7 月" }));
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      await act(async () => june.answer());
+      await settle();
+      expect(landings()).toEqual([]);
+
+      // The landing was dropped when the reader moved on, and not kept for later: opening June now, from the navigator, is no 「看更早的 …」, and the box is not landed on.
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 6 月" }));
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      await settle();
+      expect(landings()).toEqual([]);
+    });
   });
 
   it("lists a milestone that is far ahead on a VTuber's page, and opens no month for it", async () => {

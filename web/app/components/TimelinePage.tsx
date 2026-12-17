@@ -225,8 +225,11 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const [monthRetry, setMonthRetry] = useState(0);
   const previousRetry = useRef(0);
   const [archiveLoading, setArchiveLoading] = useState(false);
-  const [monthError, setMonthError] = useState(false);
+  // The month whose file could not be read. The failure is that month's alone (`monthError`, below), so the render that takes the page to another month already waits for its file.
+  const [failedMonth, setFailedMonth] = useState<string | null>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  // Where 「看更早的 …」 has asked to land: the address of the month that it went to, until the box of the history is landed on with that month drawn in it.
+  const landingRef = useRef<string | null>(null);
   const filtersTopRef = useRef<HTMLDivElement>(null);
 
   // A filter changed far down the rail would otherwise leave the reader in the middle of
@@ -296,6 +299,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     if (pickedMonth) return isArchiveMonth(pickedMonth) ? pickedMonth : null;
     return latestArchiveMonth(scopedNavIndex, historyKind);
   }, [historyKind, pickedMonth, scopedNavIndex]);
+  const monthError = failedMonth !== null && failedMonth === archiveMonth;
 
   const monthUnavailable = Boolean(historyKind && pickedMonth && (
     !isArchiveMonth(pickedMonth) || (scopedNavIndex && !scopedNavIndex.months.some((month) =>
@@ -315,12 +319,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     const archived = archiveIndex?.months.some((month) => month.month === archiveMonth);
     if (!archiveMonth || !archived || monthUnavailable) {
       setArchiveLoading(false);
-      setMonthError(false);
+      setFailedMonth(null);
       return;
     }
     let cancelled = false;
     setArchiveLoading(true);
-    setMonthError(false);
+    setFailedMonth(null);
     const receiveMonth = (data: ArchiveMonth) => {
       if (cancelled) return;
       storeMonth(data);
@@ -328,7 +332,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     };
     fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, archiveMonth), { force, onCached: receiveMonth })
       .then(receiveMonth)
-      .catch(() => { if (!cancelled) setMonthError(true); })
+      .catch(() => { if (!cancelled) setFailedMonth(archiveMonth); })
       .finally(() => { if (!cancelled) setArchiveLoading(false); });
     return () => { cancelled = true; };
   }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable, storeMonth]);
@@ -414,9 +418,25 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     : null;
 
   const goToMonth = (month: string) => {
+    landingRef.current = timelineHref({ ...selection, month });
     update({ month });
-    railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+  // The box is landed on once the month is drawn in it, and not when the button is pressed: while the month is read the box holds one line, and a smooth scroll that set off then
+  // would stop at the foot of a page that is short for the moment. Chromium still lands it when the month comes in; WebKit and Firefox do not. A month that cannot be read is drawn
+  // as its failure note, and that is landed on too; the retry is in the box's footer under 全部, and in the navigator over the box under 已完成 and 里程碑. A reader who has gone elsewhere
+  // before the month came (another month, another filter) has moved on, and nothing is landed on.
+  const selectionHref = timelineHref(selection);
+  useEffect(() => {
+    const landing = landingRef.current;
+    if (landing === null) return;
+    if (landing !== selectionHref) {
+      landingRef.current = null;
+      return;
+    }
+    if (waitingForHistory) return;
+    landingRef.current = null;
+    railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [selectionHref, waitingForHistory]);
 
   // A VTuber that only the registry knows, which neither the snapshot nor an archive month has yet, is named as the others are: by their recap name, with the
   // registry's name as the channel's title. The registry has their picture and nothing else of them, so they have no group.
@@ -661,7 +681,8 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
               </RailSection>
             )}
             {/* What the filter leaves of history, with the way to the months before it. 直播中 and 預定 have none, so the box that holds it has no space of its own there.
-                It is scrolled to by 「看更早的 …」, which puts it under the sticky bar: the room of the bar (`--tl-bar-room`, in globals.css) is its scroll margin, so it lands 8 px under the bar's bottom edge. */}
+                It is landed on once the month that 「看更早的 …」 goes to is drawn in it, under the sticky bar: the room of the bar (`--tl-bar-room`, in globals.css) is its scroll margin, so
+                it lands 8 px under the bar's bottom edge. */}
             <div
               ref={railRef}
               className={[
