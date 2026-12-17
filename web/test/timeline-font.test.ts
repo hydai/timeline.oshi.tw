@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { parseSync } from "rolldown/utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -574,5 +574,41 @@ describe("the type of the timeline, in globals.css", () => {
       expect(propertyOf(selector, "font-family"), selector).toBe("var(--tl-system-font)");
     }
     expect(propertyOf("body", "font-family")).toBe("var(--font-primary)");
+  });
+});
+
+// A page of the timeline is not to be styled with DM Sans. WebKit fetches a web font as soon as an element is styled with it, drawn or not, and DM Sans cost Safari 37 KB on every first open of a timeline
+// page. DM Sans is the type of the recap and of the layout that every page shares, and Tailwind's `font-sans` is it, through `--font-sans`, `--font-primary` and `--font-dm-sans`. It is also written `DM Sans`, `DM_Sans`
+// and `dmSans`. So this reads what a timeline page is made of for each of those names: the files that `timelineSourceFiles` lists, the modules of the recap's components that those import (the timeline draws with them
+// too), and the two pages. The layout is not read: it names DM Sans on purpose, for the recap's pages, and the rule for <html> and <body> in globals.css, which the test above holds, keeps it off a page of the timeline.
+describe("no DM Sans on a timeline page", () => {
+  const DM_SANS = /(?<![\w-])(?:--)?font-sans(?![\w-])|--font-dm-sans|--font-primary|DM[ _]Sans|dmSans/;
+  const RECAP_COMPONENTS = join(WEB_DIR, "app", "components", "recap");
+  const IMPORT_SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])([^"']+)\1/g;
+
+  /** The modules of the recap's components that a file imports, as files, whether it names them from its own folder (`./recap/…`) or from the root (`@/app/components/recap/…`). */
+  function recapModulesImportedBy(file: string): string[] {
+    const specifiers = [...stripComments(readFileSync(file, "utf8")).matchAll(IMPORT_SPECIFIER)].map((match) => match[2]!);
+    return specifiers.flatMap((specifier) => {
+      const path = specifier.startsWith("@/") ? join(WEB_DIR, specifier.slice(2)) : specifier.startsWith(".") ? join(dirname(file), specifier) : null;
+      const resolved = path === null ? undefined : [".tsx", ".ts"].map((extension) => path + extension).find((candidate) => existsSync(candidate));
+      return resolved?.startsWith(RECAP_COMPONENTS + sep) ? [resolved] : [];
+    });
+  }
+
+  it("finds no DM Sans source in what a timeline page is made of", () => {
+    const listed = timelineSourceFiles(WEB_DIR);
+    const pages = [join(WEB_DIR, "app", "page.tsx"), join(WEB_DIR, "app", "v", "[slug]", "page.tsx")];
+    const scanned = [...new Set([...listed, ...listed.flatMap(recapModulesImportedBy), ...pages])].sort();
+
+    // The scan is never empty. NightBackground is a module of the recap that the page imports, and its class is set in DM Sans, so it is in the list only while the imports are found.
+    const names = scanned.map((file) => relative(WEB_DIR, file));
+    expect(names, "The files that the scan reads").toEqual(expect.arrayContaining(["app/components/TimelinePage.tsx", "app/components/recap/NightBackground.tsx"]));
+
+    const found = scanned.flatMap((file) => {
+      const match = DM_SANS.exec(stripComments(readFileSync(file, "utf8")));
+      return match === null ? [] : [[relative(WEB_DIR, file), match[0]]];
+    });
+    expect(found, "Names of DM Sans in what a timeline page is made of, as [file, name]").toEqual([]);
   });
 });
