@@ -1,2 +1,3 @@
 *.tsbuildinfo
 /.recap-data/
+/public/fonts/

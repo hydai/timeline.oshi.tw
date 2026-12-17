@@ -170,11 +170,34 @@ export function channelRecapLink(index: RecapIndex, channelId: string, slug: str
 }
 
 /**
- * The index with no VTuber in any period. A page of the timeline is sent the index, and it is seen far more often than a recap is, so each
- * page is sent what its entry point reads: the banner reads what each year's recap is and when it came out, and not who is in it.
+ * The index with the VTubers of its years listed, and those of its months left out. The home page is sent this index: the banner reads which year's recap is out and
+ * when, and it draws three of the year's VTubers, so each year keeps its list. A month's list is of no use to the home page, and there is another each month.
  */
-export function withoutChannels(index: RecapIndex): RecapIndex {
-  return { ...index, periods: index.periods.map((period) => ({ ...period, channels: [] })) };
+export function withYearChannels(index: RecapIndex): RecapIndex {
+  return { ...index, periods: index.periods.map((period) => (period.kind === "year" ? period : { ...period, channels: [] })) };
+}
+
+/**
+ * The VTubers that have a recap in the year `year`, in the order of the index, which the banner draws its faces from. Nobody, for a year with no recap: the recap of a
+ * month is not the year's.
+ */
+export function bannerChannelIds(index: RecapIndex, year: number): string[] {
+  const period = index.periods.find((candidate) => candidate.kind === "year" && yearOf(candidate) === year);
+  return period ? period.channels.map((listed) => listed.id) : [];
+}
+
+/**
+ * `count` of `choices`, none of them twice, drawn with `random`; all of them when there are fewer, in no order that can be relied on. The banner draws its three faces
+ * so, from the VTubers of the year, and draws them once, when it comes into the page. Each draw takes one of what is left, by `random` (a number from 0 up to, but not,
+ * 1), and the list that it is given stays as it was.
+ */
+export function pickBannerFaces<T>(choices: readonly T[], count: number, random: () => number): T[] {
+  const left = [...choices];
+  const picked: T[] = [];
+  for (let drawn = 0; drawn < count && left.length > 0; drawn++) {
+    picked.push(...left.splice(Math.floor(random() * left.length), 1));
+  }
+  return picked;
 }
 
 /**

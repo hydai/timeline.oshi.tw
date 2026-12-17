@@ -1,5 +1,5 @@
 import { taipeiDayKey } from "./time";
-import { UNGROUPED_FILTER_VALUE, type GroupFilterValue } from "./filter";
+import { channelMatchesQuery, UNGROUPED_FILTER_VALUE, type GroupFilterValue } from "./filter";
 import type {
   ArchiveIndex, ArchiveMonthSummary, Milestone, SnapshotChannel, TimelineItem,
 } from "./types";
@@ -158,12 +158,7 @@ export function filterArchiveIndex(
       for (const [channelId, counts] of Object.entries(summary.by_channel ?? {})) {
         const channel = channels[channelId];
         if (selectedChannelId && channelId !== selectedChannelId) continue;
-        if (q) {
-          if (!channel) continue;
-          const name = (channel.name ?? "").toLowerCase();
-          const handle = (channel.handle ?? "").toLowerCase();
-          if (!name.includes(q) && !handle.includes(q)) continue;
-        }
+        if (!channelMatchesQuery(channel, q)) continue;
         if (selectedGroup) {
           if (!channel) continue;
           const group = channel.group?.trim() || null;

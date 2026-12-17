@@ -4,6 +4,7 @@ import {
   buildTimelineFilterStats,
   buildTimelineKindCounts,
   buildVTuberFilterOptions,
+  channelMatchesQuery,
   filterTimeline,
   timelineChannelId,
   UNGROUPED_FILTER_VALUE,
@@ -84,6 +85,13 @@ describe("filterTimeline", () => {
     expect(filterTimeline(items, "@MIZUKI", null).map((i) => i.channel.name)).toEqual(["水樹", "水樹"]);
   });
 
+  it("finds a channel by its recap name, its title or its handle", () => {
+    const shown = streamItem("測試用名字", "c01", "@c01");
+    shown.channel.channelTitle = "Test Ch. c01";
+    for (const query of ["測試", "test ch", "@C01", "c01"]) expect(filterTimeline([shown], query, null), query).toEqual([shown]);
+    expect(filterTimeline([shown], "nobody", null)).toEqual([]);
+  });
+
   it("filters by an exact channel ID", () => {
     expect(filterTimeline(items, "", "channel-mizuki").map(timelineChannelId)).toEqual([
       "channel-mizuki",
@@ -148,6 +156,26 @@ describe("filterTimeline", () => {
     expect(filterTimeline(grouped, "", null, null, UNGROUPED_FILTER_VALUE)).toEqual([grouped[2]]);
     expect(filterTimeline(grouped, "水", "channel-mizuki", "live", "子午計畫")).toEqual([grouped[0]]);
     expect(filterTimeline(grouped, "", null, "recent", "SquareLive")).toEqual([]);
+  });
+});
+
+describe("channelMatchesQuery", () => {
+  const shown = { ...channel("測試用名字", "@c01"), channelTitle: "Test Ch. c01" };
+
+  it("matches the name, the title and the handle, in any case and anywhere in them", () => {
+    for (const query of ["測試", "用名", "test ch", "ch. c0", "@c01", "c01"]) expect(channelMatchesQuery(shown, query), query).toBe(true);
+    expect(channelMatchesQuery(shown, "nobody")).toBe(false);
+  });
+
+  it("matches every channel when there is nothing to look for, and none that is not there", () => {
+    expect(channelMatchesQuery(undefined, "")).toBe(true);
+    expect(channelMatchesQuery(undefined, "c01")).toBe(false);
+  });
+
+  it("reads a channel that has no title or no handle", () => {
+    const bare = { ...shown, channelTitle: undefined, handle: null };
+    expect(channelMatchesQuery(bare, "測試")).toBe(true);
+    expect(channelMatchesQuery(bare, "c01")).toBe(false);
   });
 });
 

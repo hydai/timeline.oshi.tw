@@ -4,10 +4,10 @@ import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { Link as LinkIcon, Share2, SlidersHorizontal } from "lucide-react";
 import { usePopover } from "./usePopover";
 
-const BUTTON = [
-  "grid h-11 w-11 place-items-center rounded-2xl bg-[var(--bg-surface-muted)] text-text-secondary transition-colors",
-  "hover:text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink",
-].join(" ");
+// A round panel, 44 px across, as the theme toggle is. The panel's rule and the circle's (`.tl-panel`, `.tl-round`) are in no layer, so they beat a colour,
+// a border or a radius utility on the same element: only layout and the hover are asked for here, and the ring of a focused button is the page's. The hover moves the
+// text and the fill and nothing else: `transition-colors` would move `outline-color` too, and the ring would fade in.
+const BUTTON = "tl-panel tl-round grid h-11 w-11 flex-none place-items-center transition-[color,background-color] hover:text-[var(--tl-pink)]";
 
 /**
  * The page's one way to share. With nothing but the current view to share it copies that
@@ -56,7 +56,8 @@ export default function ShareButton({ viewHref, channelHref, onShare }: {
     items[(next + items.length) % items.length]?.focus();
   };
 
-  const item = "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-[var(--bg-popover-hover)] focus-visible:bg-[var(--bg-popover-hover)] focus-visible:outline-hidden";
+  // An item is 44 px high at least, and its ring, when a key brings the focus to it, is the page's, which does not fade in: the fill moves under a pointer and nothing else.
+  const item = "flex min-h-11 w-full items-start gap-3 rounded-xl px-3 py-2 text-left transition-[color,background-color] hover:bg-[var(--tl-well)]";
   return (
     <div ref={ref} className="relative">
       <button
@@ -77,7 +78,7 @@ export default function ShareButton({ viewHref, channelHref, onShare }: {
           role="menu"
           aria-label="分享"
           onKeyDown={onMenuKeyDown}
-          className="menu-panel popover-surface absolute top-[calc(100%+8px)] z-50 w-[272px] rounded-2xl p-1.5"
+          className="tl-panel tl-pop menu-panel absolute top-[calc(100%+8px)] z-50 w-[272px] p-1.5"
         >
           <button
             ref={firstItem}
@@ -88,10 +89,10 @@ export default function ShareButton({ viewHref, channelHref, onShare }: {
             onClick={() => choose(channelHref)}
             className={item}
           >
-            <LinkIcon size={16} strokeWidth={2.2} className="mt-0.5 flex-none text-[var(--text-accent-pink)]" aria-hidden />
+            <LinkIcon size={16} strokeWidth={2.2} className="mt-1 flex-none text-[var(--tl-pink)]" aria-hidden />
             <span className="min-w-0">
-              <span id={`${id}-channel`} className="block text-[13.5px] font-bold text-text-primary">分享這位 VTuber</span>
-              <span id={`${id}-channel-note`} className="block text-xs text-text-secondary">頻道頁，打開時永遠是最新動態</span>
+              <span id={`${id}-channel`} className="block text-[14px] text-[var(--tl-fg)]">分享這位 VTuber</span>
+              <span id={`${id}-channel-note`} className="block text-xs text-[var(--tl-muted)]">頻道頁，打開時永遠是最新動態</span>
             </span>
           </button>
           <button
@@ -102,10 +103,10 @@ export default function ShareButton({ viewHref, channelHref, onShare }: {
             onClick={() => choose(viewHref)}
             className={item}
           >
-            <SlidersHorizontal size={16} strokeWidth={2.2} className="mt-0.5 flex-none text-text-secondary" aria-hidden />
+            <SlidersHorizontal size={16} strokeWidth={2.2} className="mt-1 flex-none text-[var(--tl-muted)]" aria-hidden />
             <span className="min-w-0">
-              <span id={`${id}-view`} className="block text-[13.5px] font-bold text-text-primary">分享目前篩選</span>
-              <span id={`${id}-view-note`} className="block text-xs text-text-secondary">連同目前的類型與月份</span>
+              <span id={`${id}-view`} className="block text-[14px] text-[var(--tl-fg)]">分享目前篩選</span>
+              <span id={`${id}-view-note`} className="block text-xs text-[var(--tl-muted)]">連同目前的類型與月份</span>
             </span>
           </button>
         </div>

@@ -164,6 +164,8 @@ npm test
 
 這個下載步驟（[`web/scripts/recap-build-data.mjs`](web/scripts/recap-build-data.mjs)）讀的是執行 `npm run build` 的行程環境變數，**不會讀 `.env.local`**，而且只看 `NEXT_PUBLIC_SNAPSHOT_URL`：未設定時用上面的預設網址；設成相對路徑（如 `.env.example` 的 `/streams-sample.json`）時沒有地方可以下載，build 會寫入空的索引。要在本機建出含回顧的版本，把變數寫在指令前：`NEXT_PUBLIC_SNAPSHOT_URL=https://… npm run build`。`next build` 本身仍會讀 `.env.local`；兩邊的值不同時，瀏覽器抓的快照和 build 時下載的回顧會來自不同的地方。
 
+接著 build 會裁出時間軸用的字型（[`web/scripts/timeline-font.mjs`](web/scripts/timeline-font.mjs)，接在下載回顧之後、`next build` 之前）：向 Google Fonts 要一份裁成只含時間軸所需字元的 Huninn（字型子集），也就是可印的 ASCII、時間軸程式碼裡出現的字，加上 VTuber 與團體的名字（取自回顧索引、快照和別名名冊），存成 `web/public/fonts/timeline-huninn-<雜湊>.woff2`，並把檔名記在 `web/.recap-data/timeline-font.json`，頁面再依它預載並套用這個字型。直播標題和 Twitch 分類是資料，不在子集裡，仍用系統字型。這一步**不會讓 build 失敗**：連不上 Google Fonts、回應不是 woff2，或檔案寫不進去，build 都照常完成，舊的子集檔會被清掉，時間軸改用系統字型，原因印在 build 的輸出裡。要確認這次 build 帶的是哪一種字型，看輸出裡 `timeline font:` 開頭的那一行（`timeline font: N characters, X KB` 代表有子集，結尾是 `the timeline falls back to the system fonts` 代表沒有），或看 `web/out/index.html` 有沒有預載 `/fonts/timeline-huninn-*.woff2`。
+
 ## 分享篩選與 VTuber 別名
 
 網址會保存搜尋、團體、VTuber、內容類型與歷史月份；重新整理和瀏覽器上一頁／下一頁會還原相同條件。例如：

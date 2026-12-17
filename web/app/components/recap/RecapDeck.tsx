@@ -10,6 +10,7 @@ import { PaletteAvatar } from "./cards/PaletteAvatar";
 import CardContent, { canScroll } from "./CardContent";
 import { Paper } from "./Paper";
 import SharePanel from "./SharePanel";
+import { NIGHT_SHARE_FEEDBACK } from "./shareFeedback";
 import { surfaceOf } from "./surfaces";
 
 /** Keys typed into these are theirs, and so are the keys of a dialog (the share panel) that opens over the deck. */
@@ -108,7 +109,7 @@ export default function RecapDeck({ ctx, views }: { ctx: RecapContext; views: Ca
   // The card whose share panel is open, and the button that opened it, which the focus goes back to.
   const [sharing, setSharing] = useState<number | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const link = useShareLink(views[current]?.id ?? "");
+  const link = useShareLink(views[current]?.id ?? "", NIGHT_SHARE_FEEDBACK);
 
   // Opens on the card the address names, and on the cover when it names none of this recap's cards. The address names the card
   // already, so there is nothing to write, unless it is one from before the redesign (LEGACY_HASHES): that opens on the card that stands

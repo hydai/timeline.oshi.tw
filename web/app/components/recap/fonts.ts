@@ -1,7 +1,10 @@
-import { Huninn, Nunito } from "next/font/google";
+import { Huninn } from "next/font/google";
+import { nunito } from "../nunito";
 
-// The two fonts of the recap (spec §12). Nothing else on the site is set in them. The page takes them from here, self-hosted at build
-// time; a share image takes the same two families from Google Fonts, cut down to the characters of one frame (`loadShareFonts`).
+// The two fonts of the recap (spec §12). The page takes them from here, self-hosted at build time; a share image takes the same two families
+// from Google Fonts, cut down to the characters of one frame (`loadShareFonts`). The timeline sets its numbers in the same Nunito, from the same
+// loader (../nunito, which the layout imports too), and its words in a Huninn subset of its own that the build cuts (scripts/timeline-font.mjs):
+// it does not use the slices of Huninn that are loaded here.
 //
 // Huninn has the one weight, 400. Google's stylesheet for it names only its Latin, Latin-extended, Cyrillic and Vietnamese slices; the
 // Chinese and kana are in many more that carry no subset name, so `subsets` can only point at the Latin one. Every slice is
@@ -19,7 +22,6 @@ const huninn = Huninn({
   variable: "--font-huninn",
   fallback: [],
 });
-const nunito = Nunito({ weight: ["800", "900"], subsets: ["latin"], display: "swap", variable: "--font-nunito" });
 
 /** The class names that define `--font-huninn` and `--font-nunito`, for an element above whatever is set in `.recap-type`. */
 export const RECAP_FONT_VARIABLES = `${huninn.variable} ${nunito.variable}`;

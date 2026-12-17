@@ -82,11 +82,7 @@ html {
   --bg-surface-glass: #FFFFFF66;
   --bg-surface-muted: #FFFFFF80;
 
-  --bg-popover-glass: rgba(255, 255, 255, 0.94);
   --bg-popover-hover: rgba(15, 23, 42, 0.06);
-  --border-popover: rgba(148, 163, 184, 0.35);
-  --shadow-popover: rgba(30, 41, 59, 0.18);
-  --highlight-popover: rgba(255, 255, 255, 0.90);
 
   --bg-accent-pink: #FDF2F8;
   --bg-accent-pink-muted: #FCE7F3;
@@ -140,11 +136,7 @@ html.dark,
   --bg-surface-glass: rgba(30, 31, 52, 0.60);
   --bg-surface-muted: rgba(45, 46, 72, 0.50);
 
-  --bg-popover-glass: rgba(26, 27, 46, 0.94);
   --bg-popover-hover: rgba(255, 255, 255, 0.08);
-  --border-popover: rgba(255, 255, 255, 0.18);
-  --shadow-popover: rgba(0, 0, 0, 0.45);
-  --highlight-popover: rgba(255, 255, 255, 0.08);
 
   --bg-accent-pink: rgba(244, 114, 182, 0.10);
   --bg-accent-pink-muted: rgba(244, 114, 182, 0.15);
@@ -180,53 +172,12 @@ body {
   min-height: 100vh;
 }
 
+/* The look of a box on the pages that the timeline's look does not reach, the not-found page and the recap's page about its method. The timeline draws nothing in it. */
 .glass {
   background: var(--bg-surface-glass);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-glass);
-}
-
-/* Keep the toolbar's blur on a separate layer so it does not become a
-   backdrop root that prevents its popovers from blurring the timeline. */
-.glass-toolbar {
-  border: 1px solid var(--border-glass);
-}
-
-.glass-toolbar::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--bg-surface-glass);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-/* The look of a floating panel; each panel sets its own size and scrolling. */
-.popover-surface {
-  /* A solid fallback keeps the menu legible in older in-app browsers. */
-  background: var(--bg-surface);
-  border: 1px solid var(--border-popover);
-  box-shadow: 0 16px 40px var(--shadow-popover), inset 0 1px 0 var(--highlight-popover);
-}
-
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .popover-surface {
-    background: var(--bg-popover-glass);
-    -webkit-backdrop-filter: blur(24px) saturate(1.25);
-    backdrop-filter: blur(24px) saturate(1.25);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .popover-surface {
-    background: var(--bg-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 
 /* The VTuber picker rises as a sheet on a phone and drops down elsewhere. */
@@ -339,10 +290,11 @@ body {
   outline-offset: -2px;
 }
 
-/* The dismiss button of a share link's manual fallback (useShareLink) belongs to the whole site, and it draws a ring of its own, a
-   box-shadow, when the keyboard focuses it. Inside the night, and its scope, the outline above comes with it, which made two rings. A
-   utility in a layer cannot undo that outline, since the rule above is not in a layer, so it is the button's own ring that goes, by the
-   attribute that the hook puts on the button. The night's outline is the ring that stays, as on every other control of the recap. */
+/* The dismiss button of a share link's manual fallback (useShareLink) draws a ring of its own, a box-shadow, when the keyboard focuses
+   it, in the classes that the recap gives it (recap/shareFeedback.ts). Inside the night, and its scope, the outline above comes with it,
+   which made two rings. A utility in a layer cannot undo that outline, since the rule above is not in a layer, so it is the button's own
+   ring that goes, by the attribute that the hook puts on the button. The night's outline is the ring that stays, as on every other
+   control of the recap. */
 .recap-night [data-share-dismiss]:focus-visible,
 .recap-night-scope [data-share-dismiss]:focus-visible {
   box-shadow: none;
@@ -574,4 +526,564 @@ body {
 
 .recap-surface-sky.recap-share-post {
   background-size: 28% 110px, 72% 160px, 18px 18px;
+}
+
+/* The type of the timeline (site redesign §6). The root of its page is `.tl-type`: the Huninn subset that the build cut for the site's own words and the
+   names of the VTubers (scripts/timeline-font.mjs; TimelinePage declares it when the build made one), then the fonts of the system, which also
+   draw each character that the subset lacks, glyph by glyph, and the whole page when the build made none. Huninn has the weight 400 and no bold:
+   the weight is 400 everywhere, `font-synthesis: none` keeps the browser from making a bold or an italic, and the elements that default to bold
+   are set to 400 by name. The site's own Chinese and Japanese keep their words whole (`keep-all`). These rules are in no layer, so they win over a
+   weight utility on the same element, as the recap's do. */
+.tl-type {
+  font-family: "Timeline Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-weight: 400;
+  font-synthesis: none;
+  word-break: keep-all;
+}
+
+/* Not a number: it sets its own weight below, and this rule, with its more specific selector, would win over it on a `<strong class="tl-num">`. */
+.tl-type :is(h1, h2, h3, strong, b):not(.tl-num, .tl-num-big) {
+  font-weight: 400;
+}
+
+/* What is outside the root and takes no type from it: <html> and <body>, and what they hold, the scripts, the element that Next keeps the metadata in and the route announcer. Tailwind's base
+   sets <html> in `--font-sans`, which is DM Sans, and the rule for <body> above sets it again. The timeline draws nothing with DM Sans, and the layout does not preload it for that reason. Chromium fetches
+   the file of a web font when it has text to draw in it; WebKit fetches it as soon as an element is styled with it, with text or without, drawn or not, so Safari downloaded 37 KB of DM Sans on
+   the first open of every page of the timeline. A page that has the root, which `:has()` finds as it does for the paper below, sets the two in the fonts of the system, as the data is, and what
+   is outside the root inherits that. The pages that have no such root, the recap's and the not-found page, keep DM Sans. */
+html:has(.tl-type),
+body:has(.tl-type) {
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+/* What comes from the data, the title of a stream or a Twitch category, is not the site's own word: it stays in the font of the system, and it
+   breaks wherever it must, since a title may be a run of characters with no space in it that `keep-all` would run out of its card. */
+.tl-data {
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Numbers (times, counts, days and the time that has gone) are Nunito, which the layout loads: 800 for a small one and 900 for a big one. What
+   Nunito lacks, the Chinese of a unit, goes on in the type of the page. */
+.tl-num,
+.tl-num-big {
+  font-family: var(--font-nunito), "Timeline Huninn", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+.tl-num {
+  font-weight: 800;
+}
+
+.tl-num-big {
+  font-weight: 900;
+}
+
+/* The look of the timeline's page (site redesign §5). The root of the page, `.tl-page`, says which look it is in. `data-look="house"` is the site's
+   own: the home page, a group, a search, and a VTuber that the build has no colour for. `data-look="vtuber"` is the page of one VTuber who has a
+   palette, which the root then also carries as `--recap-*` (lookVars in look.ts), so that the page is in their colours in the exported HTML, before
+   any script has run. These rules turn the look into the tokens that what is drawn on the page reads, in light and in dark: `--tl-bg` is the paper
+   and `--tl-dots` its dots, `--tl-fg` the text and `--tl-muted` the quieter text, `--tl-line` the borders, `--tl-card` a card or a panel and
+   `--tl-card-shadow` the block that stands behind it, `--tl-solid-bg` and `--tl-solid-fg` a button that is filled, `--tl-pink` the site's own
+   pink, `--tl-bead-ring` the ring round a bead of the rail, and `--tl-focus` the ring of a focused control. The count sticker of the type filter
+   has two more, `--tl-count-bg` and `--tl-count-fg`: the house look sets them here, and a VTuber's look does not, since lookVars writes them on
+   the root, where it knows which route the palette is on. A dark rule names `html.dark` before the same attribute selector, which makes it the
+   more specific of the two, so that it wins from wherever it stands in the file. The house colours are the ones that the design names in §5.2
+   and §5.3: they are written out here and in look.ts's NEUTRAL_PALETTE, and what is drawn on the page reads the tokens. */
+.tl-page[data-look="house"] {
+  --tl-bg: #F7F5F2;
+  --tl-dots: #E6E1D9;
+  --tl-fg: #2A2233;
+  --tl-muted: #6B6375;
+  --tl-line: #E6E1D9;
+  --tl-card: #FFFFFF;
+  --tl-card-shadow: #E6E1D9;
+  --tl-solid-bg: #2A2233;
+  --tl-solid-fg: #FFFFFF;
+  --tl-pink: #D33086;
+  --tl-count-bg: #D33086;
+  --tl-count-fg: #FFFFFF;
+  --tl-bead-ring: #FFFFFF;
+  --tl-focus: #2A2233;
+}
+
+html.dark .tl-page[data-look="house"] {
+  --tl-bg: #0B0818;
+  --tl-dots: transparent;
+  --tl-fg: #FFFFFF;
+  --tl-muted: rgba(255, 255, 255, 0.72);
+  --tl-line: rgba(255, 255, 255, 0.14);
+  --tl-card: #1D1A38;
+  --tl-card-shadow: #0A0818;
+  --tl-solid-bg: #FFFFFF;
+  --tl-solid-fg: #1D1A38;
+  --tl-pink: #F472B6;
+  --tl-count-bg: #F472B6;
+  --tl-count-fg: #1D1A38;
+  --tl-bead-ring: #141130;
+  --tl-focus: #FFFFFF;
+}
+
+.tl-page[data-look="vtuber"] {
+  --tl-bg: var(--recap-light);
+  --tl-dots: var(--recap-light-dots);
+  --tl-fg: var(--recap-ink);
+  --tl-muted: var(--recap-strong);
+  --tl-line: var(--recap-line);
+  --tl-card: #FFFFFF;
+  --tl-card-shadow: var(--recap-soft);
+  --tl-solid-bg: var(--recap-ink);
+  --tl-solid-fg: #FFFFFF;
+  --tl-pink: #D33086;
+  --tl-bead-ring: #FFFFFF;
+  --tl-focus: var(--recap-ink);
+}
+
+html.dark .tl-page[data-look="vtuber"] {
+  --tl-bg: var(--recap-deep);
+  --tl-dots: rgba(255, 255, 255, 0.07);
+  --tl-fg: var(--recap-light);
+  --tl-muted: var(--recap-soft);
+  --tl-line: color-mix(in srgb, var(--recap-soft) 22%, transparent);
+  --tl-card: var(--recap-ink);
+  --tl-card-shadow: var(--recap-strong);
+  --tl-solid-bg: var(--recap-light);
+  --tl-solid-fg: var(--recap-ink);
+  --tl-pink: #F472B6;
+  --tl-bead-ring: var(--recap-deep);
+  --tl-focus: var(--recap-light);
+}
+
+/* The night behind the house's page is the recap's, and the rule for `.recap-night` gives it DM Sans. It has no text, and in light it is not drawn at all, but WebKit fetches the file of a web
+   font for an element that is styled with it all the same (see the rule for <html> and <body> in the type of the timeline), so on the page the night takes the page's type. This rule has the more
+   specific selector of the two, so it wins from wherever it stands; the recap's own night is in no `.tl-page`, and keeps its DM Sans. */
+.tl-page .recap-night {
+  font-family: inherit;
+}
+
+/* The page: its paper, a screen high at least, in a stacking context of its own, so that the night that stands fixed behind it in the house look
+   (NightBackground, shown by the dark theme only) is in front of the paper and behind everything that is drawn on the page, whatever is stacked
+   outside it. The dots are 3 px across every 18 px, as on the paper of a recap. */
+.tl-page {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  color: var(--tl-fg);
+  background-color: var(--tl-bg);
+  background-image: radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* The colour of a control that sits in a panel (site redesign §7.3): the button of the picker, the well that the types are in, and a row of a list that is under the
+   pointer. It is the paper in light, which is the VTuber's light on their page, and in dark the card with white at 7% over it. That is a colour with nothing behind
+   it, so that a ring that has it for a gap hides what is behind the ring. */
+.tl-page {
+  --tl-well: var(--tl-bg);
+}
+
+html.dark .tl-page {
+  --tl-well: color-mix(in srgb, #FFFFFF 7%, var(--tl-card));
+}
+
+/* The ring of a focused control on the timeline: 2 px wide and 2 px out, in the colour of the look. The rule is in no layer, so its outline wins over
+   one that a control still asks for with a utility; a part of the page that has a ring of its own, a box-shadow, drops it when it takes its look. */
+.tl-page :focus-visible {
+  outline: 2px solid var(--tl-focus);
+  outline-offset: 2px;
+}
+
+/* What takes the focus by script and no key reaches (tabindex -1) is no control, and it has no ring: the picker's panel, which a touch screen focuses when it opens so
+   that a screen reader starts in it, would be outlined as a whole, a ring round the sheet. The buttons and the search in it keep theirs. This rule has the more
+   specific selector of the two, so it wins from wherever it stands. */
+.tl-page [tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+/* A panel: the colour of a card, the line of the look round it, and the radius of a card. The rule is in no layer, so it beats a background, a border
+   or a radius utility on the same element: put only layout in the classes next to it. */
+.tl-panel {
+  background: var(--tl-card);
+  border: 1.5px solid var(--tl-line);
+  border-radius: 18px;
+}
+
+/* A panel that is a circle, the 44 px buttons that are panels: the theme toggle and the share button. A radius utility on the panel would lose to its own rule, which is in no
+   layer, so the circle is a modifier: two classes are the more specific, and it stands here, after the rule that it changes. */
+.tl-panel.tl-round {
+  border-radius: 50%;
+}
+
+/* The filter bar (site redesign §7.3): a line of the card's shadow colour 4 px under it, and a radius of 24 px, which the 6 px of room round what is in it makes concentric with
+   the 18 px of the buttons. */
+.tl-panel.tl-bar {
+  border-radius: 24px;
+  box-shadow: 0 4px 0 var(--tl-card-shadow);
+}
+
+/* The room that the sticky filter bar takes at the top of the screen: the room that a card keeps clear of it when a key brings the card into view (the rule below), and that the box of the history
+   keeps when 「看更早的 …」 scrolls to it. The bar rests 0.5rem from the top (`top-2`); its panel has 0.375rem of padding (`p-1.5`) and a line of 1.5 px round it, which a browser may draw 1 px wide
+   (Chrome and Firefox do) or 1.5 px (Safari does, on a screen of 2x); and it is as tall as its rows. On a phone they are two, 0.375rem apart (`gap-1.5`): the picker's button and the share button of
+   2.75rem (`h-11`), and under them the types, a well with 3 px round buttons of 38 px, which is 44 px. From 768 px CommandBar's `md:` puts them in one row, as high as the highest of them. The room is the
+   bar from the top of the screen to its bottom edge, and 8 px more, the gap that a card keeps under the bar. It is written in the units that the bar is made in, rem for what Tailwind sizes in rem and
+   px for the lines and the 44 px, so that it follows the size of the font on the root as the bar does. */
+.tl-page {
+  --tl-bar-room: calc(0.5rem + 3px + 0.75rem + 2.75rem + 0.375rem + 44px + 8px);
+}
+
+@media (min-width: 48rem) {
+  .tl-page {
+    --tl-bar-room: calc(0.5rem + 3px + 0.75rem + max(2.75rem, 44px) + 8px);
+  }
+}
+
+/* What a key focuses outside the bar keeps the bar's room over it and 8 px under it when the page scrolls to bring it into view, so that Shift+Tab does not leave a card behind the bar and Tab does
+   not leave the ring of a card, 4 px out, past the bottom of the screen. It is a margin of the focused element and not a padding of the root: the bar's own controls would stand in the padded zone of the
+   root, and as the bar is sticky and always in view, a focus that comes back to one of them (the picker's Escape, a tap on the backdrop of its sheet, Tab from one type to the next) would scroll the page
+   up to clear them of it. What is in the bar takes no margin, and the picker's panel and the share menu, which the bar opens, are in it, so the page stays where it is. `:focus-visible` is what a key's
+   focus matches, as a click's on a button or a link does not. */
+.tl-page :focus-visible:not(.tl-bar *) {
+  scroll-margin-top: var(--tl-bar-room);
+  scroll-margin-bottom: 8px;
+}
+
+/* The block of a card behind a panel, 4 px right and down. What floats over the page, the picker's panel, the share menu and the feedback of a share link, has it as `tl-pop`, and what stands on the page, a
+   note (a message of the page, with its buttons) and the archive navigator, has it as `tl-block`. It is the one look under two names, which say where the panel is, and so it is
+   one rule. */
+.tl-panel.tl-pop,
+.tl-panel.tl-block {
+  box-shadow: 4px 4px 0 var(--tl-card-shadow);
+}
+
+/* The picker's panel as a sheet, on the screens that make it one: the query is VTuberPicker's SHEET_MEDIA, word for word, and the `dropdown:` variant at the head of this file is its
+   complement. The sheet stands on the bottom edge of the screen, so it is rounded at its top corners only. */
+@media (max-width: 639.98px), (max-height: 559.98px) {
+  .tl-panel.tl-sheet {
+    border-radius: 24px 24px 0 0;
+  }
+}
+
+/* A face on the button of the picker (site redesign §7.3): a VTuber who is on air, ringed 2 px in their base, which the face carries on itself as `--recap-base`, as a bead does.
+   The ring is a border and takes room, so a face of 22 px of picture is 26 px across, and the faces lie over each other by 8 px, each over the one before it. */
+.tl-face {
+  border: 2px solid var(--recap-base);
+  border-radius: 50%;
+}
+
+.tl-face + .tl-face {
+  margin-left: -8px;
+}
+
+/* The cards of the timeline (site redesign §5.3 and §7.7). A card carries the palette of its VTuber as `--recap-*` on itself, and the class of its kind says
+   which role is its background, its border, its shadow, its title and its other text: five custom properties, `--card-bg`, `--card-border`, `--card-shadow`,
+   `--card-title` and `--card-text`, which `.tl-card` and `.tl-card-title` read. A dark rule names `html.dark` before the class, which makes it the more
+   specific of the two, so that it wins from wherever it stands in the file. A card that is over has no shadow, which is a shadow that is clear: it still has
+   one for a hover to move. A past card on a VTuber's page, in light, takes the tokens of the page, which are the VTuber's there. These rules are in no
+   layer, so they beat a colour, a border, a radius or a shadow utility on the same element: put only layout in the classes next to them. */
+.tl-card {
+  /* The ring of an avatar on the card: a gap round it, and a line round the gap. The gap is white, and in dark the card's own colour. */
+  --ring-gap: #FFFFFF;
+  --ring-line: var(--recap-base);
+  background-color: var(--card-bg);
+  border: 1.5px solid var(--card-border);
+  border-radius: 18px;
+  box-shadow: 4px 4px 0 var(--card-shadow);
+  color: var(--card-text);
+}
+
+html.dark .tl-card {
+  --ring-gap: var(--card-bg);
+}
+
+.tl-card-title {
+  color: var(--card-title);
+}
+
+/* A stream that is on air: the light of its VTuber for paper, and in dark their deep, ringed and shadowed in their base. */
+.tl-card-live {
+  --card-bg: var(--recap-light);
+  --card-border: var(--recap-line);
+  --card-shadow: var(--recap-soft);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+}
+
+html.dark .tl-card-live {
+  --card-bg: var(--recap-deep);
+  --card-border: color-mix(in srgb, var(--recap-base) 75%, transparent);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* A stream that is ahead: white, and in dark the card of the house, or on the page of a VTuber their ink. */
+.tl-card-ahead {
+  --card-bg: #FFFFFF;
+  --card-border: var(--recap-line);
+  --card-shadow: var(--recap-soft);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+}
+
+html.dark .tl-card-ahead {
+  --card-bg: #1D1A38;
+  --card-border: color-mix(in srgb, var(--recap-base) 60%, transparent);
+  --card-shadow: var(--recap-deep);
+  --card-title: #F3F1F8;
+  --card-text: var(--recap-soft);
+}
+
+html.dark .tl-card-ahead[data-page="vtuber"] {
+  --card-bg: var(--recap-ink);
+  --card-border: color-mix(in srgb, var(--recap-soft) 22%, transparent);
+  --card-shadow: var(--recap-strong);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* A stream that is over: white with the line of the page, and no shadow. */
+.tl-card-past {
+  --card-bg: #FFFFFF;
+  --card-border: var(--tl-line);
+  --card-shadow: transparent;
+  --card-title: var(--tl-fg);
+  --card-text: var(--tl-muted);
+}
+
+html.dark .tl-card-past {
+  --card-bg: #1D1A38;
+  --card-border: rgba(255, 255, 255, 0.14);
+  --card-shadow: transparent;
+  --card-title: #FFFFFF;
+  --card-text: rgba(255, 255, 255, 0.72);
+}
+
+html.dark .tl-card-past[data-page="vtuber"] {
+  --card-bg: color-mix(in srgb, var(--recap-deep) 50%, var(--recap-ink));
+  --card-border: color-mix(in srgb, var(--recap-soft) 16%, transparent);
+  --card-shadow: transparent;
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* A milestone: the light of its VTuber with the dots of a paper, and in dark their deep with white dots. */
+.tl-card-milestone {
+  --card-bg: var(--recap-light);
+  --card-border: var(--recap-line);
+  --card-shadow: var(--recap-soft);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+  --card-dots: var(--recap-light-dots);
+  background-image: radial-gradient(circle, var(--card-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+html.dark .tl-card-milestone {
+  --card-bg: var(--recap-deep);
+  --card-border: color-mix(in srgb, var(--recap-base) 60%, transparent);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+  --card-dots: rgba(255, 255, 255, 0.07);
+}
+
+/* The big card of a VTuber's page (site redesign §9.4): white, with the VTuber's base for its border and for the block that stands behind it, and in dark their ink with the
+   same border and block. The design names only its frame and its button, so its title and its other text take the roles of a card on the same ground: ink and strong on white,
+   light and soft on the ink. It has the shape of the banner and not of the small cards: a border of 2 px, corners of 22 px and a block 6 px behind it. Those three are over what
+   `.tl-card` gives, so this rule comes after it. The card is no link, so it has no lift. */
+.tl-card-big {
+  --card-bg: #FFFFFF;
+  --card-border: var(--recap-base);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-ink);
+  --card-text: var(--recap-strong);
+  border: 2px solid var(--card-border);
+  border-radius: 22px;
+  box-shadow: 6px 6px 0 var(--card-shadow);
+}
+
+html.dark .tl-card-big {
+  --card-bg: var(--recap-ink);
+  --card-border: var(--recap-base);
+  --card-shadow: var(--recap-base);
+  --card-title: var(--recap-light);
+  --card-text: var(--recap-soft);
+}
+
+/* An avatar on a card, ringed: the gap and the line of the ring are shadows, so that the ring has no room of its own, and the margin is the room that it
+   takes. The card says the colours of the ring (`--ring-gap`, `--ring-line`). */
+.tl-avatar-ring {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ring-gap), 0 0 0 3.5px var(--ring-line);
+  margin: 3.5px;
+}
+
+/* The medal of a milestone: two rings, a gap of the colour that the avatars' rings have, and then the border of the card. They are shadows too, 5 px
+   out in all. */
+.tl-medal {
+  box-shadow: 0 0 0 3px var(--ring-gap), 0 0 0 5px var(--card-border);
+}
+
+/* A thumbnail that a stream has none of: the soft of its VTuber with white dots, and their avatar in the middle, on a white ring. */
+.tl-thumb-blank {
+  --ring-gap: var(--recap-soft);
+  --ring-line: #FFFFFF;
+  background-color: var(--recap-soft);
+  background-image: radial-gradient(circle, color-mix(in srgb, #FFFFFF 45%, transparent) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* A card lifts 2 px under a pointer, and its shadow stays where it was: the shadow's offset grows by what the card rises. It does so where there is a pointer
+   that hovers, as a Tailwind hover utility does (a tap on a phone is no hover, and would leave the card lifted), and where motion is welcome: a reader who has
+   asked for less sees the card where it is. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tl-card-lift {
+    transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+  }
+
+  .tl-card-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 4px 6px 0 var(--card-shadow);
+  }
+}
+
+/* A bead of the rail (site redesign §7.5): a disc in the base of its VTuber, which the bead carries on itself as `--recap-base`, ringed in the colour of
+   the paper so that the line of the rail seems to pass behind it. The base draws a shape here, and never a word. */
+.tl-bead {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--recap-base);
+  box-shadow: 0 0 0 3px var(--tl-bead-ring);
+}
+
+/* A sticker of the rail (site redesign §7.6): a day, written on a pill that is tilted 3 degrees to the left. It is hollow, in the colour of a card with
+   the line of the look round it, and today's is solid, in the colour that the look gives a filled control. The border and the padding together are the
+   3 px and the 11 px of the design. A sticker has no motion: it stays where it is. */
+.tl-sticker {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--tl-line);
+  border-radius: 999px;
+  background-color: var(--tl-card);
+  color: var(--tl-fg);
+  font-size: 14px;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: rotate(-3deg);
+}
+
+.tl-sticker-solid {
+  border-color: var(--tl-solid-bg);
+  background-color: var(--tl-solid-bg);
+  color: var(--tl-solid-fg);
+}
+
+/* A button in the shape of a pill (site redesign §7.9), such as 「看之後的 N 場」 and the buttons of a note or of the history under the rail: the colour of a card with the line
+   of the look round it, the page's ink at 14 px, a full round, and 44 px high at least, which is the least that a thumb can be asked to hit. The rule is in no layer, so it beats
+   a colour, a border or a radius utility on the same element. What is put beside it is room and layout: its padding is the button's own, since a step of the archive navigator has
+   less room to give than 「看之後」 has. */
+.tl-pill-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  background-color: var(--tl-card);
+  border: 1.5px solid var(--tl-line);
+  border-radius: 999px;
+  color: var(--tl-fg);
+  font-size: 14px;
+}
+
+/* A button that cannot be pressed now is no dimmer in its words than one that can: it is the quiet colour of the page on a well, which are legible together in every look, where an
+   opacity over the card would not be. The button says what it waits for with its cursor. */
+.tl-pill-button:disabled {
+  background-color: var(--tl-well);
+  color: var(--tl-muted);
+}
+
+/* Under a pointer that hovers (a tap on a phone is no hover, and would leave the button tinted) the button takes the page's ink at 6% over its colour. An inset shadow is drawn over
+   the background and under the words, so what is under the tint is the card's colour wherever the button stands, on the paper or in a panel. Nothing fades: a transition of the
+   colours would take the outline's with it, and the ring of a focused button would fade in. */
+@media (hover: hover) {
+  .tl-pill-button:not(:disabled):hover {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent);
+  }
+}
+
+/* The frame of a holo card (site redesign §9.1 and §9.5): the one that holds the picture on the name card of a VTuber's page, and the small one on the link to their
+   recap. The gradient is fixed, the same for every VTuber, in light and in dark, so it takes no role of a palette. The rule is a gradient and nothing more: the block of
+   the VTuber's base that stands behind a card is an element beside it, and a shadow on this one would make WebKit draw what is in it at low resolution. */
+.tl-holo {
+  background: linear-gradient(140deg, #C4B5FD 0%, #A5F3FC 28%, #FBCFE8 52%, #FDE68A 74%, #C4B5FD 100%);
+}
+
+/* The recap banner of the home page (site redesign §8.5): the paper of the default pink palette, which the banner writes on itself as `--recap-*`
+   (`paletteVars` of the default palette), so that it is the same pink whoever's look the page is in. In light it is that palette's light with the dots of
+   a paper, a block of its soft 6 px behind it, and an ink button with white words. In dark it is its deep with white dots at 7%, a block of its strong,
+   light text, and a light button with ink words. The seven tokens are what the block, the text, the label, the link and the close button of the banner
+   read, so that every colour of those is in these two rules, and the test that measures their contrast reads them from here. The faces on the banner are not in them:
+   `.tl-banner-face`, below, reads the roles of its own VTuber, and not the default pink. The dark rule names
+   `html.dark` before the class, which makes it the more specific of the two, so that it wins from wherever it stands in the file. The rules are in no
+   layer, so they beat a colour, a radius or a shadow utility on the same element: put only layout in the classes next to them. */
+.tl-banner {
+  --banner-bg: var(--recap-light);
+  --banner-dots: var(--recap-light-dots);
+  --banner-shadow: var(--recap-soft);
+  --banner-fg: var(--recap-ink);
+  --banner-label: var(--recap-strong);
+  --banner-button-bg: var(--recap-ink);
+  --banner-button-fg: #FFFFFF;
+  background-color: var(--banner-bg);
+  background-image: radial-gradient(circle, var(--banner-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+  border-radius: 22px;
+  box-shadow: 6px 6px 0 var(--banner-shadow);
+  color: var(--banner-fg);
+}
+
+html.dark .tl-banner {
+  --banner-bg: var(--recap-deep);
+  --banner-dots: rgba(255, 255, 255, 0.07);
+  --banner-shadow: var(--recap-strong);
+  --banner-fg: var(--recap-light);
+  --banner-label: var(--recap-soft);
+  --banner-button-bg: var(--recap-light);
+  --banner-button-fg: var(--recap-ink);
+}
+
+/* A face on the banner (site redesign §8.5): a small card of a VTuber of the year, 62 by 80 px, in their base with the dots of the base, a block of their
+   strong colour 4 px behind it, and a bar at its foot in the colour that goes on the base. It carries its VTuber's palette as `--recap-*` on itself, as a
+   card of the rail does. It is the same in light and in dark: the base draws a shape here, and it stands on the deep of the banner as it stands on its
+   light. The picture goes in the padding, 52 px square, and the banner says where the face lies and how it is tilted. */
+.tl-banner-face {
+  width: 62px;
+  height: 80px;
+  padding: 5px;
+  background-color: var(--recap-base);
+  background-image: radial-gradient(circle, var(--recap-base-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 var(--recap-strong);
+}
+
+.tl-banner-face::after {
+  content: "";
+  display: block;
+  width: 30px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background-color: color-mix(in srgb, var(--recap-on-base) 85%, transparent);
+}
+
+/* The body shows past the ends of the page when it is pulled, and it carries the gradient of the pages that have no paper of their own. A page that
+   has the timeline's takes the colour of its paper there, and in dark the colour of the night that is drawn over it, so that no gradient shows. The
+   page of not-found keeps the gradient. */
+body:has(.tl-page) {
+  background: #F7F5F2;
+}
+
+html.dark body:has(.tl-page) {
+  background: #0B0818;
 }

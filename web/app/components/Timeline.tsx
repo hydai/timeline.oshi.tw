@@ -1,215 +1,156 @@
 "use client";
-import { useMemo, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { buildRail, type RailMode, type RailRow } from "@/lib/rail";
-import { timelineItemKey } from "@/lib/timeline";
 import type { TimelineItem } from "@/lib/types";
-import StreamCard from "./StreamCard";
+import StreamCard, { type CardPage } from "./StreamCard";
 import MilestoneCard from "./MilestoneCard";
-import ChannelAvatar from "./ChannelAvatar";
 import EmptyState from "./EmptyState";
+import { useChannelPalette } from "./LooksContext";
 
-const GRID = "grid grid-cols-[52px_18px_minmax(0,1fr)] items-start sm:grid-cols-[76px_22px_minmax(0,1fr)]";
-/** The rail line overshoots the row gap so it reads as one continuous line, not a dotted one. */
-const LINE = "absolute left-[8px] top-0 -bottom-3 w-0.5 rounded-sm bg-[var(--rail)] sm:left-[10px]";
-const DOT = "absolute left-[4px] top-3 h-2.5 w-2.5 rounded-full sm:left-[5px] sm:top-4 sm:h-3 sm:w-3";
+// The rail of the timeline (site redesign §7.5 and §7.6): a row for each item, with its time at the left, a bead on the line in the middle and its card at
+// the right, and a sticker for each day. The row starts 8 px outside the page's column, as the mockups draw it, so that a clock has its 44 px and the card
+// loses none of its width to it.
+const ROW = "-ml-2 grid grid-cols-[44px_20px_minmax(0,1fr)] items-start";
+/** The sticker row of a day, or of the group with no time: its sticker is 2 px in from the edge of the page, and 4 px further from the row above. */
+const STICKER_ROW = "ml-0.5 mt-1 flex items-center gap-2";
+const MUTED = "text-[var(--tl-muted)]";
+/** What follows a sticker across the row: a thin line in the look's line colour. It is no more than a decoration. */
+const STICKER_LINE = "h-px flex-1 bg-[var(--tl-line)]";
+const NO_ITEMS: TimelineItem[] = [];
+/**
+ * The words that stand where the clock of an item would be, when it has none: a milestone is an all-day event, and a stream with no time that anyone believes is
+ * still to be told one. A stream that is on air waits for no time, so with no known start it has no words there, and its card says that it is on air.
+ */
+const NO_CLOCK: Record<TimelineItem["kind"], string> = { milestone: "全天", upcoming: "待定", recent: "待定", live: "" };
 
-function Row({ time, node, children }: { time?: ReactNode; node: ReactNode; children: ReactNode }) {
+/**
+ * The sticker after the heading of a section, which says how many there are (site redesign §7.4): the site's pink on the home page and the base of the
+ * VTuber on their page, each with the colour of its text. It stays tilted and does not move.
+ */
+export function CountSticker({ count, page }: { count: number; page: CardPage }) {
+  const colours = page === "home" ? "bg-[var(--tl-count-bg)] text-[var(--tl-count-fg)]" : "bg-recap-base text-recap-on-base";
   return (
-    <div className={GRID}>
-      <div className="pr-2 pt-2.5 text-right text-[11.5px] font-bold tabular-nums sm:pr-3.5 sm:pt-3.5 sm:text-[13.5px]">
-        {time}
+    <span className={`tl-num-big inline-grid min-h-[26px] min-w-[26px] -rotate-4 place-items-center rounded-[13px] px-[7px] text-[14px] leading-none ${colours}`}>
+      {count}
+    </span>
+  );
+}
+
+/**
+ * A section of the page's rail: a landmark that its heading names, and what it lists below. `aside` goes on the heading after its words: a count sticker,
+ * or the month of the history. The heading is 21 px, and 24 px from 640 px.
+ */
+export function RailSection({ id, title, aside, className = "mt-7", children }: {
+  id: string;
+  title: string;
+  aside?: ReactNode;
+  /** The space that sets the section apart from what is above it, unless something else already does. */
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className={className}>
+      <h2 id={id} className="mb-2.5 flex items-center gap-2 text-[21px] sm:text-[24px]">
+        {title}
+        {aside}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** A day: its sticker, today's solid and the others hollow, then its date and a thin line to the edge. The group of streams with no believable time has no date. */
+function StickerRow({ row }: { row: Extract<RailRow, { type: "day" | "undated" }> }) {
+  if (row.type === "undated") {
+    return (
+      <div className={STICKER_ROW}>
+        <span className="tl-sticker">時間未定</span>
+        <span aria-hidden className={STICKER_LINE} />
       </div>
-      <div className="relative self-stretch">{node}</div>
-      <div className="pl-2.5 sm:pl-3.5">{children}</div>
+    );
+  }
+  return (
+    <div className={STICKER_ROW}>
+      <span className={row.isToday ? "tl-sticker tl-sticker-solid" : "tl-sticker"}>{row.title}</span>
+      {row.date && <span className={`tl-num text-[13px] ${MUTED}`}>{row.date}</span>}
+      <span aria-hidden className={STICKER_LINE} />
     </div>
   );
 }
 
-function DayRow({ row }: { row: Extract<RailRow, { type: "day" }> }) {
-  const streams = row.count - row.milestones;
-  return (
-    <div className={GRID}>
-      <div />
-      <div className="relative self-stretch">
-        <span className={`${LINE} top-5 sm:top-6`} />
-        <span
-          className="absolute left-[3px] top-3 h-3.5 w-3.5 rounded-full sm:left-1 sm:top-[18px]"
-          style={{
-            // Today's marker is the anchor of the whole rail; other days stay quiet.
-            background: row.isToday ? "var(--accent-pink)" : "var(--rail)",
-            boxShadow: `0 0 0 4px ${row.isToday ? "var(--bg-accent-pink-muted)" : "var(--bg-surface-muted)"}`,
-          }}
-        />
-      </div>
-      <div className="flex items-baseline gap-2.5 pb-2 pl-2.5 pt-1 sm:gap-3 sm:pb-3 sm:pl-3.5">
-        <h2 className="text-base font-extrabold tracking-tight text-text-primary sm:text-lg">{row.title}</h2>
-        <span className="text-xs font-semibold tabular-nums text-text-secondary sm:text-[13px]">{row.date}</span>
-        <span className="h-px flex-1 bg-[var(--border-default)]" />
-        <span className="text-[11px] font-semibold tabular-nums text-text-secondary sm:text-xs">
-          {[
-            streams > 0 || row.milestones === 0 ? `${streams} 場` : null,
-            row.milestones > 0 ? `${row.milestones} 個里程碑` : null,
-          ].filter(Boolean).join(" · ")}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function NowRow({ row }: { row: Extract<RailRow, { type: "now" }> }) {
-  const live = row.liveCount > 0;
-  return (
-    <div className="relative flex h-10 items-center gap-2 sm:h-[46px] sm:gap-3">
-      <span className="absolute left-[60px] top-0 -bottom-3 w-0.5 bg-[var(--rail)] sm:left-[86px]" />
-      <span
-        className="relative z-10 inline-flex items-center gap-1.5 rounded-pill px-2.5 py-1.5 text-[11px] font-extrabold sm:px-3 sm:text-[12.5px]"
-        style={
-          live
-            ? { background: "var(--bg-accent-pink-muted)", color: "var(--text-primary)", boxShadow: "0 0 0 1px var(--accent-pink)" }
-            : { background: "var(--bg-surface-muted)", color: "var(--text-secondary)", boxShadow: "0 0 0 1px var(--border-default)" }
-        }
-      >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse" : ""}`}
-          style={{ background: live ? "var(--accent-pink)" : "var(--text-secondary)" }}
-        />
-        <span className="tabular-nums">現在 {row.clock}</span>
-      </span>
-      <span
-        className="relative z-10 truncate text-[11.5px] font-bold sm:text-[13px]"
-        style={{ color: live ? "var(--accent-pink-dark)" : "var(--text-secondary)" }}
-      >
-        {live ? `${row.liveCount} 個頻道正在直播` : "目前沒有人開台"}
-      </span>
-      <span
-        className="h-px flex-1"
-        style={{ background: live ? "var(--accent-pink)" : "var(--border-default)", opacity: live ? 0.5 : 1 }}
-      />
-    </div>
-  );
-}
-
-function FoldRow({ row, onOpen }: { row: Extract<RailRow, { type: "fold" }>; onOpen: () => void }) {
-  const earlier = row.scope === "earlier";
-  return (
-    <Row
-      time={<span className="text-text-secondary">{row.clock}</span>}
-      node={
-        <>
-          <span className={LINE} />
-          <span className={`${DOT} !h-2.5 !w-2.5`} style={{ background: "var(--rail)", boxShadow: "0 0 0 3px var(--bg-surface-muted)" }} />
-        </>
-      }
-    >
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full items-center gap-2 rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-3 py-2.5 text-left transition-colors hover:bg-[var(--bg-surface-glass)] sm:gap-3 sm:px-3.5"
-      >
-        <ChevronRight size={15} strokeWidth={2.4} className="flex-none text-text-secondary" aria-hidden />
-        <span className="text-xs font-bold text-text-secondary sm:text-[13px]">{earlier ? "更早" : "今天稍早"}</span>
-        <span className="text-[11.5px] tabular-nums text-text-secondary sm:text-[12.5px]">{row.count} 場已結束</span>
-        <span className="flex-1" />
-        <span className="flex items-center" aria-hidden>
-          {row.items.slice(0, 4).map((item, index) => (
-            <span key={timelineItemKey(item)} style={index > 0 ? { marginLeft: -8 } : undefined}>
-              <ChannelAvatar
-                src={item.channel.avatar}
-                name={item.channel.name}
-                size={22}
-                className="border-2 border-[var(--bg-surface-muted)]"
-              />
-            </span>
-          ))}
-        </span>
-      </button>
-    </Row>
-  );
-}
-
-function ItemRow({ row, nowMs, debutYears }: {
+/**
+ * An item: its time, the bead of its VTuber on the line, and its card. The line runs from bead to bead inside a group, and stops at the last bead of it,
+ * so `connected` is whether another row of the group follows. The bead has the base of its VTuber on itself alone: the card beside it carries the whole
+ * palette already. A time that is over is quiet, and so are the words that stand where a clock would be.
+ */
+function ItemRow({ row, connected, nowMs, page, debutYears }: {
   row: Extract<RailRow, { type: "item" }>;
+  connected: boolean;
   nowMs: number;
+  page: CardPage;
   debutYears?: Map<string, number>;
 }) {
   const { item } = row;
-  const accent =
-    item.kind === "live"
-      ? { background: "var(--accent-pink)", boxShadow: "0 0 0 4px var(--bg-accent-pink-muted)" }
-      : item.kind === "milestone"
-        ? { background: "var(--accent-purple)", boxShadow: "0 0 0 4px var(--bg-accent-pink-muted)" }
-        : item.kind === "upcoming"
-          ? { background: "var(--accent-blue)", boxShadow: "0 0 0 4px var(--bg-accent-blue-muted)" }
-          : { background: "var(--rail)", boxShadow: "0 0 0 3px var(--bg-surface-muted)" };
+  const palette = useChannelPalette(item.kind === "milestone" ? item.milestone.channelId : item.stream.channelId);
+  const label = row.clock || NO_CLOCK[item.kind];
 
   return (
-    <Row
-      time={
-        <span className={item.kind === "recent" ? "text-text-secondary" : "text-text-primary"}>
-          {row.clock || (item.kind === "milestone" ? "全天" : "待定")}
-        </span>
-      }
-      node={
-        <>
-          <span className={LINE} />
-          <span className={DOT} style={accent} />
-        </>
-      }
-    >
-      {item.kind === "milestone" ? (
-        <MilestoneCard
-          milestone={item.milestone}
-          channel={item.channel}
-          debutYear={debutYears?.get(item.milestone.channelId)}
-          nowMs={nowMs}
-        />
-      ) : (
-        <StreamCard kind={item.kind} stream={item.stream} channel={item.channel} nowMs={nowMs} />
-      )}
-    </Row>
+    <div className={ROW}>
+      <div className="pt-3.5 text-right">
+        <span className={item.kind === "recent" || !row.clock ? `tl-num text-[13.5px] leading-none ${MUTED}` : "tl-num text-[13.5px] leading-none"}>{label}</span>
+      </div>
+      <div className="relative self-stretch">
+        {/* The line overshoots the gap between the rows by the height of it, so that it reads as one line and not as a dotted one. */}
+        {connected && <span aria-hidden className="absolute -bottom-3 left-2 top-0 w-0.5 rounded-[1px] bg-[var(--tl-line)]" />}
+        <span aria-hidden className="tl-bead absolute left-[3px] top-[15px]" style={{ "--recap-base": palette.base } as CSSProperties} />
+      </div>
+      <div className="min-w-0 pl-1.5">
+        {item.kind === "milestone" ? (
+          <MilestoneCard
+            milestone={item.milestone}
+            channel={item.channel}
+            debutYear={debutYears?.get(item.milestone.channelId)}
+            nowMs={nowMs}
+          />
+        ) : (
+          <StreamCard kind={item.kind} stream={item.stream} channel={item.channel} nowMs={nowMs} page={page} undated={row.undated} />
+        )}
+      </div>
+    </div>
   );
 }
 
-export default function Timeline({ items, nowMs, mode, onShowFinished, emptyActions, debutYears }: {
+/**
+ * One list of the timeline laid out as a rail (`buildRail` says how). `page` is the page that the rail is on, which its cards read: a VTuber's page names
+ * the platform on a card, and the others name the VTuber. `undated` is the group of an `ahead` rail that has no believable time. A rail with nothing in it
+ * is the empty state, with whatever way out the page offers.
+ */
+export default function Timeline({ items, nowMs, mode, undated = NO_ITEMS, page, debutYears, emptyActions }: {
   items: TimelineItem[];
   nowMs: number;
   mode: RailMode;
-  onShowFinished: () => void;
-  emptyActions?: ReactNode;
+  undated?: TimelineItem[];
+  page: CardPage;
   /** Each channel's debut year, so an anniversary can say which one it is. */
   debutYears?: Map<string, number>;
+  emptyActions?: ReactNode;
 }) {
-  const rows = useMemo(() => buildRail(items, nowMs, mode), [items, nowMs, mode]);
-  const hasContent = rows.some((row) => row.type === "item" || row.type === "fold");
+  const rows = useMemo(() => buildRail(items, nowMs, mode, undated), [items, nowMs, mode, undated]);
 
-  if (!hasContent) return <EmptyState actions={emptyActions} />;
+  if (!rows.some((row) => row.type === "item")) return <EmptyState actions={emptyActions} />;
 
   return (
     <div className="flex flex-col gap-3">
-      {rows.map((row) => {
+      {rows.map((row, at) => {
         switch (row.type) {
           case "day":
-            return <DayRow key={row.key} row={row} />;
-          case "now":
-            return <NowRow key={row.key} row={row} />;
-          case "fold":
-            return <FoldRow key={row.key} row={row} onOpen={onShowFinished} />;
+          case "undated":
+            return <StickerRow key={row.key} row={row} />;
           case "item":
-            return <ItemRow key={row.key} row={row} nowMs={nowMs} debutYears={debutYears} />;
+            return <ItemRow key={row.key} row={row} connected={rows[at + 1]?.type === "item"} nowMs={nowMs} page={page} debutYears={debutYears} />;
           case "tail":
-            return (
-              <div key={row.key} className={GRID}>
-                <div />
-                <div className="relative h-8">
-                  <span
-                    className="absolute left-[8px] top-0 h-5 w-0.5 sm:left-[10px]"
-                    style={{ background: "linear-gradient(180deg, var(--rail), transparent)" }}
-                  />
-                </div>
-                <div />
-              </div>
-            );
+            // The line stops at the last bead of a group, so the end of the rail has nothing left to draw.
+            return null;
         }
       })}
     </div>

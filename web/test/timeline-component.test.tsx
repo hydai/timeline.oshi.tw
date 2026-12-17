@@ -1,171 +1,306 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import Timeline from "@/app/components/Timeline";
-import type { SnapshotChannel, TimelineItem } from "@/lib/types";
+import { LooksContext } from "@/app/components/LooksContext";
+import { NEUTRAL_PALETTE } from "@/app/components/look";
+import { NO_LOOKS, type ChannelPalettes } from "@/lib/channel-looks";
+import { BRIGHT, live, milestone, NOW, PASTEL, recent, upcoming } from "./fixtures/timeline";
 
-const channel: SnapshotChannel = {
-  name: "水樹",
-  handle: null,
-  avatar: null,
-  group: "子午計畫",
-  nationality: "TW",
-  youtube_subs: 1,
-  twvtuber_id: "t",
-};
+// The rail of the timeline (site redesign §7.5 and §7.6): a row for each item, with its time at the left, a bead on the line, and the card; a sticker for
+// each day. jsdom lays nothing out and reads no stylesheet, so these tests pin what the rail writes into the DOM: the words, the classes that say what a
+// sticker is, the colour that a bead is given, and the line between the beads with the places where it stops. What the classes make of it is in
+// look-css.test.ts.
 
-// 2026-08-22T12:40:00Z === 8/22 20:40 in Taipei
-const NOW = Date.parse("2026-08-22T12:40:00Z");
+/** The rail is drawn inside the page's context, which has the palettes that the build listed. */
+const inLooks = (ui: ReactElement, palettes: ChannelPalettes = {}) => render(<LooksContext.Provider value={{ ...NO_LOOKS, palettes }}>{ui}</LooksContext.Provider>);
 
-function stream(
-  kind: "live" | "upcoming" | "recent",
-  videoId: string,
-  title: string,
-  times: { actualStart?: string; scheduledStart?: string; actualEnd?: string },
-): TimelineItem {
-  return {
-    kind,
-    sortAt: 0,
-    channel,
-    stream: { videoId, channelId: "c", title, thumbnail: null, url: "https://example.com/" + videoId, ...times },
-  } as TimelineItem;
+const TONIGHT = "2026-12-15T21:00:00+08:00";
+const TOMORROW = "2026-12-16T22:00:00+08:00";
+const NEXT_WEEK = "2026-12-21T20:00:00+08:00";
+
+/**
+ * The bar of the rail's line that an item row draws in its node column: the only thing in the row in the look's line colour. (The line that follows a
+ * sticker has that colour too, but a sticker row is not an item row.)
+ */
+const BAR = '[class~="bg-[var(--tl-line)]"]';
+
+/**
+ * A rail read from the top as the rows it draws: a `sticker`, a `bead` on its own, or a bead `with a line` that goes on to the row below it. The rail is
+ * the one box that holds its rows, and a row is a sticker row or an item row, which has the bead.
+ */
+function drawn(container: HTMLElement): string[] {
+  return [...container.firstElementChild!.children].map((row) => {
+    if (row.querySelector(".tl-sticker")) return "sticker";
+    return row.querySelector(BAR) ? "bead with a line" : "bead";
+  });
 }
 
-const finishedToday = stream("recent", "done", "已經播完", {
-  actualStart: "2026-08-22T05:00:00Z",
-  actualEnd: "2026-08-22T06:00:00Z",
-});
-const liveNow = stream("live", "live", "正在直播", { actualStart: "2026-08-22T11:50:00Z" });
-const laterToday = stream("upcoming", "later", "晚點開台", { scheduledStart: "2026-08-22T13:00:00Z" });
-const nextWeek = stream("upcoming", "far", "下週開台", { scheduledStart: "2026-08-28T12:00:00Z" });
-
-const noop = () => {};
-
 describe("Timeline", () => {
-  it("renders a day divider naming the Taipei day", () => {
-    render(<Timeline items={[liveNow]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
+  it("draws today's sticker solid and other days' hollow", () => {
+    render(<Timeline items={[upcoming("c01", TONIGHT), upcoming("c02", TOMORROW), upcoming("c03", NEXT_WEEK)]} nowMs={NOW} mode="ahead" page="home" />);
+
+    expect(screen.getByText("今天")).toHaveClass("tl-sticker", "tl-sticker-solid");
+    for (const title of ["明天", "12/21"]) {
+      expect(screen.getByText(title)).toHaveClass("tl-sticker");
+      expect(screen.getByText(title)).not.toHaveClass("tl-sticker-solid");
+    }
+    // The date follows its sticker in Nunito: today's and tomorrow's with their day, and a later one as the weekday alone.
+    expect(screen.getByText("12/15 週二")).toHaveClass("tl-num");
+    expect(screen.getByText("12/16 週三")).toHaveClass("tl-num");
+    expect(screen.getByText("週一")).toHaveClass("tl-num");
+  });
+
+  it("names the day of a sticker by Taipei's calendar, and says nothing of how many it holds", () => {
+    render(<Timeline items={[upcoming("c01", TONIGHT), milestone("c02", "2026-12-15")]} nowMs={NOW} mode="ahead" page="home" />);
 
     expect(screen.getByText("今天")).toBeInTheDocument();
-    expect(screen.getByText("8/22 週六")).toBeInTheDocument();
+    // A day is no longer counted: neither its streams nor its milestones.
+    expect(screen.queryByText(/\d 場|個里程碑/)).not.toBeInTheDocument();
   });
 
-  it("marks the present with a now row carrying the live count", () => {
-    render(<Timeline items={[liveNow, laterToday]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
+  it("writes 全天 for a milestone and 待定 for a stream with no clock", () => {
+    render(<Timeline items={[milestone("c01", "2026-12-15"), upcoming("c02", TONIGHT)]} undated={[upcoming("c03", undefined)]} nowMs={NOW} mode="ahead" page="home" />);
 
-    expect(screen.getByText("現在 20:40")).toBeInTheDocument();
-    expect(screen.getByText("1 個頻道正在直播")).toBeInTheDocument();
+    // A milestone is a dated all-day event, and a stream with no announced time has none at all: a clock for either would be a lie.
+    expect(screen.getAllByText("全天")).toHaveLength(1);
+    expect(screen.getAllByText("待定")).toHaveLength(1);
+    expect(screen.getByText("21:00")).toBeInTheDocument();
+    expect(screen.getByText("全天")).toHaveClass("tl-num");
+    expect(screen.getByText("待定")).toHaveClass("tl-num");
   });
 
-  it("says so when nobody is streaming", () => {
-    render(<Timeline items={[laterToday]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
+  it("writes no 待定 for a stream that is on air with no known start, which waits for no time, and lets its card say that it is on air", () => {
+    const { container } = render(<Timeline items={[live("c01", "2026-12-15T20:04:00+08:00", { actualStart: undefined })]} nowMs={NOW} mode="live" page="home" />);
 
-    expect(screen.getByText("目前沒有人開台")).toBeInTheDocument();
+    // 待定 is for a stream that is still to be told a time. One that is on air is not waiting for one: its time at the left is empty, and its card says 直播中 in the place of
+    // the time that it would say how long it has run.
+    expect(screen.queryByText("待定")).not.toBeInTheDocument();
+    const row = container.firstElementChild!.firstElementChild!;
+    expect(row.firstElementChild!.textContent).toBe("");
+    expect(screen.getByText("直播中")).toBeInTheDocument();
   });
 
-  it("puts the clock beside each item", () => {
-    render(<Timeline items={[liveNow]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
-
-    expect(screen.getByText("19:50")).toBeInTheDocument();
-  });
-
-  it("marks a stream with no announced time as 待定, not as an all-day event", () => {
-    const undated = stream("upcoming", "tbd", "時間未定", {});
-    render(<Timeline items={[undated]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
-
-    expect(screen.getByText("待定")).toBeInTheDocument();
-    expect(screen.queryByText("全天")).not.toBeInTheDocument();
-  });
-
-  it("folds streams that already finished today out of the rail", () => {
-    render(<Timeline items={[finishedToday, liveNow]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
-
-    expect(screen.queryByText("已經播完")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /今天稍早/ })).toHaveTextContent("1 場已結束");
-  });
-
-  it("offers a way into the finished filter when every stream is from an earlier day", async () => {
-    const onShowFinished = vi.fn();
-    const older = stream("recent", "older", "上週的直播", {
-      actualStart: "2026-08-20T05:00:00Z",
-      actualEnd: "2026-08-20T06:00:00Z",
-    });
-    render(<Timeline items={[older]} nowMs={NOW} mode="forward" onShowFinished={onShowFinished} />);
-
-    // Without this the rail would look empty while the 已完成 badge still counted them.
-    expect(screen.queryByText(/沒有符合的直播動態/)).not.toBeInTheDocument();
-    const fold = screen.getByRole("button", { name: /更早/ });
-    expect(fold).toHaveTextContent("1 場已結束");
-
-    await userEvent.click(fold);
-    expect(onShowFinished).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks for the finished filter when the fold row is opened", async () => {
-    const onShowFinished = vi.fn();
-    render(
-      <Timeline items={[finishedToday, liveNow]} nowMs={NOW} mode="forward" onShowFinished={onShowFinished} />,
+  it("puts the streams with no believable time last, under a hollow 時間未定 sticker that has no date", () => {
+    const { container } = render(
+      <Timeline items={[upcoming("c01", TONIGHT)]} undated={[upcoming("c02", undefined)]} nowMs={NOW} mode="ahead" page="home" />,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /今天稍早/ }));
-
-    expect(onShowFinished).toHaveBeenCalledTimes(1);
+    const sticker = screen.getByText("時間未定");
+    expect(sticker).toHaveClass("tl-sticker");
+    expect(sticker).not.toHaveClass("tl-sticker-solid");
+    // After the sticker comes the line and nothing else: the group has no day, so it has no date to write.
+    expect(sticker.nextElementSibling).toHaveAttribute("aria-hidden", "true");
+    expect(sticker.nextElementSibling).toBeEmptyDOMElement();
+    expect(sticker.parentElement!.querySelector(".tl-num")).toBeNull();
+    // It follows what is scheduled, and its card has no time to tell.
+    const titles = [...container.querySelectorAll(".tl-card-title")].map((title) => title.textContent);
+    expect(titles).toEqual(["Stream c01", "Stream c02"]);
+    expect(sticker.compareDocumentPosition(screen.getByText("Stream c02")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Stream c01").compareDocumentPosition(sticker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("renders no filler row for days with nothing scheduled", () => {
-    render(<Timeline items={[laterToday, nextWeek]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
+  it("tells no time on the card of a stream under 時間未定, since a start that nobody believes is not one to count down to", () => {
+    render(<Timeline items={[]} undated={[upcoming("c01", undefined), upcoming("c02", "2027-06-01T20:00:00+08:00")]} nowMs={NOW} mode="ahead" page="home" />);
+
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.queryByText(/即將開始|後$|天後/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("待定")).toHaveLength(2);
+  });
+
+  it("puts the clock of its start beside each stream that is on air, with no day", () => {
+    render(<Timeline items={[live("c01", "2026-12-15T20:04:00+08:00"), live("c02", "2026-12-15T18:26:00+08:00")]} nowMs={NOW} mode="live" page="home" />);
+
+    expect(screen.getByText("20:04")).toBeInTheDocument();
+    expect(screen.getByText("18:26")).toBeInTheDocument();
+    expect(screen.queryByText("今天")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("mutes the time of a stream that is over, and not the clock of one that is still to come", () => {
+    const MUTED = "text-[var(--tl-muted)]";
+    const history = render(<Timeline items={[recent("c01", "2026-12-14T21:00:00+08:00", "2026-12-14T23:00:00+08:00")]} nowMs={NOW} mode="history" page="home" />);
+    expect(screen.getByText("21:00")).toHaveClass("tl-num", MUTED);
+    history.unmount();
+
+    const ahead = render(<Timeline items={[upcoming("c02", TONIGHT), live("c03", "2026-12-15T20:04:00+08:00")]} nowMs={NOW} mode="ahead" page="home" />);
+    for (const clock of ["21:00", "20:04"]) {
+      expect(screen.getByText(clock)).toHaveClass("tl-num");
+      expect(screen.getByText(clock)).not.toHaveClass(MUTED);
+    }
+    ahead.unmount();
+  });
+
+  it("sets the words that stand for a clock as quietly as the time of a stream that is over, as the mockups draw them", () => {
+    render(<Timeline items={[milestone("c01", "2026-12-15")]} undated={[upcoming("c02", undefined)]} nowMs={NOW} mode="ahead" page="home" />);
+
+    expect(screen.getByText("全天")).toHaveClass("text-[var(--tl-muted)]");
+    expect(screen.getByText("待定")).toHaveClass("text-[var(--tl-muted)]");
+  });
+
+  it("colours each bead with its VTuber's base, on the bead alone", () => {
+    const { container } = inLooks(
+      <Timeline
+        items={[live("c01", "2026-12-15T20:04:00+08:00"), live("c02", "2026-12-15T19:00:00+08:00"), live("c03", "2026-12-15T18:00:00+08:00")]}
+        nowMs={NOW}
+        mode="live"
+        page="home"
+      />,
+      { c01: BRIGHT, c02: PASTEL },
+    );
+
+    const beads = [...container.querySelectorAll<HTMLElement>(".tl-bead")];
+    // c03 has no palette, so its bead is the house neutral's.
+    expect(beads.map((bead) => bead.style.getPropertyValue("--recap-base"))).toEqual([BRIGHT.base, PASTEL.base, NEUTRAL_PALETTE.base]);
+    // A decoration: nothing for a screen reader to say.
+    for (const bead of beads) expect(bead).toHaveAttribute("aria-hidden", "true");
+    // The card beside it carries its VTuber's whole palette already, so the row does not carry a second copy: only the cards do.
+    const carriers = [...container.querySelectorAll<HTMLElement>("*")].filter((element) => element.style.getPropertyValue("--recap-light") !== "");
+    expect(carriers).toHaveLength(3);
+    for (const carrier of carriers) expect(carrier).toHaveClass("tl-card");
+  });
+
+  it("draws a bead for a milestone too, in the base of its VTuber", () => {
+    const { container } = inLooks(<Timeline items={[milestone("c01", "2026-12-15")]} nowMs={NOW} mode="ahead" page="home" />, { c01: PASTEL });
+
+    expect(container.querySelector<HTMLElement>(".tl-bead")!.style.getPropertyValue("--recap-base")).toBe(PASTEL.base);
+  });
+
+  it("runs the line from bead to bead, and stops it at the last bead of the rail", () => {
+    const { container } = render(
+      <Timeline
+        items={[live("c01", "2026-12-15T20:04:00+08:00"), live("c02", "2026-12-15T19:00:00+08:00"), live("c03", "2026-12-15T18:00:00+08:00")]}
+        nowMs={NOW}
+        mode="live"
+        page="home"
+      />,
+    );
+
+    // Three beads have two stretches of line between them, and none below the last.
+    expect(drawn(container)).toEqual(["bead with a line", "bead with a line", "bead"]);
+    const bars = [...container.querySelectorAll<HTMLElement>(BAR)];
+    expect(bars).toHaveLength(2);
+    for (const bar of bars) {
+      // 2 px wide and in the look's line colour, a decoration that has nothing to say, in the column that holds the bead it comes from.
+      expect(bar).toHaveClass("w-0.5", "bg-[var(--tl-line)]");
+      expect(bar).toHaveAttribute("aria-hidden", "true");
+      expect(bar).toBeEmptyDOMElement();
+      expect(bar.parentElement!.querySelector(".tl-bead")).not.toBeNull();
+    }
+  });
+
+  it("stops the line at the last bead of a day and of the group with no time, so that it never runs on to a sticker", () => {
+    const { container } = render(
+      <Timeline
+        items={[upcoming("c01", TONIGHT), upcoming("c02", "2026-12-15T22:00:00+08:00"), upcoming("c03", TOMORROW)]}
+        undated={[upcoming("c04", undefined), upcoming("c05", undefined)]}
+        nowMs={NOW}
+        mode="ahead"
+        page="home"
+      />,
+    );
+
+    expect(drawn(container)).toEqual([
+      // Today has two streams, so a stretch of line joins their beads.
+      "sticker", "bead with a line", "bead",
+      // Tomorrow has one, and a bead alone has no line to go on with: the next row is a sticker.
+      "sticker", "bead",
+      // The group with no time is a group of its own, with its own line.
+      "sticker", "bead with a line", "bead",
+    ]);
+  });
+
+  it("draws the line of history by the same rule, a stretch of it for each day that has more than one stream", () => {
+    const { container } = render(
+      <Timeline
+        items={[
+          recent("c01", "2026-12-14T21:00:00+08:00", "2026-12-14T23:00:00+08:00"),
+          recent("c02", "2026-12-14T19:00:00+08:00", "2026-12-14T20:00:00+08:00"),
+          recent("c03", "2026-12-13T20:00:00+08:00", "2026-12-13T22:00:00+08:00"),
+        ]}
+        nowMs={NOW}
+        mode="history"
+        page="home"
+      />,
+    );
+
+    expect(drawn(container)).toEqual(["sticker", "bead with a line", "bead", "sticker", "bead"]);
+  });
+
+  it("lets the line reach across the gap to the next row, which it is as high as, and through the middle of the bead", () => {
+    const { container } = render(<Timeline items={[live("c01", "2026-12-15T20:04:00+08:00"), live("c02", "2026-12-15T19:00:00+08:00")]} nowMs={NOW} mode="live" page="home" />);
+
+    const bar = container.querySelector<HTMLElement>(BAR)!;
+    // The bar runs from the top of its row to the gap below it, which the rows are set apart by: the stretches of a group read as one line.
+    expect(bar).toHaveClass("top-0", "-bottom-3");
+    expect(container.firstElementChild).toHaveClass("gap-3");
+    // And it is 2 px at 8 px from the left of the column, where the bead is 12 px at 3 px: they have the same middle.
+    expect(bar).toHaveClass("left-2");
+    expect(container.querySelector(".tl-bead")).toHaveClass("left-[3px]");
+  });
+
+  it("draws a card of each kind for its item, and tells it which page it is on", () => {
+    const { container } = render(
+      <Timeline items={[milestone("c01", "2026-12-15"), upcoming("c02", TONIGHT)]} nowMs={NOW} mode="ahead" page="vtuber" />,
+    );
+    expect(container.querySelector(".tl-card-milestone")).not.toBeNull();
+    expect(screen.getByRole("link")).toHaveClass("tl-card-ahead");
+    expect(screen.getByRole("link")).toHaveAttribute("data-page", "vtuber");
+
+    const history = render(<Timeline items={[recent("c03", "2026-12-14T21:00:00+08:00", "2026-12-14T23:00:00+08:00")]} nowMs={NOW} mode="history" page="home" />);
+    expect(history.container.querySelector(".tl-card-past")).toHaveAttribute("data-page", "home");
+  });
+
+  it("says which anniversary a milestone is, from the debut years it is given", () => {
+    render(<Timeline items={[milestone("c01", "2026-12-15")]} nowMs={NOW} mode="ahead" page="home" debutYears={new Map([["c01", 2021]])} />);
+
+    expect(screen.getByText((_, element) => element?.classList.contains("tl-card-title") === true && element.textContent === "c01 出道 5 週年")).toBeInTheDocument();
+  });
+
+  it("renders no filler row for days with nothing scheduled, and starts at the first day that has something", () => {
+    render(<Timeline items={[upcoming("c01", NEXT_WEEK), upcoming("c02", "2026-12-23T20:00:00+08:00")]} nowMs={NOW} mode="ahead" page="home" />);
 
     expect(screen.queryByText(/沒有安排/)).not.toBeInTheDocument();
-    expect(screen.getByText("8/28")).toBeInTheDocument();
+    // Nothing is on today, so there is no sticker for it: a day is drawn when it has something.
+    expect(screen.queryByText("今天")).not.toBeInTheDocument();
+    expect(screen.getByText("12/21")).toBeInTheDocument();
+    expect(screen.getByText("12/23")).toBeInTheDocument();
   });
 
-  it("counts a day's milestones as milestones rather than as streams", () => {
-    const milestone = (date: string): TimelineItem => ({
-      kind: "milestone",
-      sortAt: Date.parse(date),
-      milestone: { channelId: "c", type: "anniversary", date },
-      channel,
-    });
-    render(
-      <Timeline items={[nextWeek, milestone("2026-08-28"), milestone("2026-08-29")]} nowMs={NOW} mode="forward" onShowFinished={noop} />,
-    );
-
-    expect(screen.getByText("1 場 · 1 個里程碑")).toBeInTheDocument();
-    expect(screen.getByText("1 個里程碑")).toBeInTheDocument();
+  it("has no now row and no fold row, in any of its modes", () => {
+    const items = [live("c01", "2026-12-15T20:04:00+08:00"), upcoming("c02", TONIGHT), recent("c03", "2026-12-15T10:00:00+08:00", "2026-12-15T12:00:00+08:00")];
+    for (const mode of ["live", "ahead", "history"] as const) {
+      const { unmount } = render(<Timeline items={items} nowMs={NOW} mode={mode} page="home" />);
+      expect(screen.queryByText(/^現在 \d/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/個頻道正在直播|目前沒有人開台|場已結束|今天稍早/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
-  it("still says so when today has nothing on it", () => {
-    render(<Timeline items={[nextWeek]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
-
-    expect(screen.getByText("0 場")).toBeInTheDocument();
-  });
-
-  it("shows the empty state when nothing survives the filters", () => {
-    render(<Timeline items={[]} nowMs={NOW} mode="forward" onShowFinished={noop} />);
+  it.each(["live", "ahead", "history"] as const)("shows the empty state when there is nothing (%s)", (mode) => {
+    render(<Timeline items={[]} nowMs={NOW} mode={mode} page="home" emptyActions={<button type="button">改看全部類型</button>} />);
 
     expect(screen.getByText(/沒有符合的直播動態/)).toBeInTheDocument();
-    expect(screen.queryByText("現在 20:40")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+    expect(screen.queryByText("今天")).not.toBeInTheDocument();
   });
 
-  it("drops the now row in history mode, where the rail reads backwards", () => {
-    render(<Timeline items={[finishedToday]} nowMs={NOW} mode="history" onShowFinished={noop} />);
+  it("shows the empty state when only the undated group is empty and nothing else is there", () => {
+    render(<Timeline items={[]} undated={[]} nowMs={NOW} mode="ahead" page="home" />);
 
-    expect(screen.getByText("已經播完")).toBeInTheDocument();
-    expect(screen.queryByText("現在 20:40")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /今天稍早/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/沒有符合的直播動態/)).toBeInTheDocument();
   });
 
   it("keeps React keys unique when a video appears in more than one status", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const repeated: TimelineItem[] = [
-      stream("live", "same", "live copy", { actualStart: "2026-08-22T11:50:00Z" }),
-      stream("recent", "same", "recent copy", {
-        actualStart: "2026-08-22T05:00:00Z",
-        actualEnd: "2026-08-22T06:00:00Z",
-      }),
+    const repeated = [
+      live("c01", "2026-12-15T20:04:00+08:00", { videoId: "same", title: "live copy" }),
+      recent("c01", "2026-12-15T10:00:00+08:00", "2026-12-15T12:00:00+08:00", { videoId: "same", title: "recent copy" }),
     ];
 
     try {
-      render(<Timeline items={repeated} nowMs={NOW} mode="history" onShowFinished={noop} />);
+      render(<Timeline items={repeated} nowMs={NOW} mode="history" page="home" />);
       expect(consoleError.mock.calls.flat().join(" ")).not.toContain("same key");
     } finally {
       consoleError.mockRestore();

@@ -5,6 +5,7 @@ import {
 } from "@/lib/recap/palette";
 import type { AvatarSample, Oklch, Palette } from "@/lib/recap/palette";
 import { disc, hex, image, solid } from "../fixtures/images";
+import { BRIGHT, PASTEL } from "../fixtures/timeline";
 
 // Every expected value below was computed with the colour spike's own functions (the reference extract of the redesign spec,
 // §5.1), plus the roles this plan adds to them, and not with the module under test. The images are generated, never a real
@@ -40,10 +41,6 @@ const CASES: Case[] = [
 ];
 const DEFAULT: Palette = { route: "vivid", base: "#D33086", onBase: "#FFFFFF", light: "#FFEDF3", soft: "#FFB0CF", line: "#F4A6C5",
   strong: "#8F1B58", ink: "#51072F", deep: "#3B0722", accent: "#96E7B0", bar: "#D66798", sky: "#191746" };
-const BRIGHT: Palette = { route: "bright", base: "#EAC93E", onBase: "#292100", light: "#F8F3DE", soft: "#DFCA7D", line: "#D5C174",
-  strong: "#5F4F00", ink: "#352B00", deep: "#271F00", accent: "#B3D4FF", bar: "#AC9000", sky: "#191746" }; // paletteOf({ L: 0.86, C: 0.16, h: 95 }, null)
-const PASTEL: Palette = { route: "pastel", base: "#F1B6DC", onBase: "#391A30", light: "#FBEEF6", soft: "#E6BCD7", line: "#DCB2CD",
-  strong: "#763A64", ink: "#3F1E35", deep: "#311228", accent: "#AAE39E", bar: "#AC849E", sky: "#1A1B3B" }; // paletteOf({ L: 0.82, C: 0.06, h: 340 }, null)
 const OVERRIDE: Palette = { route: "vivid", base: "#0079C4", onBase: "#FFFFFF", light: "#E9F4FF", soft: "#9ED0FF", line: "#8BC7FE",
   strong: "#005389", ink: "#002D4E", deep: "#00213B", accent: "#FFC1A4", bar: "#3198E8", sky: "#00213B" }; // paletteFromOverride("#3BA3F5")
 const GREEN: Palette = { route: "bright", base: "#95DC96", onBase: "#052A09", light: "#E7F8E7", soft: "#A1DCA2", line: "#98D299",
@@ -181,6 +178,8 @@ it.each([
   ["strong/soft", 4.5, { strong: DEFAULT.soft }],
   ["bar/white", 3, { bar: "#FFFFFF" }],
   ["light/deep", 7, { deep: DEFAULT.light }],
+  ["soft/deep", 4.5, { soft: DEFAULT.deep }],
+  ["soft/#1D1A38", 4.5, { soft: "#1D1A38" }],
 ] as const)("checks %s for a ratio of at least %f", (pair, minimum, broken) => {
   // A colour set to the one it is checked against has a ratio of exactly 1.
   expect(checkPalette({ ...DEFAULT, ...broken })).toContain(`${pair} 1.00 < ${minimum}`);

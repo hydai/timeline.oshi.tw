@@ -298,6 +298,21 @@ describe("readRecapBuildData", () => {
       for (const odd of ["constructor", "__proto__", "toString", ""]) expect(data.palette(odd), JSON.stringify(odd)).toEqual(DEFAULT_PALETTE);
     });
 
+    it("lists the palettes of the palettes file, and no default", () => {
+      const dir = tempDir();
+      expect(readRecapBuildData(dir).listedPalettes()).toEqual({}); // a directory with no palettes.json
+      expect(readRecapBuildData(join(dir, "missing")).listedPalettes()).toEqual({}); // no directory at all
+      writePalettes(dir, { version: 1, palettes: { [MINA_ID]: previousEntry() } });
+      const data = readRecapBuildData(dir);
+      const listed = data.listedPalettes();
+      expect(listed).toEqual({ [MINA_ID]: OVERRIDE_PALETTE });
+      // palette() gives the default for a channel the file does not list, and the list does not.
+      expect(data.palette(OTHER_ID)).toEqual(DEFAULT_PALETTE);
+      expect(Object.hasOwn(listed, OTHER_ID)).toBe(false);
+      // Plain objects are all that a server page can send to the timeline.
+      expect(Object.getPrototypeOf(listed)).toBe(Object.prototype);
+    });
+
     it("reads palettes.json once for each read of the build data", () => {
       const dir = tempDir();
       writePalettes(dir, { version: 1, palettes: { [MINA_ID]: previousEntry() } });
@@ -330,6 +345,74 @@ describe("readRecapBuildData", () => {
       const dir = tempDir();
       writePalettes(dir, body);
       expect(() => readRecapBuildData(dir)).toThrow(`recap build data: ${join(dir, "palettes.json")} is not a recap palettes file`);
+    });
+  });
+
+  describe("timelineFont", () => {
+    const FILE = "/fonts/timeline-huninn-0123456789.woff2";
+    const writeManifest = (dir: string, body: unknown) =>
+      writeFileSync(join(dir, "timeline-font.json"), typeof body === "string" ? body : JSON.stringify(body));
+    const manifest = (file: unknown, extra: object = {}) => ({ version: 1, file, characters: 1234, bytes: 75_000, ...extra });
+
+    it("reads the timeline's font from its manifest", () => {
+      const dir = tempDir();
+      writeManifest(dir, manifest(FILE));
+      expect(readRecapBuildData(dir).timelineFont()).toBe(FILE);
+      // A hash is ten digits of hex, whichever of the sixteen.
+      writeManifest(dir, manifest("/fonts/timeline-huninn-09abcdef12.woff2"));
+      expect(readRecapBuildData(dir).timelineFont()).toBe("/fonts/timeline-huninn-09abcdef12.woff2");
+    });
+
+    it("reads the manifest once for each read of the build data, and independently of the rest of the directory", () => {
+      const dir = tempDir();
+      writeManifest(dir, manifest(FILE));
+      writeFileSync(join(dir, "index.json"), JSON.stringify(recapIndex()));
+      const data = readRecapBuildData(dir);
+      writeManifest(dir, manifest(null));
+      expect(data.timelineFont()).toBe(FILE);
+      expect(data.index.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
+      expect(readRecapBuildData(dir).timelineFont()).toBeNull();
+    });
+
+    it("has no timeline font without a manifest, with one that is not JSON, or with a file outside /fonts/", () => {
+      const dir = tempDir();
+      expect(readRecapBuildData(dir).timelineFont()).toBeNull(); // a directory with no manifest
+      expect(readRecapBuildData(join(dir, "missing")).timelineFont()).toBeNull(); // no directory at all
+      for (const [what, body] of [
+        ["is not JSON", "{ not json"],
+        ["is empty", ""],
+        ["is null", null],
+        ["is an array", [manifest(FILE)]],
+        ["is another version", manifest(FILE, { version: 2 })],
+        ["has no version", { file: FILE }],
+        ["has no file", { version: 1 }],
+        ["has no font (the build found none)", manifest(null)],
+        ["has a file that is not text", manifest(7)],
+        ["has a file in another folder", manifest("/elsewhere/timeline-huninn-0123456789.woff2")],
+        ["has a file one folder down", manifest("/fonts/sub/timeline-huninn-0123456789.woff2")],
+        ["has a file that climbs out of the folder", manifest("/fonts/../fonts/timeline-huninn-0123456789.woff2")],
+        ["has a file with no slash in front", manifest("fonts/timeline-huninn-0123456789.woff2")],
+        ["has a file on another site", manifest(`https://example.test${FILE}`)],
+        ["has a file of another name", manifest("/fonts/other-0123456789.woff2")],
+        ["has a hash that is not hex", manifest("/fonts/timeline-huninn-012345678Z.woff2")],
+        ["has a hash in capitals", manifest("/fonts/timeline-huninn-ABCDEF0123.woff2")],
+        ["has a hash that is too short", manifest("/fonts/timeline-huninn-012345678.woff2")],
+        ["has a hash that is too long", manifest("/fonts/timeline-huninn-01234567890.woff2")],
+        ["has a file with a query", manifest(`${FILE}?x=1`)],
+        ["has a file of another kind", manifest("/fonts/timeline-huninn-0123456789.woff")],
+        ["has a file with a line break after it", manifest(`${FILE}\n`)],
+        ["has a file that closes the style that it is written in", manifest(`/fonts/timeline-huninn-0123456789.woff2"}</style><script>`)],
+      ] as const) {
+        writeManifest(dir, body);
+        expect(() => readRecapBuildData(dir).timelineFont(), what).not.toThrow();
+        expect(readRecapBuildData(dir).timelineFont(), what).toBeNull();
+      }
+    });
+
+    it("has no timeline font, and does not throw, when the manifest cannot be read as a file", () => {
+      const dir = tempDir();
+      mkdirSync(join(dir, "timeline-font.json")); // a folder where the manifest should be
+      expect(readRecapBuildData(dir).timelineFont()).toBeNull();
     });
   });
 });
@@ -484,6 +567,11 @@ describe("recapName", () => {
 
   it("falls back to the channel ID when nobody knows the channel", () => {
     expect(recapName(readRecapBuildData(tempDir()), OTHER_ID)).toBe(OTHER_ID);
+  });
+
+  it("takes a name only from a period that lists the channel, and not from what every object has", () => {
+    const data = readRecapBuildData(tempDir());
+    for (const odd of ["constructor", "__proto__", "toString", "hasOwnProperty"]) expect(recapName(data, odd), odd).toBe(odd);
   });
 
   it("is the display name the index lists the channel under", async () => {

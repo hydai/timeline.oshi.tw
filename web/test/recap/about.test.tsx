@@ -150,7 +150,8 @@ function lateRules(): RecapRulesSnapshot {
 }
 
 /** What the build read: the index, with nothing published unless a test says so, and no documents. */
-const built = (index: RecapIndex = EMPTY_RECAP_INDEX): RecapBuildData => ({ index, document: () => null, palette: () => DEFAULT_PALETTE });
+const built = (index: RecapIndex = EMPTY_RECAP_INDEX): RecapBuildData =>
+  ({ index, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null });
 
 const region = (name: string) => screen.getByRole("region", { name });
 const items = (name: string) => within(region(name)).getAllByRole("listitem").map((item) => item.textContent);

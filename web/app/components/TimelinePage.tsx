@@ -1,5 +1,7 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { preload } from "react-dom";
+import { ChevronRight } from "lucide-react";
 import {
   archiveIndexUrl, archiveMonthUrl, fetchArchiveIndex, fetchArchiveMonth, fetchSnapshot, SNAPSHOT_URL,
 } from "@/lib/snapshot";
@@ -8,16 +10,19 @@ import {
   archiveMonthCount, archiveTotal, filterArchiveIndex, formatArchiveMonth, itemArchiveMonth, latestArchiveMonth,
   pastMilestoneIndex, stepArchiveMonth, withPendingMilestones,
 } from "@/lib/archive-nav";
-import { debutYears } from "@/lib/milestones";
+import { debutMonths, debutYears } from "@/lib/milestones";
+import { NO_LOOKS, showNames, type ChannelNames, type TimelineLooks } from "@/lib/channel-looks";
 import {
   buildTimelineFilterStats,
   filterTimeline,
 } from "@/lib/filter";
 import { fetchRecapIndex, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { channelRecapLink, homeBanner } from "@/lib/recap/entries";
+import { bannerChannelIds, channelRecapLink, homeBanner } from "@/lib/recap/entries";
 import type { RecapIndex } from "@/lib/recap/types";
-import type { ArchiveIndex, ArchiveMonth, Snapshot, TimelineItem } from "@/lib/types";
-import type { RailMode } from "@/lib/rail";
+import type { ArchiveIndex, ArchiveMonth, Snapshot, SnapshotChannel, TimelineItem } from "@/lib/types";
+import { forwardSections, homeWindow, liveFaces } from "@/lib/sections";
+import { statusSticker } from "@/lib/live-time";
+import { activeDaysInMonth, careerLength, type CareerLength } from "@/lib/vtuber-stats";
 import { taipeiDayKey } from "@/lib/time";
 import { buildChannelStatuses } from "@/lib/channel-status";
 import Header from "./Header";
@@ -25,14 +30,22 @@ import TimelineLoading from "./TimelineLoading";
 import CommandBar from "./CommandBar";
 import VTuberPicker from "./VTuberPicker";
 import TimelineTypeFilter from "./TimelineTypeFilter";
-import Timeline from "./Timeline";
+import Timeline, { CountSticker, RailSection } from "./Timeline";
+import BigStreamCard from "./BigStreamCard";
+import NumberText from "./NumberText";
 import MilestoneList, { type MilestoneItem } from "./MilestoneList";
 import EmptyState from "./EmptyState";
 import ArchiveNavigator from "./ArchiveNavigator";
 import ShareButton from "./ShareButton";
-import ChannelAvatar from "./ChannelAvatar";
-import RecapBanner from "./RecapBanner";
+import NameCard from "./NameCard";
+import VTuberStats from "./VTuberStats";
+import RecapBanner, { type BannerFace } from "./RecapBanner";
 import RecapChannelLink from "./RecapChannelLink";
+import { LooksContext } from "./LooksContext";
+import { lookVars, NEUTRAL_PALETTE, paletteOf } from "./look";
+import NightBackground from "./recap/NightBackground";
+import { paletteVars } from "./recap/surfaces";
+import { timelineFontFace } from "./timelineFont";
 import { useShareLink } from "./useShareLink";
 import { useTimelineUrl } from "./useTimelineUrl";
 import { channelProfiles } from "@/lib/channel-aliases";
@@ -41,23 +54,55 @@ import { EMPTY_SELECTION, isArchiveMonth, timelineHref, type TimelineSelection }
 const ARCHIVE_INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
 const RECAP_INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 
-function isCurrentActivity(item: TimelineItem, today: string): boolean {
-  return item.kind === "live" || item.kind === "upcoming" ||
-    (item.kind === "milestone" && item.milestone.date > today);
-}
-
 /** The milestone view lists these on their own, ahead of history: today's and later. */
 function isUpcomingMilestone(item: TimelineItem, today: string): boolean {
   return item.kind === "milestone" && item.milestone.date >= today;
 }
+
+/** What the page lists above history: what is on air or still to come, and the milestones of today and after. Today's is not history yet. */
+function isCurrentActivity(item: TimelineItem, today: string): boolean {
+  return item.kind === "live" || item.kind === "upcoming" || isUpcomingMilestone(item, today);
+}
+
+const NO_ITEMS: TimelineItem[] = [];
+const NO_FACES: BannerFace[] = [];
+
+/** How many of those who are live the button of the picker shows a face of. */
+const PICKER_FACES = 3;
+
+/**
+ * A note of the page (site redesign §7.9): a message in a panel with the block of a card behind it, in the quiet colour, which is legible on the card in every look. The panel's
+ * rules are in no layer, so what is put beside these classes is room and layout, and its words are the ones that the old boxes had.
+ */
+const NOTE = "tl-panel tl-block text-center text-[14px] text-balance text-[var(--tl-muted)]";
+/** A button in a note, under history or after a section: the page's pill, with the room that its words need. */
+const PILL = "tl-pill-button px-5";
 
 /**
  * `recapIndex` is the published recaps as the build knew them, which a page is given thinned to what its entry point reads (lib/recap/entries.ts).
  * The data host may know more by the time the page is open: a recap published since the build, or one that a VTuber has had taken down. So after
  * mount it is asked, and what it answers replaces what the build knew. When it cannot be asked the build's index stands, and nothing is said of
  * it: the entry points are a way into the recaps, and nothing of the timeline depends on them.
+ *
+ * `looks` is what the build knows of how each VTuber is shown. Each is named by their recap where it gives them a name, the platform's name staying
+ * in `channelTitle`; that is done where the snapshot and the archive months come in, so every card, list and label has the name without knowing
+ * of it, and a search finds a VTuber by either name. Its `font` is the Huninn subset that the build cut for the page's own words: the page
+ * preloads and declares it, and `.tl-type` on the root sets the words in it. Its `palettes` are the colours of the VTubers that the build has one
+ * for, which the page gives to all that it draws through `LooksContext`; they are handed on as they came, since the month of the archive is asked for
+ * again when the names change, and a copy made at each render would ask for it at each render.
+ *
+ * `channelId` is the VTuber of a `/v/<slug>` page, whose colours the exported HTML has. A page with one VTuber selected is in that VTuber's look when
+ * the build has a palette for them, and in the house look otherwise, as the home page, a group and a search are: the root says which (`data-look`) and
+ * carries the palette's roles, which globals.css turns into the tokens of the page. A link with `?channel=` is read in the browser, so the content
+ * reports the VTuber that it has read, and the page takes their colours from then on. The top bar follows the same selection, in whatever look: with one
+ * VTuber selected it has the way back to all of them where the home page has its wordmark.
  */
-export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { name?: string; recapIndex?: RecapIndex }) {
+export default function TimelinePage({ name, channelId, recapIndex: builtRecapIndex, looks = NO_LOOKS }: {
+  name?: string;
+  channelId?: string;
+  recapIndex?: RecapIndex;
+  looks?: TimelineLooks;
+}) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [archiveIndex, setArchiveIndex] = useState<ArchiveIndex | null>(null);
   const [archiveError, setArchiveError] = useState(false);
@@ -65,6 +110,8 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { na
   const [nowMs, setNowMs] = useState(() => Date.now());
   // The data host's index, once it has answered. Kept apart from the prop, so that a page given another index starts from that one.
   const [liveRecapIndex, setLiveRecapIndex] = useState<RecapIndex | null>(null);
+  // The VTuber that the page has selected: its own to start with, then whoever the content reports once it has read the link and as the reader picks.
+  const [selectedId, setSelectedId] = useState<string | null>(channelId ?? null);
   const mounted = useRef(true);
 
   const load = useCallback((force = false) => {
@@ -104,31 +151,60 @@ export default function TimelinePage({ name, recapIndex: builtRecapIndex }: { na
     return () => { current = false; };
   }, []);
   const recapIndex = liveRecapIndex ?? builtRecapIndex ?? null;
+  const shownSnap = useMemo(() => (snap ? { ...snap, channels: showNames(snap.channels, looks.names) } : null), [snap, looks.names]);
+
+  // The subset is asked for here, and its face declared below, outside the Suspense boundary: what waits for the link is the content, and the words
+  // of the shell must find the font in the exported HTML. A crossorigin preload, since a font is always fetched with CORS, even from the same origin.
+  if (looks.font) preload(looks.font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+
+  // The look is the VTuber's when one is selected and the build has a palette for them. A VTuber with none, one that came after the build or that a link
+  // brought in, is in the house look, with the house's roles on the root, which is also how the home page and a group are painted.
+  const palette = selectedId !== null && Object.hasOwn(looks.palettes, selectedId) ? paletteOf(looks.palettes, selectedId) : null;
+  const look = palette ? "vtuber" : "house";
 
   return (
-    <div className="relative mx-auto min-h-screen max-w-[1120px] px-4 py-6">
-      <div className="pointer-events-none absolute -top-20 -right-20 h-96 w-96 rounded-full bg-pink-300/20 blur-3xl" aria-hidden />
-      <div className="pointer-events-none absolute top-40 -left-20 h-72 w-72 rounded-full bg-blue-300/20 blur-3xl" aria-hidden />
-      <div className="relative z-10">
-        <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} />
-        {snap && error && (
-          <p role="status" className="mb-3 text-xs text-text-secondary">
-            資料更新失敗，暫時顯示上次載入的資料。
-            <button type="button" onClick={() => load(true)} className="ml-2 underline">重試更新</button>
-          </p>
-        )}
-        {/* Only URL-dependent content waits for search params; the shell and home
-            link remain in the exported HTML, before any JavaScript has run. */}
-        <Suspense fallback={<TimelineLoading name={name} />}>
-          <TimelineContent snap={snap} archiveIndex={archiveIndex} error={error}
-            archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} />
-        </Suspense>
+    <LooksContext.Provider value={looks}>
+      <div className="tl-page tl-type" data-look={look} style={palette ? lookVars(palette) : (paletteVars(NEUTRAL_PALETTE) as CSSProperties)}>
+        {look === "house" && <NightBackground className="pointer-events-none fixed inset-0 -z-10 hidden dark:block" />}
+        {looks.font && <style href="timeline-huninn" precedence="default">{timelineFontFace(looks.font)}</style>}
+        <div className="mx-auto max-w-[760px] px-4 pb-6">
+          <Header updatedAt={snap?.generated_at ?? ""} nowMs={nowMs} page={selectedId ? "vtuber" : "home"} />
+          {snap && error && (
+            <div role="status" className={`${NOTE} mb-3 px-4 py-3`}>
+              <p>資料更新失敗，暫時顯示上次載入的資料。</p>
+              <button type="button" onClick={() => load(true)} className={`${PILL} mt-2`}>重試更新</button>
+            </div>
+          )}
+          {/* Only URL-dependent content waits for search params; the shell and home
+              link remain in the exported HTML, before any JavaScript has run. */}
+          <Suspense fallback={<TimelineLoading name={name} />}>
+            <TimelineContent snap={shownSnap} archiveIndex={archiveIndex} error={error}
+              archiveError={archiveError} nowMs={nowMs} load={load} recapIndex={recapIndex} names={looks.names}
+              onSelectedChange={setSelectedId} />
+          </Suspense>
+        </div>
       </div>
-    </div>
+    </LooksContext.Provider>
   );
 }
 
-function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex }: {
+/**
+ * A section's list under the big card of a VTuber's page, when the section has one (site redesign §9.4): the card first, then the rest of the list, set apart from it.
+ * `rest` is how many are left on the list. When the card was all that the section listed there is no list to draw, and the section is the card alone: a list with nothing
+ * in it is the empty state, which says that nothing matched. A section with no big card is its list as it is.
+ */
+function UnderBigCard({ big, nowMs, rest, children }: { big: TimelineItem | undefined; nowMs: number; rest: number; children: ReactNode }) {
+  if (!big) return children;
+  return (
+    <>
+      <BigStreamCard item={big} nowMs={nowMs} />
+      {rest > 0 && <div className="mt-5">{children}</div>}
+    </>
+  );
+}
+
+function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load, recapIndex, names, onSelectedChange }: {
+  /** The snapshot with its channels already named as the page shows them (`showNames`). */
   snap: Snapshot | null;
   archiveIndex: ArchiveIndex | null;
   error: boolean;
@@ -136,9 +212,15 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   nowMs: number;
   load: (force?: boolean) => void;
   recapIndex: RecapIndex | null;
+  names: ChannelNames;
+  /** Told the VTuber that the address selects, once it has been read and again whenever it changes: the page takes its look from it. */
+  onSelectedChange: (channelId: string | null) => void;
 }) {
   const { selection, update } = useTimelineUrl();
   const { query, selectedGroup, selectedChannelId, selectedKind, month: linkedMonth } = selection;
+  useEffect(() => { onSelectedChange(selectedChannelId); }, [onSelectedChange, selectedChannelId]);
+  // The cards name the platform on a VTuber's page and the VTuber on the others.
+  const cardPage = selectedChannelId ? "vtuber" : "home";
   const [archiveCache, setArchiveCache] = useState<Record<string, ArchiveMonth>>({});
   const [monthRetry, setMonthRetry] = useState(0);
   const previousRetry = useRef(0);
@@ -177,7 +259,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const navIndex = useMemo(() => (archiveIndex && snap
     ? withPendingMilestones(archiveIndex, snap.milestones, archiveIndex.generated_at.slice(0, 10))
     : archiveIndex), [archiveIndex, snap]);
-  // Future milestones are already visible in All's current section. Including them
+  // The milestones of today and after are already visible in All's current sections. Including them
   // in its month picker could open a future anniversary month and hide recent history.
   // The milestone view lists today's among them too, so its history is only the past.
   const historyIndex = useMemo(() => {
@@ -186,11 +268,12 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     if (selectedKind !== null) return navIndex;
     return withPendingMilestones(
       archiveIndex,
-      snap.milestones.filter((milestone) => milestone.date <= today),
+      snap.milestones.filter((milestone) => milestone.date < today),
       archiveIndex.generated_at.slice(0, 10),
     );
   }, [archiveIndex, navIndex, selectedKind, snap, today]);
   const channelDebutYears = useMemo(() => debutYears(navIndex), [navIndex]);
+  const channelDebutMonths = useMemo(() => debutMonths(navIndex), [navIndex]);
   const upcomingMilestones = useMemo(() => selectedKind === "milestone"
     ? filterTimeline(snapshotTimeline, query, selectedChannelId, "milestone", selectedGroup)
       .filter((item): item is MilestoneItem => isUpcomingMilestone(item, today))
@@ -219,6 +302,11 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
       month.month === pickedMonth && archiveMonthCount(month, historyKind) > 0))
   ));
 
+  // A month of the archive as the page keeps it, its channels named as the page shows them. What history reads and what the numbers of a VTuber's page read both come in here.
+  const storeMonth = useCallback((data: ArchiveMonth) => {
+    setArchiveCache((cache) => ({ ...cache, [data.month]: { ...data, channels: showNames(data.channels, names) } }));
+  }, [names]);
+
   // Persisted months appear before revalidation. Index polling also checks the open
   // month's TTL, so backfills and removals eventually reach an already-open page.
   useEffect(() => {
@@ -235,7 +323,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     setMonthError(false);
     const receiveMonth = (data: ArchiveMonth) => {
       if (cancelled) return;
-      setArchiveCache((cache) => ({ ...cache, [data.month]: data }));
+      storeMonth(data);
       setArchiveLoading(false);
     };
     fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, archiveMonth), { force, onCached: receiveMonth })
@@ -243,7 +331,22 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
       .catch(() => { if (!cancelled) setMonthError(true); })
       .finally(() => { if (!cancelled) setArchiveLoading(false); });
     return () => { cancelled = true; };
-  }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable]);
+  }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable, storeMonth]);
+
+  // The numbers of a VTuber's page count the days of this month on which they streamed, and the snapshot holds only the latest of them: the archive's file for the
+  // month holds the rest. History reads one month at a time, and it may be another, so while a VTuber is selected this reads the file of this month for itself. Where
+  // history is on this month too, the two ask for the same file and it is fetched once. The index is a dependency so that polling it revalidates the file on the same
+  // terms as history's. A file that cannot be read says nothing here: the tile that waits for it keeps its place.
+  const thisMonth = today.slice(0, 7);
+  const thisMonthListed = Boolean(archiveIndex?.months.some((month) => month.month === thisMonth));
+  const vtuberSelected = selectedChannelId !== null;
+  useEffect(() => {
+    if (!vtuberSelected || !thisMonthListed) return;
+    let cancelled = false;
+    const receive = (data: ArchiveMonth) => { if (!cancelled) storeMonth(data); };
+    fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, thisMonth), { onCached: receive }).then(receive).catch(() => {});
+    return () => { cancelled = true; };
+  }, [archiveIndex, storeMonth, thisMonth, thisMonthListed, vtuberSelected]);
 
   const archiveData = archiveMonth ? archiveCache[archiveMonth] ?? null : null;
   const timeline = useMemo(() => mergeTimelines(
@@ -288,8 +391,23 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
       .filter((item): item is MilestoneItem => item.kind === "milestone")
       .sort((left, right) => right.milestone.date.localeCompare(left.milestone.date))
     : [], [items, selectedKind]);
-  // Finished streams and milestones read newest-first; everything else reads forward from now.
-  const railMode: RailMode = historyKind ? "history" : "forward";
+
+  // What is live and what is ahead (site redesign §8.2 and §8.3), which the page lists above history. All takes them from the snapshot whichever month of
+  // history is open, and 直播中 and 預定 are the filtered list itself. The home page, which is no VTuber's, lists only today and tomorrow of what is ahead
+  // and none of the streams with no believable time; a VTuber's page and 預定 list everything.
+  const forwardItems = selectedKind === "live" || selectedKind === "upcoming" ? items : currentItems;
+  const forward = useMemo(() => forwardSections(forwardItems, nowMs), [forwardItems, nowMs]);
+  const home = cardPage === "home";
+  const windowed = useMemo(() => homeWindow(forward.ahead, nowMs), [forward.ahead, nowMs]);
+  // Who is live, for the faces on the picker's button (site redesign §7.3): the latest start first, from the snapshot as the page has it. Whichever type is
+  // chosen, since the type says what the rail lists and not who is on air.
+  const faces = useMemo(
+    () => liveFaces(forwardSections(filterTimeline(snapshotTimeline, query, null, "live", selectedGroup), nowMs).live, PICKER_FACES),
+    [nowMs, query, selectedGroup, snapshotTimeline],
+  );
+  const inWindow = selectedKind === null && home;
+  const aheadItems = inWindow ? windowed.shown : forward.ahead;
+  const aheadUndated = inWindow ? NO_ITEMS : forward.undated;
   const historyTotal = scopedNavIndex && historyKind ? archiveTotal(scopedNavIndex, historyKind) : 0;
   const olderMonth = scopedNavIndex && historyKind && archiveMonth
     ? stepArchiveMonth(scopedNavIndex, historyKind, archiveMonth, -1)
@@ -300,19 +418,88 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
     railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const selectedChannel = selectedChannelId
+  // A VTuber that only the registry knows, which neither the snapshot nor an archive month has yet, is named as the others are: by their recap name, with the
+  // registry's name as the channel's title. The registry has their picture and nothing else of them, so they have no group.
+  const registered = selectedChannelId ? channelProfiles[selectedChannelId] : undefined;
+  const selectedChannel: SnapshotChannel | null | undefined = selectedChannelId
     ? (Object.hasOwn(channelDirectory, selectedChannelId) ? channelDirectory[selectedChannelId] : undefined)
-      ?? channelProfiles[selectedChannelId]
+      ?? (registered && {
+        name: names[selectedChannelId] ?? registered.name, channelTitle: registered.name, handle: null, avatar: registered.avatar,
+        group: null, nationality: null, youtube_subs: null, twvtuber_id: null,
+      })
+    : null;
+  // The page's one h1 is the name card's, and the card is drawn with the data. Until it is, while the data is awaited, when it could not be had, and where the VTuber is not known,
+  // an h1 that is read and not seen is in its place, and it goes when the card comes. It is the VTuber's name where the page has it, which is the recap's and then the registry's,
+  // as the exported page says it, and the site's name where it does not. The top bar of a VTuber's page has no heading, and the home page's is its wordmark.
+  const standInHeading = selectedChannelId && !(snap && selectedChannel)
+    ? (Object.hasOwn(names, selectedChannelId) && names[selectedChannelId]) || registered?.name || "timeline.oshi.tw"
     : null;
   const channelInArchive = selectedChannelId && archiveIndex?.months.some((month) =>
     Object.hasOwn(month.by_channel ?? {}, selectedChannelId));
   const unknownChannel = Boolean(selectedChannelId && snap && archiveIndex && !selectedChannel && !channelInArchive);
-  // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the name of one that has a slug on the site.
+  // 正在直播 is for 全部 and 直播中. On the home page it stays when nobody is live, to say so; on a VTuber's page it is there only while they are. 接下來 is
+  // for 全部 and 預定. A VTuber that is not known has neither.
+  const showLive = !unknownChannel && (selectedKind === "live" || (selectedKind === null && (home || forward.live.length > 0)));
+  const showAhead = !unknownChannel && (selectedKind === "upcoming" || selectedKind === null);
+  // A search or a group that finds nothing in any section that the view shows (site redesign §8.6). The two sentences of 正在直播 and 接下來, 「現在沒有人在播」 and 「還沒有排定的直播」, say
+  // that nobody is live and that nothing is scheduled, and a filter does not make the world so: the page says that nothing matches once, with the empty state and its ways out, and shows no
+  // section over them. A match in any of them, an undated stream that the home page leaves out as well, keeps the sections as they are written. Where history is not there to be had yet, or
+  // cannot be, or the box of the link has its own say, the page does not claim that nothing matches. Without a search and a group the sections are as they were.
+  const historyFailed = Boolean(historyKind && ((monthError && !archiveData) || (!archiveIndex && archiveError)));
+  const sectionsHaveItems = (showLive && forward.live.length > 0)
+    || (showAhead && (forward.ahead.length > 0 || forward.undated.length > 0));
+  const nothingMatches = Boolean(query || selectedGroup) && !sectionsHaveItems
+    && !unknownChannel && !monthUnavailable && !waitingForHistory && !historyFailed
+    && items.length === 0 && upcomingMilestones.length === 0;
+  // The big card (site redesign §9.4) is the first stream that a VTuber's page lists: the newest live stream where 正在直播 is shown and has one, and otherwise the first
+  // scheduled stream of 接下來. A milestone is no stream, and a stream with no believable time is not scheduled, so neither is ever the big card; a page with none of these
+  // has no big card, and neither has the home page, 已完成 or 里程碑, which list neither section. The card is drawn at the head of its section and is off the rail below it.
+  const bigLive = !home && showLive ? forward.live[0] : undefined;
+  const bigAhead = !home && showAhead && !bigLive ? forward.ahead.find((item) => item.kind === "upcoming") : undefined;
+  const liveRail = useMemo(() => (bigLive ? forward.live.slice(1) : forward.live), [bigLive, forward.live]);
+  const aheadRail = useMemo(() => (bigAhead ? aheadItems.filter((item) => item !== bigAhead) : aheadItems), [aheadItems, bigAhead]);
+  // The ways into the recaps (UI §9.1, §9.2): the banner while no VTuber is picked, and the link under the numbers of one that has a slug on the site.
   // Both are drawn with the content below, so they come in the render that brings it and never push it down.
   const banner = !selectedChannelId && recapIndex ? homeBanner(recapIndex, nowMs) : null;
-  const recapSlug = selectedChannelId ? channelProfiles[selectedChannelId]?.slug : undefined;
+  // The VTubers that the banner draws its faces from: those that the year's recap lists and the snapshot knows, since the snapshot has their pictures and their names (as
+  // the page shows them). One that the snapshot does not know is left out, and so is one that the index does not list; the banner draws no more than it is given.
+  const bannerYear = banner?.year;
+  const bannerChoices = useMemo<BannerFace[]>(() => {
+    if (!snap || !recapIndex || bannerYear === undefined) return NO_FACES;
+    return bannerChannelIds(recapIndex, bannerYear).flatMap((id) => (
+      Object.hasOwn(snap.channels, id) ? [{ channelId: id, name: snap.channels[id]!.name, avatar: snap.channels[id]!.avatar }] : []
+    ));
+  }, [bannerYear, recapIndex, snap]);
+  const recapSlug = registered?.slug;
   const recapLink = selectedChannelId && recapSlug && recapIndex
     ? channelRecapLink(recapIndex, selectedChannelId, recapSlug, nowMs) : null;
+
+  // What the name card and the numbers of the selected VTuber say (site redesign §9). The streams to come and the status are the VTuber's own, whichever type and
+  // search the rail is on. Their days this month come from the snapshot, which has the latest streams, and the archive's file for this month, which has the rest;
+  // they are not known until what holds them has come. That is the index, and the file as well when the index lists one: a file that cannot be read leaves the days
+  // unknown for good, since a count from the snapshot alone would be too low, and a number that is wrong is worse than a place held.
+  const channelForward = useMemo(() => selectedChannelId
+    ? forwardSections(filterTimeline(snapshotTimeline, "", selectedChannelId), nowMs)
+    : null, [nowMs, selectedChannelId, snapshotTimeline]);
+  const thisMonthData = archiveCache[thisMonth];
+  const activeDays = useMemo(() => {
+    if (!selectedChannelId || !archiveIndex || (thisMonthListed && !thisMonthData)) return null;
+    return activeDaysInMonth(
+      mergeTimelines(snapshotTimeline, thisMonthData ? buildArchiveTimeline([thisMonthData]) : []),
+      selectedChannelId,
+      thisMonth,
+    );
+  }, [archiveIndex, selectedChannelId, snapshotTimeline, thisMonth, thisMonthData, thisMonthListed]);
+  const newestLive = channelForward?.live[0];
+  const sticker = selectedChannelId
+    ? statusSticker(channelStatuses.get(selectedChannelId), newestLive?.kind === "live" ? newestLive.stream.actualStart : undefined, nowMs)
+    : null;
+  const debutMonth = selectedChannelId ? channelDebutMonths.get(selectedChannelId) : undefined;
+  // The debut month is in the archive's index, which is read beside the snapshot and may come after it. Until it has answered, nothing says whether there is a
+  // debut, so the third tile is held, as the days' is, and it is held for good if the index cannot be read. The row has two tiles only once the index has answered
+  // and has no debut month of the VTuber.
+  const career: CareerLength | "pending" | null = !selectedChannelId ? null : !archiveIndex ? "pending"
+    : careerLength(debutMonth, today, (snap?.milestones ?? []).filter((milestone) => milestone.channelId === selectedChannelId));
   const shareHref = timelineHref({ ...selection, month: historyKind ? pickedMonth ?? archiveMonth : null });
   const channelHref = selectedChannelId && !unknownChannel
     ? timelineHref({ ...EMPTY_SELECTION, selectedChannelId }) : null;
@@ -320,39 +507,44 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
 
   const clearWho = () => refilter({ query: "", selectedGroup: null, selectedChannelId: null });
   const whoFiltered = Boolean(query || selectedGroup || selectedChannelId);
-  const emptyAction = "rounded-pill bg-[var(--bg-surface-muted)] px-4 py-2 text-sm font-semibold text-text-primary hover:bg-[var(--bg-popover-hover)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-pink";
   // A dead end names its own way out: loosen whichever filter is doing the narrowing.
   const emptyActions = selectedKind || whoFiltered ? (
     <>
       {selectedKind && (
-        <button type="button" className={emptyAction} onClick={() => refilter({ selectedKind: null })}>改看全部類型</button>
+        <button type="button" className={PILL} onClick={() => refilter({ selectedKind: null })}>改看全部類型</button>
       )}
-      {whoFiltered && <button type="button" className={emptyAction} onClick={clearWho}>改看所有 VTuber</button>}
+      {whoFiltered && <button type="button" className={PILL} onClick={clearWho}>改看所有 VTuber</button>}
     </>
   ) : undefined;
 
   return (
     <>
+        {standInHeading && <h1 className="sr-only">{standInHeading}</h1>}
         {!snap && error ? (
-          <div role="status" aria-live="polite" className="glass mx-auto max-w-2xl rounded-2xl p-6 text-center text-text-secondary">
+          <div role="status" aria-live="polite" className={`${NOTE} mx-auto max-w-2xl p-6`}>
             <p>載入失敗，請稍後再試。</p>
-            <button type="button" onClick={() => load(true)} className="glass mt-3 rounded-pill px-4 py-1 text-sm text-text-secondary">重試</button>
+            <button type="button" onClick={() => load(true)} className={`${PILL} mt-3`}>重試</button>
           </div>
         ) : !snap ? (
-          <div role="status" aria-live="polite" className="glass mx-auto max-w-2xl rounded-2xl p-6 text-center text-text-secondary">載入中…</div>
+          <div role="status" aria-live="polite" className={`${NOTE} mx-auto max-w-2xl p-6`}>載入中…</div>
         ) : (
           <div className="min-w-0">
-            {banner && <RecapBanner key={banner.year} year={banner.year} />}
-            {selectedChannel && (
-              <div className="mb-3 flex items-center gap-3">
-                <ChannelAvatar key={selectedChannelId} src={selectedChannel.avatar} name={selectedChannel.name} size={44} />
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-base font-extrabold text-text-primary">{selectedChannel.name}</h2>
-                  <p className="text-xs text-text-secondary">直播動態與重要里程碑</p>
-                </div>
+            {banner && <RecapBanner key={banner.year} year={banner.year} choices={bannerChoices} />}
+            {/* Keyed by the VTuber, so that a picture that failed to load for one does not stay failed for the next. */}
+            {selectedChannel && selectedChannelId && channelForward && (
+              <div key={selectedChannelId} className="mb-4">
+                <NameCard
+                  name={selectedChannel.name}
+                  channelTitle={selectedChannel.channelTitle}
+                  avatar={selectedChannel.avatar}
+                  group={selectedChannel.group}
+                  debutMonth={debutMonth}
+                  sticker={sticker}
+                />
+                <VTuberStats month={Number(today.slice(5, 7))} activeDays={activeDays} scheduled={channelForward.scheduledCount} career={career} />
+                {recapLink && <RecapChannelLink {...recapLink} avatar={selectedChannel.avatar} />}
               </div>
             )}
-            {recapLink && <RecapChannelLink {...recapLink} />}
             {/* Where the sticky bar rests; scrolled to after a filter change. */}
             <div ref={filtersTopRef} className="scroll-mt-2" aria-hidden />
             <CommandBar
@@ -371,6 +563,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                   onClear={clearWho}
                   statuses={channelStatuses}
                   nowMs={nowMs}
+                  liveFaces={faces}
                 />
               )}
               typeFilter={(
@@ -390,13 +583,13 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
             />
             {share.feedback}
             {selectedKind === "milestone" && upcomingMilestones.length > 0 && (
-              <section aria-labelledby="upcoming-milestones-heading" className="mt-5">
-                <h2 id="upcoming-milestones-heading" className="mb-3 text-base font-extrabold text-text-primary">
-                  即將到來
-                  <span className="ml-2 text-xs font-semibold text-text-secondary">{upcomingMilestones.length} 筆</span>
-                </h2>
+              <RailSection
+                id="upcoming-milestones-heading"
+                title="即將到來"
+                aside={<NumberText text={`${upcomingMilestones.length} 筆`} className="text-[13px] text-[var(--tl-muted)]" />}
+              >
                 <MilestoneList items={upcomingMilestones} nowMs={nowMs} debutYears={channelDebutYears} upcoming />
-              </section>
+              </RailSection>
             )}
             {(selectedKind === "recent" || selectedKind === "milestone") && scopedNavIndex && (
               <ArchiveNavigator
@@ -409,74 +602,122 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 error={monthError}
               />
             )}
-            {selectedKind === null && currentItems.length > 0 && (
-              <section aria-labelledby="current-activity-heading" className="mt-5">
-                <h2 id="current-activity-heading" className="mb-3 text-base font-extrabold text-text-primary">
-                  直播與預定活動
-                  <span className="ml-2 text-xs font-semibold text-text-secondary">{currentItems.length} 筆</span>
-                </h2>
-                <Timeline
-                  items={currentItems}
-                  nowMs={nowMs}
-                  mode="forward"
-                  debutYears={channelDebutYears}
-                  onShowFinished={() => update({ selectedKind: "recent" })}
-                />
-              </section>
+            {showLive && !nothingMatches && (
+              <RailSection
+                id="live-heading"
+                title="正在直播"
+                aside={forward.live.length > 0 ? <CountSticker count={forward.live.length} page={cardPage} /> : undefined}
+              >
+                {forward.live.length > 0 || selectedKind === "live" ? (
+                  <UnderBigCard big={bigLive} nowMs={nowMs} rest={liveRail.length}>
+                    <Timeline
+                      items={liveRail}
+                      nowMs={nowMs}
+                      mode="live"
+                      page={cardPage}
+                      debutYears={channelDebutYears}
+                      emptyActions={emptyActions}
+                    />
+                  </UnderBigCard>
+                ) : (
+                  <p className="text-[14px] text-balance text-[var(--tl-muted)]">現在沒有人在播</p>
+                )}
+              </RailSection>
             )}
-            <div ref={railRef} className="mt-5 scroll-mt-20">
+            {showAhead && !nothingMatches && (
+              <RailSection
+                id="ahead-heading"
+                title="接下來"
+                // The home page counts nothing here. A VTuber's page counts their scheduled streams, and says nothing while there are none.
+                aside={!home && forward.scheduledCount > 0 ? <CountSticker count={forward.scheduledCount} page={cardPage} /> : undefined}
+              >
+                {selectedKind === null && aheadItems.length === 0 && aheadUndated.length === 0 ? (
+                  <p className="text-[14px] text-balance text-[var(--tl-muted)]">還沒有排定的直播</p>
+                ) : (
+                  <UnderBigCard big={bigAhead} nowMs={nowMs} rest={aheadRail.length + aheadUndated.length}>
+                    <Timeline
+                      items={aheadRail}
+                      undated={aheadUndated}
+                      nowMs={nowMs}
+                      mode="ahead"
+                      page={cardPage}
+                      debutYears={channelDebutYears}
+                      emptyActions={emptyActions}
+                    />
+                  </UnderBigCard>
+                )}
+                {inWindow && windowed.moreCount > 0 && (
+                  <div className="mt-[18px] flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => refilter({ selectedKind: "upcoming" })}
+                      className={PILL}
+                    >
+                      <NumberText text={`看之後的 ${windowed.moreCount} 場`} />
+                      <ChevronRight size={16} strokeWidth={2.2} aria-hidden />
+                    </button>
+                  </div>
+                )}
+              </RailSection>
+            )}
+            {/* What the filter leaves of history, with the way to the months before it. 直播中 and 預定 have none, so the box that holds it has no space of its own there.
+                It is scrolled to by 「看更早的 …」, which puts it under the sticky bar: the room of the bar (`--tl-bar-room`, in globals.css) is its scroll margin, so it lands 8 px under the bar's bottom edge. */}
+            <div
+              ref={railRef}
+              className={[
+                "scroll-mt-[var(--tl-bar-room)]",
+                historyKind || unknownChannel || nothingMatches ? (selectedKind === null ? "mt-7" : "mt-5") : "",
+              ].filter(Boolean).join(" ")}
+            >
               {unknownChannel ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   <p>找不到這個 VTuber，連結中的頻道可能尚未收錄。</p>
-                  <button type="button" className="mt-3 rounded-pill px-4 py-2 font-semibold text-text-primary" onClick={() => update({ selectedChannelId: null })}>查看全部 VTuber</button>
+                  <button type="button" className={`${PILL} mt-3`} onClick={() => update({ selectedChannelId: null })}>查看全部 VTuber</button>
                 </div>
               ) : monthUnavailable ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   <p>{pickedMonth && isArchiveMonth(pickedMonth)
-                    ? `${formatArchiveMonth(pickedMonth)} 沒有符合篩選的封存。`
+                    ? <NumberText text={`${formatArchiveMonth(pickedMonth)} 沒有符合篩選的封存。`} />
                     : "連結中的月份格式無效，請重新選擇月份。"}</p>
-                  <button type="button" className="mt-3 rounded-pill px-4 py-2 font-semibold text-text-primary" onClick={() => update({ month: null })}>查看最新月份</button>
+                  <button type="button" className={`${PILL} mt-3`} onClick={() => update({ month: null })}>查看最新月份</button>
                 </div>
               ) : waitingForHistory ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+                <div role="status" className={`${NOTE} p-6`}>
                   正在讀取歷史紀錄…
                 </div>
-              ) : historyKind && ((monthError && !archiveData) || (!archiveIndex && archiveError)) ? (
-                <div role="status" className="glass rounded-2xl p-6 text-center text-text-secondary">
+              ) : historyFailed ? (
+                <div role="status" className={`${NOTE} p-6`}>
                   歷史紀錄暫時無法載入，請稍後重試。
                 </div>
-              ) : !(items.length === 0 && (currentItems.length > 0 || upcomingMilestones.length > 0)) && (
+              ) : nothingMatches ? (
+                <EmptyState actions={emptyActions} />
+              ) : historyKind && !(items.length === 0 && (currentItems.length > 0 || upcomingMilestones.length > 0)) && (
                 selectedKind === "milestone" ? (
                   pastMilestones.length > 0 ? (
                     <MilestoneList items={pastMilestones} nowMs={nowMs} debutYears={channelDebutYears} upcoming={false} />
                   ) : <EmptyState actions={emptyActions} />
+                ) : selectedKind === null && items.length > 0 ? (
+                  // The section brings its own space above it, and the box that holds it has none: it is the place that the months scroll to.
+                  <RailSection
+                    id="history-heading"
+                    title="歷史紀錄"
+                    className=""
+                    aside={archiveMonth ? <NumberText text={formatArchiveMonth(archiveMonth)} className="text-[13px] text-[var(--tl-muted)]" /> : undefined}
+                  >
+                    <Timeline items={items} nowMs={nowMs} mode="history" page={cardPage} debutYears={channelDebutYears} emptyActions={emptyActions} />
+                  </RailSection>
                 ) : (
-                  <>
-                    {selectedKind === null && items.length > 0 && (
-                      <h2 className="mb-3 text-base font-extrabold text-text-primary">
-                        歷史紀錄
-                        {archiveMonth && <span className="ml-2 text-xs font-semibold text-text-secondary">{formatArchiveMonth(archiveMonth)}</span>}
-                      </h2>
-                    )}
-                    <Timeline
-                      items={items}
-                      nowMs={nowMs}
-                      mode={railMode}
-                      debutYears={channelDebutYears}
-                      emptyActions={emptyActions}
-                      onShowFinished={() => update({ selectedKind: "recent" })}
-                    />
-                  </>
+                  <Timeline items={items} nowMs={nowMs} mode="history" page={cardPage} debutYears={channelDebutYears} emptyActions={emptyActions} />
                 )
               )}
               {historyKind && !monthUnavailable && !unknownChannel && (
-                <div className="mt-5 flex flex-col items-center gap-2 text-center text-xs text-text-secondary" aria-live="polite">
+                <div className="mt-5 flex flex-col items-center gap-2 text-center text-xs text-[var(--tl-muted)]" aria-live="polite">
                   {!scopedNavIndex && !archiveError && <span>正在讀取永久封存…</span>}
                   {selectedKind === null && monthError && (
                     <button
                       type="button"
                       onClick={() => setMonthRetry((attempt) => attempt + 1)}
-                      className="glass rounded-pill px-4 py-2 text-sm font-semibold text-text-primary"
+                      className={PILL}
                     >
                       重新載入這個月
                     </button>
@@ -485,12 +726,13 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                     <button
                       type="button"
                       onClick={() => load(true)}
-                      className="glass rounded-pill px-4 py-2 text-sm font-semibold text-text-primary"
+                      className={PILL}
                     >
                       重試讀取封存
                     </button>
                   )}
-                  {scopedNavIndex && historyTotal === 0 && (
+                  {/* A search or a group that finds nothing has the empty state above, which says so once: the archive of the search is empty because the search found nobody, and not because the archive is. */}
+                  {scopedNavIndex && historyTotal === 0 && !nothingMatches && (
                     <span>
                       {historyKind === "recent" ? "目前還沒有已完成直播封存。"
                         : historyKind === "milestone" ? "目前還沒有已發生的里程碑封存。" : "目前還沒有歷史封存。"}
@@ -501,9 +743,9 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                       type="button"
                       onClick={() => goToMonth(olderMonth)}
                       disabled={archiveLoading}
-                      className="glass rounded-pill px-4 py-2 text-sm font-semibold text-text-primary disabled:cursor-wait disabled:opacity-60"
+                      className={`${PILL} disabled:cursor-wait`}
                     >
-                      看更早的 {formatArchiveMonth(olderMonth)}
+                      <NumberText text={`看更早的 ${formatArchiveMonth(olderMonth)}`} />
                     </button>
                   )}
                   {scopedNavIndex && historyTotal > 0 && !olderMonth && (

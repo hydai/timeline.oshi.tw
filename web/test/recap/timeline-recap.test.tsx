@@ -1,20 +1,25 @@
 import "../next-navigation";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Profiler, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Home from "@/app/page";
 import ChannelAliasPage from "@/app/v/[slug]/page";
 import TimelinePage from "@/app/components/TimelinePage";
+import { NEUTRAL_PALETTE } from "@/app/components/look";
 import { channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
 import { RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { withChannelOnly, withoutChannels } from "@/lib/recap/entries";
+import { pickBannerFaces, withChannelOnly, withYearChannels } from "@/lib/recap/entries";
 import { DEFAULT_PALETTE } from "@/lib/recap/palette";
+import { paletteVars } from "@/app/components/recap/surfaces";
 import type { RecapIndex } from "@/lib/recap/types";
 import { archiveIndexUrl, SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot } from "@/lib/types";
 import { MINA_ID, recapIndex } from "../fixtures/recap";
+import { BRIGHT, channel, PASTEL } from "../fixtures/timeline";
 import { BANNED_WORDS } from "./copy-guard";
 import { type Answer, json, requestsFor, status, stubFetch } from "./fetch-stub";
 
@@ -59,8 +64,8 @@ function indexOfHitomi(): RecapIndex {
   return index;
 }
 
-/** What a page of the site is given of it: the index thinned to what the page reads. */
-const forHome = (index: RecapIndex = recapIndex()) => withoutChannels(index);
+/** What a page of the site is given of it: the index thinned to what the page reads. The home page reads the VTubers of the year, for the faces on the banner. */
+const forHome = (index: RecapIndex = recapIndex()) => withYearChannels(index);
 const forHitomi = (index: RecapIndex = indexOfHitomi()) => withChannelOnly(index, HITOMI);
 
 const snapshot = (): Snapshot => ({
@@ -73,6 +78,28 @@ const archive = () => ({ version: "1.0.0", generated_at: "2027-01-10T04:00:00Z",
 function serve(recap: () => Answer = json(recapIndex())) {
   return stubFetch({ [SNAPSHOT_URL]: json(snapshot()), [archiveIndexUrl(SNAPSHOT_URL)]: json(archive()), [INDEX_URL]: recap });
 }
+
+// The faces on the banner: six VTubers of the fictional kind, c01 to c06, whom the snapshot knows, each with a picture of their own, and who all have a recap
+// in the year. The index of the build lists the year's channels, and a month beside it lists somebody else.
+const FACE_IDS = ["c01", "c02", "c03", "c04", "c05", "c06"];
+const avatarOf = (id: string) => `https://example.test/${id}.png`;
+const snapshotOf = (ids: string[] = FACE_IDS): Snapshot => ({
+  ...snapshot(),
+  channels: Object.fromEntries(ids.map((id) => [id, channel(id, { name: `測試用名字 ${id}`, avatar: avatarOf(id) })])),
+});
+function indexOfYear(ids: string[] = FACE_IDS): RecapIndex {
+  const index = recapIndex();
+  for (const period of index.periods) period.channels = period.kind === "year" ? ids.map((id) => ({ id, displayName: `測試用名字 ${id}` })) : [{ id: "c07", displayName: "測試用名字 c07" }];
+  return index;
+}
+/** The data host with this snapshot and this index. */
+function serveFaces(snap: Snapshot, index: RecapIndex = indexOfYear()) {
+  return stubFetch({ [SNAPSHOT_URL]: json(snap), [archiveIndexUrl(SNAPSHOT_URL)]: json(archive()), [INDEX_URL]: json(index) });
+}
+/** The pictures on the faces of the banner, one for each face, in the order that the faces lie in the stack: the first at the left. */
+const facePictures = () => [...banner()!.querySelectorAll(".tl-banner-face img")].map((picture) => picture.getAttribute("src"));
+/** The column of the banner's copy, which is what keeps the room for the stack of faces at its right. */
+const textColumnOf = (region: HTMLElement) => document.getElementById(region.getAttribute("aria-labelledby")!)!.parentElement!;
 
 // What a test sets up and must not leave to the next one is undone when the test is over, whether it passed or not: an answer that it holds
 // back is given (a request that is still open is shared by whatever asks for it next, in the next test as well), a listener is taken off.
@@ -159,7 +186,7 @@ afterEach(async () => {
 });
 
 describe("the banner on the home page", () => {
-  it("is a night block in the year's words, between the header and the filters, with a way to the hub and a way to close it", async () => {
+  it("is a pink paper block in the year's words, between the header and the filters, with a way to the hub and a way to close it", async () => {
     serve();
     await open("/", { recapIndex: forHome() });
     const region = screen.getByRole("region", { name: "2026 直播回顧" });
@@ -172,10 +199,12 @@ describe("the banner on the home page", () => {
     expect(go).toHaveAttribute("href", "/recap");
     expect(within(region).getByRole("button", { name: "關閉回顧橫幅" })).toBeInTheDocument();
 
-    // The night block of 24 px on the light site, which has its own stars.
-    const block = region.parentElement!;
-    expect(block).toHaveClass("recap-night", "rounded-[24px]");
-    expect(block.querySelectorAll("[data-star]")).toHaveLength(9);
+    // The paper of the default pink, which `.tl-banner` turns into the block of the light site and of the dark one: it is the block itself, and no night is in it or round it.
+    expect(region).toHaveClass("tl-banner");
+    expect(region.closest(".recap-night")).toBeNull();
+    expect(region.querySelector(".recap-night")).toBeNull();
+    expect(region.querySelector("[data-star]")).toBeNull();
+    for (const [name, value] of Object.entries(paletteVars(DEFAULT_PALETTE))) expect(region.style.getPropertyValue(name)).toBe(value);
 
     const header = screen.getByRole("heading", { level: 1 });
     const filters = screen.getByRole("button", { name: FILTERS });
@@ -191,33 +220,75 @@ describe("the banner on the home page", () => {
     expect(screen.getByRole("link", { name: GO_LINK })).not.toHaveAttribute("data-next-link");
   });
 
-  it("has hit areas of 44 px: the button of the link is 48 high and the close button 44 by 44", async () => {
+  it("has hit areas of 44 px: the button of the link is 44 high and the close button 44 by 44", async () => {
     serve();
     await open("/", { recapIndex: forHome() });
-    expect(screen.getByRole("link", { name: GO_LINK })).toHaveClass("min-h-12");
+    expect(screen.getByRole("link", { name: GO_LINK })).toHaveClass("min-h-11");
     expect(screen.getByRole("button", { name: "關閉回顧橫幅" })).toHaveClass("h-11", "w-11");
     expect(screen.getByRole("button", { name: "關閉回顧橫幅" })).toHaveAttribute("type", "button");
   });
 
-  it("gives the headline the whole width of the block, and leaves the room for the close button to the label beside it", async () => {
+  // The page draws the ring of a focused control (`.tl-page :focus-visible`), and a transition of the colours would include the outline's and fade the ring in.
+  it("leaves the focus ring to the page: it asks for none of its own, and its link and its button have no transition that fades one in", async () => {
     serve();
     await open("/", { recapIndex: forHome() });
     const region = banner()!;
-    const heading = within(region).getByRole("heading", { level: 2, name: BANNER_TITLE });
-    // At 390 px the block leaves 318 px, and the headline is 280 px wide at 28 px. With room kept for the 44 px button it would have 274, and
-    // 「久？」 would be on a row of its own. The button is in the corner, above the first row of the headline, so the headline needs none.
-    expect(heading).not.toHaveClass("pr-11");
-    // Where it does have to wrap, at 320 px, it breaks in halves and not eight characters and two.
-    expect(heading).toHaveClass("text-balance");
-    // The label is the row that the button stands beside, and keeps its room.
-    expect(document.getElementById(region.getAttribute("aria-labelledby")!)).toHaveClass("pr-11");
+    for (const control of [within(region).getByRole("link", { name: GO_LINK }), within(region).getByRole("button", { name: "關閉回顧橫幅" })]) {
+      expect(control.className).not.toMatch(/(?:^|\s)(?:[\w-]+:)*(?:ring|outline)-/);
+      expect(control.className).not.toMatch(/transition-(?:colors|all)\b/);
+    }
   });
 
-  it("balances the rows of the description, so that a last row of two characters does not stand alone", async () => {
+  it("draws its link and its close button in the block's own colours, and the hover of the button as the text colour at 10%", async () => {
     serve();
     await open("/", { recapIndex: forHome() });
-    // At 390 px its 23 characters at 15 px do not fit in the 318 px of the block, and the last row is 「道。」. Balanced, they are 12 and 11.
-    expect(within(banner()!).getByText(BANNER_TEXT)).toHaveClass("text-balance");
+    const region = banner()!;
+    expect(within(region).getByRole("link", { name: GO_LINK })).toHaveClass("bg-[var(--banner-button-bg)]", "text-[var(--banner-button-fg)]");
+    expect(within(region).getByRole("button", { name: "關閉回顧橫幅" })).toHaveClass(
+      "text-[var(--banner-fg)]", "hover:bg-[color-mix(in_srgb,var(--banner-fg)_10%,transparent)]",
+    );
+  });
+
+  // The block is painted with the roles of its palette and the tokens that `.tl-banner` makes of them. A colour written in the component would be one that no rule of the
+  // stylesheet knows of, and that no test of the contrast reads.
+  it("writes no colour of its own: the roles and the tokens paint it", () => {
+    const source = readFileSync(join(import.meta.dirname, "../../app/components/RecapBanner.tsx"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+    expect(source).not.toMatch(/#[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\(/);
+  });
+
+  // At 390 px the block leaves the copy 196 px beside three faces, and at 320 px 153, since the faces take their room. The site's Chinese keeps its phrases whole (keep-all),
+  // so a headline that is one run of ten characters has no place to break, and it was cut at the edge of the block at 320. It is two phrases with the one place a row may
+  // break between them: 「你推這一年」 and 「播了多久？」.
+  it("breaks the headline between its two phrases, so that no row of it is cut and none is left with a character or two", async () => {
+    serve();
+    await open("/", { recapIndex: forHome() });
+    const heading = within(banner()!).getByRole("heading", { level: 2, name: BANNER_TITLE });
+    expect([...heading.childNodes].map((node) => (node instanceof HTMLElement ? node.tagName : node.textContent))).toEqual(["你推這一年", "WBR", "播了多久？"]);
+    // Where the two phrases do not fit one row they are halves, and a phrase that could not fit a row breaks inside it and is not cut.
+    expect(heading).toHaveClass("text-balance", "wrap-anywhere");
+  });
+
+  it("balances the rows of the description, and breaks them after its marks and nowhere inside a phrase", async () => {
+    serve();
+    await open("/", { recapIndex: forHome() });
+    const text = within(banner()!).getByText(BANNER_TEXT);
+    // The description is three phrases, 「最常幾點開台、」, 「最長的一場有多長，」 and 「點進去就知道。」, and a row breaks after a mark (keep-all): the last row is a phrase of seven
+    // characters. A row that could not hold a phrase breaks inside it and is not cut.
+    expect(text).toHaveClass("text-balance", "wrap-anywhere");
+  });
+
+  it("keeps the label above the copy in the quiet colour of the block, with its year held to its unit", async () => {
+    serve();
+    await open("/", { recapIndex: forHome() });
+    const region = banner()!;
+    const label = document.getElementById(region.getAttribute("aria-labelledby")!)!;
+    expect(label).toHaveTextContent("2026 直播回顧");
+    expect(label).toHaveClass("text-[var(--banner-label)]");
+    // 「2026 直」 is one run that a row does not break inside, and its digits are Nunito's.
+    expect([...label.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent)).toEqual(["2026 直"]);
+    expect(label.querySelector(".tl-num")).toHaveTextContent("2026");
+    expect(label.compareDocumentPosition(within(region).getByRole("heading", { level: 2 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("speaks to the reader as an entry point may, and uses no word that the recap may not", async () => {
@@ -355,8 +426,172 @@ describe("the banner on the home page", () => {
   });
 });
 
+// Three VTubers of the year stand at the right of the banner, as small cards in their own colours (site redesign §8.5). They are chosen from the VTubers that the year's
+// recap lists and the snapshot knows (it has their pictures), and drawn once, when the banner comes into the page. Nobody is the same one each time, so that the banner
+// does not seem to recommend anyone.
+describe("the faces on the banner", () => {
+  /** The faces that a draw gives: `pickBannerFaces` itself, from the one random that a test sets. */
+  const drawn = (ids: string[], random: number) => pickBannerFaces(ids, 3, () => random);
+
+  it("shows three VTubers of the year, drawn when the page opens, and the same three after a refresh", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: JANUARY });
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    serveFaces(snapshotOf());
+    await open("/", { recapIndex: forHome(indexOfYear()) });
+    expect(facePictures()).toEqual(drawn(FACE_IDS, 0.99).map(avatarOf));
+    expect(facePictures()).toHaveLength(3);
+    // The draw that the refresh would make if it drew again gives other faces, so that the check below can tell.
+    expect(drawn(FACE_IDS, 0)).not.toEqual(drawn(FACE_IDS, 0.99));
+
+    // The page asks for its snapshot again after a minute, and has a stream in it that the first did not.
+    random.mockReturnValue(0);
+    const refreshed = serveFaces({
+      ...snapshotOf(), generated_at: "2027-01-10T04:01:00Z",
+      live: [{ videoId: "v-c03", channelId: "c03", title: "測試用直播", thumbnail: null, url: "https://example.test/c03", actualStart: "2027-01-10T03:30:00Z" }],
+    });
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await settle();
+    expect(requestsFor(refreshed, SNAPSHOT_URL)).toBeGreaterThan(0);
+    expect(screen.getByText("測試用直播")).toBeInTheDocument();
+    expect(facePictures()).toEqual(drawn(FACE_IDS, 0.99).map(avatarOf));
+  });
+
+  it("draws again each time the page is opened, and never the same VTuber twice in one banner", async () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    serveFaces(snapshotOf());
+    const first = await open("/", { recapIndex: forHome(indexOfYear()) });
+    expect(facePictures()).toEqual(drawn(FACE_IDS, 0.99).map(avatarOf));
+    first.unmount();
+
+    random.mockReturnValue(0);
+    await open("/", { recapIndex: forHome(indexOfYear()) });
+    expect(facePictures()).toEqual(drawn(FACE_IDS, 0).map(avatarOf));
+    expect(new Set(facePictures()).size).toBe(3);
+  });
+
+  it("draws from the VTubers that the year lists and the snapshot knows, and from nobody else", async () => {
+    // The snapshot knows c01 to c08, the year lists c99 (whom the snapshot does not know), c05, c04 and c03. A random that always says 0 takes the first of what is left.
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    serveFaces(snapshotOf([...FACE_IDS, "c08"]), indexOfYear(["c99", "c05", "c04", "c03"]));
+    await open("/", { recapIndex: forHome(indexOfYear(["c99", "c05", "c04", "c03"])) });
+    expect(facePictures()).toEqual(["c05", "c04", "c03"].map(avatarOf));
+  });
+
+  it("draws what there is when fewer than three qualify, and no stack and no room for it when none does", async () => {
+    const stack = () => banner()!.querySelector("[aria-hidden='true']:has(.tl-banner-face)");
+    // Two of the year's three are known to the snapshot.
+    serveFaces(snapshotOf(["c01", "c02"]), indexOfYear(["c01", "c02", "c99"]));
+    const two = await open("/", { recapIndex: forHome(indexOfYear(["c01", "c02", "c99"])) });
+    expect(facePictures()).toHaveLength(2);
+    expect(new Set(facePictures())).toEqual(new Set(["c01", "c02"].map(avatarOf)));
+    const roomForTwo = textColumnOf(banner()!).className;
+    expect(roomForTwo).toMatch(/\bpr-/);
+    two.unmount();
+
+    serveFaces(snapshotOf(["c01"]), indexOfYear(["c01", "c99"]));
+    const one = await open("/", { recapIndex: forHome(indexOfYear(["c01", "c99"])) });
+    expect(facePictures()).toEqual([avatarOf("c01")]);
+    expect(textColumnOf(banner()!).className).toMatch(/\bpr-/);
+    expect(textColumnOf(banner()!).className).not.toBe(roomForTwo);
+    one.unmount();
+
+    // Nobody of the year is known to the snapshot, or the year lists nobody: the block is the copy alone.
+    for (const [ids, index] of [[["c01"], indexOfYear(["c99"])], [["c01"], indexOfYear([])]] as const) {
+      serveFaces(snapshotOf([...ids]), index);
+      const none = await open("/", { recapIndex: forHome(index) });
+      const region = banner()!;
+      expect(region.querySelector(".tl-banner-face")).toBeNull();
+      expect(region.querySelector("[data-sparkle]")).toBeNull();
+      expect(stack()).toBeNull();
+      expect(textColumnOf(region).className).not.toMatch(/\bpr-/);
+      // The block is as it was: the copy, the link and the button.
+      expect(within(region).getByRole("heading", { level: 2, name: BANNER_TITLE })).toBeInTheDocument();
+      expect(within(region).getByRole("link", { name: GO_LINK })).toBeInTheDocument();
+      none.unmount();
+    }
+  });
+
+  it("draws each face as a small card in the base of its own VTuber, the neutral one for a VTuber that the build has no palette for", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    serveFaces(snapshotOf());
+    await open("/", {
+      recapIndex: forHome(indexOfYear()),
+      looks: { names: {}, palettes: { c01: BRIGHT, c02: PASTEL }, font: null },
+    });
+    const faces = [...banner()!.querySelectorAll<HTMLElement>(".tl-banner-face")];
+    expect(faces.map((face) => face.style.getPropertyValue("--recap-base"))).toEqual([BRIGHT.base, PASTEL.base, NEUTRAL_PALETTE.base]);
+    // The roles that the card, its block, its dots and the picture's fallback read are on the card: what a card is drawn from is the VTuber's.
+    const [bright] = faces;
+    for (const role of ["strong", "on-base", "soft"]) expect(bright!.style.getPropertyValue(`--recap-${role}`)).not.toBe("");
+    expect(bright!.style.getPropertyValue("--recap-strong")).toBe(BRIGHT.strong);
+    expect(bright!.style.getPropertyValue("--recap-base-dots")).toBe(paletteVars(BRIGHT)["--recap-base-dots"]);
+  });
+
+  it("tilts them −12°, 3° and 14° in the order of the draw, over each other from the first to the last, with a gold star beside them", async () => {
+    serveFaces(snapshotOf());
+    await open("/", { recapIndex: forHome(indexOfYear()) });
+    const faces = [...banner()!.querySelectorAll<HTMLElement>(".tl-banner-face")];
+    expect(faces).toHaveLength(3);
+    expect(faces[0]).toHaveClass("-rotate-12");
+    expect(faces[1]).toHaveClass("rotate-3");
+    expect(faces[2]).toHaveClass("rotate-[14deg]");
+    // Each one lies over the one before it, since a later element of a stack is painted over an earlier one, and the faces are positioned and none has a z-index.
+    for (const face of faces) {
+      expect(face).toHaveClass("absolute");
+      expect(face.className).not.toMatch(/\bz-/);
+    }
+    const stars = banner()!.querySelectorAll<SVGElement>("[data-sparkle]");
+    expect(stars).toHaveLength(1);
+    expect(stars[0]!.getAttribute("style")).toMatch(/fill:\s*(?:#FBBF24|rgb\(251,\s*191,\s*36\))/i);
+  });
+
+  it("is decoration: hidden from a screen reader, out of the way of a click, and below the close button that stands in its corner", async () => {
+    serveFaces(snapshotOf());
+    await open("/", { recapIndex: forHome(indexOfYear()) });
+    const region = banner()!;
+    const stack = region.querySelector(".tl-banner-face")!.closest("[aria-hidden='true']")!;
+    expect(stack).toHaveAttribute("aria-hidden", "true");
+    expect(stack).toHaveClass("pointer-events-none");
+    expect(stack.contains(region.querySelector("[data-sparkle]"))).toBe(true);
+    expect(stack.querySelector("a, button")).toBeNull();
+    expect(within(region).queryAllByRole("img")).toEqual([]);
+    // The block's links and buttons are the two that it had, and the stack is not among the copy.
+    expect(within(region).getAllByRole("link")).toHaveLength(1);
+    expect(within(region).getAllByRole("button")).toHaveLength(1);
+    expect(stack.contains(document.getElementById(region.getAttribute("aria-labelledby")!))).toBe(false);
+    // The faces are drawn after the copy and before the button, so that the button, which is last, is over any of them.
+    const close = within(region).getByRole("button", { name: "關閉回顧橫幅" });
+    expect(textColumnOf(region).compareDocumentPosition(stack) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stack.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The stack clips what leaves the block at the right edge, and the block itself clips nothing: the ring of the close button, which lies out of its corner, is whole.
+    expect(stack).toHaveClass("overflow-hidden");
+    expect(region).not.toHaveClass("overflow-hidden");
+  });
+
+  it("shows the initial of a VTuber who has no picture, or whose picture fails to load, and never a broken one", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const snap = snapshotOf(["c01", "c02", "c03"]);
+    snap.channels.c01 = channel("c01", { name: "零號", avatar: null });
+    serveFaces(snap, indexOfYear(["c01", "c02", "c03"]));
+    await open("/", { recapIndex: forHome(indexOfYear(["c01", "c02", "c03"])) });
+    const faces = [...banner()!.querySelectorAll<HTMLElement>(".tl-banner-face")];
+    // No picture at all: the initial of the name, on the soft of the VTuber, and no image.
+    expect(faces[0]!.querySelector("img")).toBeNull();
+    expect(faces[0]).toHaveTextContent("零");
+    // A picture that fails to load is the initial too, once the browser says so.
+    const picture = faces[1]!.querySelector("img")!;
+    expect(picture).toHaveAttribute("src", avatarOf("c02"));
+    fireEvent.error(picture);
+    expect(faces[1]!.querySelector("img")).toBeNull();
+    expect(faces[1]).toHaveTextContent("測");
+    // The pictures are above the fold, so they are asked for at once.
+    expect(faces[2]!.querySelector("img")).not.toHaveAttribute("loading");
+  });
+});
+
 describe("the link on the page of a VTuber", () => {
-  it("is a night row of 20 px after the name of the channel and before the filters, with the year's recap and the months besides it", async () => {
+  it("is a panel after the name and the numbers of the channel and before the filters, with the year's recap and the months besides it", async () => {
     serve(json(indexOfHitomi()));
     await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
@@ -365,30 +600,51 @@ describe("the link on the page of a VTuber", () => {
     expect(link).toHaveTextContent("也有 10 到 12 月的月回顧");
     expect(screen.queryByRole("region", { name: "2026 直播回顧" })).toBeNull();
 
-    const row = link.parentElement!;
-    expect(row).toHaveClass("recap-night", "rounded-[20px]");
+    // The card of the page's colours that the whole site draws, and no longer a block of the night: nothing of the night is round it.
+    expect(link).toHaveClass("tl-panel");
+    expect(link.closest(".recap-night")).toBeNull();
+    expect(link.querySelector(".recap-night")).toBeNull();
 
-    const name = screen.getByRole("heading", { level: 2, name: HITOMI_NAME });
+    const name = screen.getByRole("heading", { level: 1, name: HITOMI_NAME });
+    const numbers = screen.getByText(/有開台/).closest(".tl-panel")!.parentElement!;
     const filters = screen.getByRole("button", { name: FILTERS });
     expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(numbers.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(link.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("is one link over the whole row, with an arrow at its right end and no way to close it", async () => {
+  it("is one link over the whole panel, with the VTuber's small holo card at its left end, an arrow in the quiet colour at its right end, and no way to close it", async () => {
     serve(json(indexOfHitomi()));
     await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
-    const row = link.parentElement!;
-    // The row holds nothing but the link, and the link holds the words and the arrow.
-    expect(within(row).getAllByRole("link")).toEqual([link]);
-    expect(row.textContent).toBe(link.textContent);
-    expect(within(row).queryByRole("button")).toBeNull();
+    // The panel is the link itself: it holds the card, the words and the arrow, and there is nothing in it to press but itself.
+    expect(link.querySelector("a, button")).toBeNull();
     expect(screen.queryByRole("button", { name: /關閉/ })).toBeNull();
+    // The small card is the fixed gradient's frame with the VTuber's picture in it, tilted 6 degrees to the left. It is decoration, and the link has its words.
+    const holo = link.querySelector<HTMLElement>(".tl-holo")!;
+    expect(link.firstElementChild).toBe(holo);
+    expect(holo).toHaveClass("-rotate-6");
+    expect(holo).toHaveAttribute("aria-hidden", "true");
+    expect(within(holo).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", channelProfiles[HITOMI]!.avatar!);
+    expect(link).toHaveAccessibleName(expect.stringMatching(/^Hitomi的 2026 直播回顧/));
     const arrow = link.querySelector("svg.lucide-chevron-right");
     expect(arrow).not.toBeNull();
     expect(arrow).toHaveAttribute("aria-hidden", "true");
+    expect(arrow).toHaveClass("text-[var(--tl-muted)]");
     expect(link.lastElementChild).toBe(arrow);
     expect(link).toHaveClass("min-h-14");
+    // The panel's colour, border and radius are `.tl-panel`'s, and no rule of a layer wins over them: only layout is asked for beside it.
+    expect(link.className).not.toMatch(/\b(?:bg|border|rounded|text|shadow)-/);
+  });
+
+  it("has no transition of its own, so that its focus ring does not fade in, and underlines its title under a pointer", async () => {
+    serve(json(indexOfHitomi()));
+    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
+    // A fade of the colours would fade the ring of a focused link, which the page draws.
+    expect(link.outerHTML).not.toMatch(/transition/);
+    expect(link).toHaveClass("group");
+    expect(link.querySelector("span.block")).toHaveClass("group-hover:underline");
   });
 
   it("is a plain <a>, so that the recap loads as a page of its own", async () => {
@@ -433,7 +689,7 @@ describe("the link on the page of a VTuber", () => {
     expect(yearLink()).toBeNull();
     expect(screen.queryByRole("link", { name: /直播回顧/ })).toBeNull();
     // The rest of the page is there.
-    expect(screen.getByRole("heading", { level: 2, name: HITOMI_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: HITOMI_NAME })).toBeInTheDocument();
   });
 
   it("is not there when no recap is published", async () => {
@@ -517,7 +773,69 @@ describe("the live index", () => {
     // The year and every month are still published, and list somebody else.
     await act(async () => { live.release(recapIndex()); });
     await waitFor(() => expect(yearLink()).toBeNull());
-    expect(screen.getByRole("heading", { level: 2, name: HITOMI_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: HITOMI_NAME })).toBeInTheDocument();
+  });
+
+  // The faces are drawn once, from what the build lists, and what the data host answers after that replaces what the build knew: a VTuber who has withdrawn since the build, whom the
+  // page is told of only when the answer comes, is no longer shown from the stale list, and nobody is drawn in their place.
+  describe("on the faces of the banner", () => {
+    const yearOfC02To06 = () => indexOfYear(["c02", "c03", "c04", "c05", "c06"]);
+    /** The page with a random of 0, which draws the first three that the build lists (c01, c02 and c03); the data host's answer is held until the test gives it. */
+    async function openHolding(answer: unknown, snap: Snapshot = snapshotOf()) {
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      const live = held(answer);
+      stubFetch({ [SNAPSHOT_URL]: json(snap), [archiveIndexUrl(SNAPSHOT_URL)]: json(archive()), [INDEX_URL]: live.answer });
+      await open("/", { recapIndex: forHome(indexOfYear()) });
+      expect(facePictures()).toEqual(["c01", "c02", "c03"].map(avatarOf));
+      return live;
+    }
+
+    it("takes the face of a VTuber away who has withdrawn since the build, keeps the other two, and draws nobody in their place", async () => {
+      const live = await openHolding(yearOfC02To06());
+      const roomForThree = textColumnOf(banner()!).className;
+      await act(async () => { live.release(); });
+      // The year is still published and lists everybody but c01. A draw made again would give c02, c03 and c04, so that three faces would be there.
+      await waitFor(() => expect(facePictures()).toEqual(["c02", "c03"].map(avatarOf)));
+      expect(banner()!.querySelectorAll(".tl-banner-face")).toHaveLength(2);
+      // The copy's room follows the faces that are there.
+      expect(textColumnOf(banner()!).className).toMatch(/\bpr-/);
+      expect(textColumnOf(banner()!).className).not.toBe(roomForThree);
+    });
+
+    it("leaves no stack and no room for one when the data host lists none of the three that were drawn", async () => {
+      const live = await openHolding(indexOfYear(["c04", "c05", "c06"]));
+      await act(async () => { live.release(); });
+      await waitFor(() => expect(banner()!.querySelector(".tl-banner-face")).toBeNull());
+      const region = banner()!;
+      expect(region.querySelector("[data-sparkle]")).toBeNull();
+      expect(region.querySelector(".pointer-events-none")).toBeNull();
+      expect(textColumnOf(region).className).not.toMatch(/\bpr-/);
+      // The banner itself is still there, with the year and the way to the hub.
+      expect(within(region).getByRole("link", { name: GO_LINK })).toBeInTheDocument();
+    });
+
+    it("takes the face of a VTuber away whom the snapshot no longer knows once it is taken in again", async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: JANUARY });
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      serveFaces(snapshotOf());
+      await open("/", { recapIndex: forHome(indexOfYear()) });
+      expect(facePictures()).toEqual(["c01", "c02", "c03"].map(avatarOf));
+      // The page asks for its snapshot again after a minute, and the data host no longer has c02 in it.
+      const refreshed = serveFaces({ ...snapshotOf(["c01", "c03", "c04", "c05", "c06"]), generated_at: "2027-01-10T04:01:00Z" });
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await settle();
+      expect(requestsFor(refreshed, SNAPSHOT_URL)).toBeGreaterThan(0);
+      expect(facePictures()).toEqual(["c01", "c03"].map(avatarOf));
+    });
+
+    it("draws nobody again when the data host lists others as well: the three stay", async () => {
+      const live = await openHolding(indexOfYear(["c08", ...FACE_IDS]), snapshotOf([...FACE_IDS, "c08"]));
+      await act(async () => { live.release(); });
+      await settle();
+      // A draw made again, with the random at 0, would take c08, who is first of the list now, and c01 and c02.
+      expect(facePictures()).toEqual(["c01", "c02", "c03"].map(avatarOf));
+    });
   });
 
   it("takes the banner away when the data host says that nothing is published: a 404 reads as an index with no period", async () => {
@@ -572,20 +890,40 @@ describe("the pages that hand the timeline its index", () => {
     return index;
   }
 
-  it("has the home page send it with no VTuber in any period, and the rest of it as it was", () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+  it("has the home page send it with the VTubers of the year and none of the months, and the rest of it as it was", () => {
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const sent = (Home().props as ComponentProps<typeof TimelinePage>).recapIndex!;
-    expect(sent.periods.map((period) => period.channels)).toEqual([[], [], [], []]);
-    expect(sent).toEqual(withoutChannels(builtIndex()));
+    // The banner draws three of the year's VTubers, so the year keeps its list; the months, which the home page reads nothing of, have none.
+    expect(sent.periods.map((period) => period.channels)).toEqual([
+      [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: HITOMI, displayName: "Hitomi" }], [], [], [],
+    ]);
+    expect(sent).toEqual(withYearChannels(builtIndex()));
     expect(sent.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
-    expect(JSON.stringify(sent)).not.toContain(MINA_ID);
+    expect(JSON.stringify(sent)).toContain(MINA_ID);
   });
 
-  it("has the page of a VTuber send it with that VTuber only, and the name the page already had", async () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+  it("has the home page send it the recap names and the palettes that the build lists", () => {
+    const listed = { [HITOMI]: DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed, timelineFont: () => null };
+    const props = Home().props as ComponentProps<typeof TimelinePage>;
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed, font: null });
+  });
+
+  it("has the home page send it the font that the build made for the timeline, or none", () => {
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => FONT };
+    expect((Home().props as ComponentProps<typeof TimelinePage>).looks!.font).toBe(FONT);
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
+    expect((Home().props as ComponentProps<typeof TimelinePage>).looks!.font).toBeNull();
+  });
+
+  it("has the page of a VTuber send it with that VTuber only, and the VTuber's recap name", async () => {
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.name).toBe(HITOMI_NAME);
+    expect(props.channelId).toBe(HITOMI);
+    expect(props.name).toBe("Hitomi");
+    expect(props.looks!.names[HITOMI]).toBe("Hitomi");
     expect(props.recapIndex!.periods.map((period) => period.channels)).toEqual(
       Array.from({ length: 4 }, () => [{ id: HITOMI, displayName: "Hitomi" }]),
     );
@@ -593,15 +931,39 @@ describe("the pages that hand the timeline its index", () => {
     expect(JSON.stringify(props.recapIndex)).not.toContain(MINA_ID);
   });
 
+  it("has the page of a VTuber send it the names and the palettes of every VTuber, since the reader can move to any of them", async () => {
+    const listed = { [MINA_ID]: DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed, timelineFont: () => null };
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
+    const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed, font: null });
+  });
+
+  it("has the page of a VTuber send the font that the build made for the timeline, as the home page does", async () => {
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => FONT };
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
+    expect((element.props as ComponentProps<typeof TimelinePage>).looks!.font).toBe(FONT);
+  });
+
+  it("has the page of a VTuber that no recap lists send the name the registry has for them", async () => {
+    build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
+    const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.name).toBe(HITOMI_NAME);
+    expect(props.looks!.names).not.toHaveProperty(HITOMI);
+  });
+
   it("has the page of a VTuber send it for the VTuber of an alias, who is the same VTuber", async () => {
-    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE };
+    build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: HITOMI }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
+    expect(props.channelId).toBe(HITOMI);
     expect(props.recapIndex!.periods.every((period) => period.channels.length === 1 && period.channels[0]!.id === HITOMI)).toBe(true);
   });
 
   it("sends an index with no period while nothing is published, which is what the build reads then", async () => {
-    build.data = { index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE };
+    build.data = { index: { ...recapIndex(), periods: [] }, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     expect((Home().props as ComponentProps<typeof TimelinePage>).recapIndex!.periods).toEqual([]);
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     expect((element.props as ComponentProps<typeof TimelinePage>).recapIndex!.periods).toEqual([]);

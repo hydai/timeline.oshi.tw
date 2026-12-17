@@ -3,6 +3,8 @@ export type MilestoneType = "debut" | "anniversary" | "graduate";
 
 export interface SnapshotChannel {
   name: string;
+  /** The channel's own name on its platform. Not in the data: the page sets it when `name` becomes the recap name (lib/channel-looks.ts). */
+  channelTitle?: string;
   handle: string | null;
   avatar: string | null;
   group: string | null;

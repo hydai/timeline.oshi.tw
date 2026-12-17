@@ -18,6 +18,16 @@ export interface ChannelStatus {
   nextStart: string | null;
 }
 
+/**
+ * Whether `start` is a believable scheduled start (site redesign §8.3): at most a quarter ahead, or at most an hour behind. A start further ahead
+ * is a weekly-schedule post and one further behind is a stream that never began, so neither says when its channel is next on air. Not a date at
+ * all, or no start, is not believable either.
+ */
+export function isScheduledStart(start: string | undefined, nowMs: number): boolean {
+  const at = start ? Date.parse(start) : Number.NaN;
+  return !Number.isNaN(at) && at >= nowMs - OVERDUE && at <= nowMs + LOOKAHEAD;
+}
+
 /** What each channel is doing now, for the VTuber picker. Channels doing nothing are absent. */
 export function buildChannelStatuses(items: TimelineItem[], nowMs: number): Map<string, ChannelStatus> {
   const statuses = new Map<string, ChannelStatus>();
@@ -29,9 +39,8 @@ export function buildChannelStatuses(items: TimelineItem[], nowMs: number): Map<
       status.live = true;
     } else {
       const start = item.stream.scheduledStart;
-      const at = start ? Date.parse(start) : Number.NaN;
-      if (Number.isNaN(at) || at < nowMs - OVERDUE || at > nowMs + LOOKAHEAD) continue;
-      if (!status.nextStart || at < Date.parse(status.nextStart)) status.nextStart = start!;
+      if (!start || !isScheduledStart(start, nowMs)) continue;
+      if (!status.nextStart || Date.parse(start) < Date.parse(status.nextStart)) status.nextStart = start;
     }
     statuses.set(channelId, status);
   }

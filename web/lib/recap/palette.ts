@@ -280,11 +280,14 @@ export const DEFAULT_PALETTE: Palette = {
 };
 
 // ---- checks (§5.2) ----
+/** What a check's colour is read on: a role of the palette, `white`, or `#1D1A38`, the dark card of the home page. */
+type Under = PaletteRole | "white" | "#1D1A38";
 /** The pairs of colours that are read one on the other, and the least contrast each needs. */
-const CHECKS = [
+const CHECKS: readonly (readonly [PaletteRole, Under, number])[] = [
   ["onBase", "base", 4.5], ["ink", "light", 7], ["ink", "soft", 4.5], ["ink", "accent", 4.5],
   ["strong", "light", 7], ["strong", "soft", 4.5], ["bar", "white", 3], ["light", "deep", 7],
-] as const;
+  ["soft", "deep", 4.5], ["soft", "#1D1A38", 4.5],
+];
 
 /**
  * The contrast checks a palette fails, each as "ink/light 6.12 < 7" (the ratio it has, then the least it needs). Empty when none.
@@ -293,7 +296,8 @@ const CHECKS = [
 export function checkPalette(palette: Palette): string[] {
   const failures: string[] = [];
   for (const [on, under, least] of CHECKS) {
-    const ratio = contrastRatio(palette[on], under === "white" ? WHITE_HEX : palette[under]);
+    const colour = under === "white" ? WHITE_HEX : under === "#1D1A38" ? under : palette[under];
+    const ratio = contrastRatio(palette[on], colour);
     if (ratio < least) failures.push(`${on}/${under} ${ratio.toFixed(2)} < ${least}`);
   }
   return failures;
