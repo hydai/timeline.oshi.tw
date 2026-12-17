@@ -44,8 +44,11 @@ vi.mock("next/link", async () => {
 const INDEX_URL = recapIndexUrl(RECAP_BASE_URL);
 const DISMISSED_2026 = "recap-banner-dismissed:2026";
 const idOf = (slug: string): string => Object.entries(channelProfiles).find(([, profile]) => profile.slug === slug)![0];
-const HITOMI = idOf("hitomi");
-const HITOMI_NAME = channelProfiles[HITOMI]!.name;
+const FOMIRA = idOf("hitomi");
+// Two names, from two places. FOMIRA_NAME is the registry's own name for the channel: the page of /v/[slug] sends it as the page's name when no recap
+// lists the VTuber, and these tests hand it to the page as its name in the same way. The links to the recap take the made-up 「Fomira」 from the
+// recap index instead (indexOfFomira).
+const FOMIRA_NAME = channelProfiles[FOMIRA]!.name;
 const FILTERS = /^VTuber 篩選/;
 
 const JANUARY = Date.parse("2027-01-10T12:00:00+08:00");
@@ -57,16 +60,16 @@ const BANNER_TEXT = "最常幾點開台、最長的一場有多長，點進去�
 // The name of the link to the hub starts with what it says (WCAG 2.5.3, Label in Name): 「去看看」, and then the year.
 const GO_LINK = "去看看 2026 直播回顧";
 
-/** The fixtures' index, in which 實Hitomi stands where 汐月ミナ does: the registry's channel, whom the pages of the timeline have a slug for. */
-function indexOfHitomi(): RecapIndex {
+/** The fixtures' index, in which the registry's channel with the slug `hitomi` (FOMIRA here) stands where 汐月ミナ does: the pages of the timeline have a slug for it. */
+function indexOfFomira(): RecapIndex {
   const index = recapIndex();
-  for (const period of index.periods) period.channels = [{ id: HITOMI, displayName: "Hitomi" }];
+  for (const period of index.periods) period.channels = [{ id: FOMIRA, displayName: "Fomira" }];
   return index;
 }
 
 /** What a page of the site is given of it: the index thinned to what the page reads. The home page reads the VTubers of the year, for the faces on the banner. */
 const forHome = (index: RecapIndex = recapIndex()) => withYearChannels(index);
-const forHitomi = (index: RecapIndex = indexOfHitomi()) => withChannelOnly(index, HITOMI);
+const forFomira = (index: RecapIndex = indexOfFomira()) => withChannelOnly(index, FOMIRA);
 
 const snapshot = (): Snapshot => ({
   version: "1.0.0", generated_at: "2027-01-10T04:00:00Z", heavy_refreshed_at: "2027-01-10T04:00:00Z",
@@ -404,18 +407,18 @@ describe("the banner on the home page", () => {
   });
 
   it("is not there on the page of a VTuber", async () => {
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     expect(banner()).toBeNull();
   });
 
   it("is not there on the home page filtered to a VTuber, whether the channel is known or not", async () => {
-    serve(json(indexOfHitomi()));
-    const first = await open(`/?channel=${HITOMI}`, { recapIndex: forHome(indexOfHitomi()) });
+    serve(json(indexOfFomira()));
+    const first = await open(`/?channel=${FOMIRA}`, { recapIndex: forHome(indexOfFomira()) });
     expect(banner()).toBeNull();
     first.unmount();
 
-    await open("/?channel=UCunknownFictional00000000", { recapIndex: forHome(indexOfHitomi()) });
+    await open("/?channel=UCunknownFictional00000000", { recapIndex: forHome(indexOfFomira()) });
     expect(banner()).toBeNull();
   });
 
@@ -592,11 +595,11 @@ describe("the faces on the banner", () => {
 
 describe("the link on the page of a VTuber", () => {
   it("is a panel after the name and the numbers of the channel and before the filters, with the year's recap and the months besides it", async () => {
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
     expect(link).toHaveAttribute("href", "/recap/2026/hitomi");
-    expect(link).toHaveTextContent("Hitomi的 2026 直播回顧");
+    expect(link).toHaveTextContent("Fomira的 2026 直播回顧");
     expect(link).toHaveTextContent("也有 10 到 12 月的月回顧");
     expect(screen.queryByRole("region", { name: "2026 直播回顧" })).toBeNull();
 
@@ -605,7 +608,7 @@ describe("the link on the page of a VTuber", () => {
     expect(link.closest(".recap-night")).toBeNull();
     expect(link.querySelector(".recap-night")).toBeNull();
 
-    const name = screen.getByRole("heading", { level: 1, name: HITOMI_NAME });
+    const name = screen.getByRole("heading", { level: 1, name: FOMIRA_NAME });
     const numbers = screen.getByText(/有開台/).closest(".tl-panel")!.parentElement!;
     const filters = screen.getByRole("button", { name: FILTERS });
     expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -614,8 +617,8 @@ describe("the link on the page of a VTuber", () => {
   });
 
   it("is one link over the whole panel, with the VTuber's small holo card at its left end, an arrow in the quiet colour at its right end, and no way to close it", async () => {
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
     // The panel is the link itself: it holds the card, the words and the arrow, and there is nothing in it to press but itself.
     expect(link.querySelector("a, button")).toBeNull();
@@ -625,8 +628,8 @@ describe("the link on the page of a VTuber", () => {
     expect(link.firstElementChild).toBe(holo);
     expect(holo).toHaveClass("-rotate-6");
     expect(holo).toHaveAttribute("aria-hidden", "true");
-    expect(within(holo).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", channelProfiles[HITOMI]!.avatar!);
-    expect(link).toHaveAccessibleName(expect.stringMatching(/^Hitomi的 2026 直播回顧/));
+    expect(within(holo).getByTestId("palette-avatar").querySelector("img")).toHaveAttribute("src", channelProfiles[FOMIRA]!.avatar!);
+    expect(link).toHaveAccessibleName(expect.stringMatching(/^Fomira的 2026 直播回顧/));
     const arrow = link.querySelector("svg.lucide-chevron-right");
     expect(arrow).not.toBeNull();
     expect(arrow).toHaveAttribute("aria-hidden", "true");
@@ -638,8 +641,8 @@ describe("the link on the page of a VTuber", () => {
   });
 
   it("has no transition of its own, so that its focus ring does not fade in, and underlines its title under a pointer", async () => {
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
     // A fade of the colours would fade the ring of a focused link, which the page draws.
     expect(link.outerHTML).not.toMatch(/transition/);
@@ -648,35 +651,35 @@ describe("the link on the page of a VTuber", () => {
   });
 
   it("is a plain <a>, so that the recap loads as a page of its own", async () => {
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     expect(screen.getByRole("link", { name: /的 2026 直播回顧/ })).not.toHaveAttribute("data-next-link");
   });
 
   it("goes to the main slug of the VTuber, though the page was reached by another of their names", async () => {
-    serve(json(indexOfHitomi()));
-    await open(`/v/${HITOMI}`, { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open(`/v/${FOMIRA}`, { name: FOMIRA_NAME, recapIndex: forFomira() });
     expect(screen.getByRole("link", { name: /的 2026 直播回顧/ })).toHaveAttribute("href", "/recap/2026/hitomi");
   });
 
   it("goes to the newest month recap from 3/1 on, with no note and the month in its words", async () => {
     vi.setSystemTime(MARCH);
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
-    const link = screen.getByRole("link", { name: "Hitomi的 2026 年 12 月直播回顧" });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
+    const link = screen.getByRole("link", { name: "Fomira的 2026 年 12 月直播回顧" });
     expect(link).toHaveAttribute("href", "/recap/2026/hitomi?month=12");
-    expect(link.textContent).toBe("Hitomi的 2026 年 12 月直播回顧");
+    expect(link.textContent).toBe("Fomira的 2026 年 12 月直播回顧");
   });
 
   // hydai, 2026-12-09: a lone character on the last line of a title is a defect. The title is the name of the VTuber and the words of the
   // period, so it wraps at a name of some length: it is balanced, and each number in it is held to its unit.
   it.each([
-    ["a year's", JANUARY, "Hitomi的 2026 直播回顧", ["2026 直"]],
-    ["a month's", MARCH, "Hitomi的 2026 年 12 月直播回顧", ["2026 年", "12 月"]],
+    ["a year's", JANUARY, "Fomira的 2026 直播回顧", ["2026 直"]],
+    ["a month's", MARCH, "Fomira的 2026 年 12 月直播回顧", ["2026 年", "12 月"]],
   ])("balances its title, and holds the numbers of %s to their units", async (_which, now, words, pairs) => {
     vi.setSystemTime(now);
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     const title = screen.getByRole("link", { name: /的 2026 / }).querySelector("span.block")!;
     expect(title).toHaveTextContent(words);
     expect(title).toHaveClass("text-balance");
@@ -685,22 +688,22 @@ describe("the link on the page of a VTuber", () => {
 
   it("is not there for a VTuber the index does not list", async () => {
     serve(json(recapIndex()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi(recapIndex()) });
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira(recapIndex()) });
     expect(yearLink()).toBeNull();
     expect(screen.queryByRole("link", { name: /直播回顧/ })).toBeNull();
     // The rest of the page is there.
-    expect(screen.getByRole("heading", { level: 1, name: HITOMI_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: FOMIRA_NAME })).toBeInTheDocument();
   });
 
   it("is not there when no recap is published", async () => {
     serve(status(404));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi({ ...indexOfHitomi(), periods: [] }) });
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira({ ...indexOfFomira(), periods: [] }) });
     expect(screen.queryByRole("link", { name: /直播回顧/ })).toBeNull();
   });
 
   it("is on the home page as well when it is filtered to the VTuber by ?channel=, where the name of the channel is", async () => {
-    serve(json(indexOfHitomi()));
-    await open(`/?channel=${HITOMI}`, { recapIndex: forHome(indexOfHitomi()) });
+    serve(json(indexOfFomira()));
+    await open(`/?channel=${FOMIRA}`, { recapIndex: forHome(indexOfFomira()) });
     // The home page is sent no VTuber lists, so there is nothing to link to until the data host answers; it has by now.
     const link = screen.getByRole("link", { name: /的 2026 直播回顧/ });
     expect(link).toHaveAttribute("href", "/recap/2026/hitomi");
@@ -709,10 +712,10 @@ describe("the link on the page of a VTuber", () => {
 
   it("is in the render that brings the timeline's content, and neither before it nor after it", async () => {
     const snapshotAnswer = held(snapshot());
-    stubFetch({ [SNAPSHOT_URL]: snapshotAnswer.answer, [archiveIndexUrl(SNAPSHOT_URL)]: json(archive()), [INDEX_URL]: json(indexOfHitomi()) });
+    stubFetch({ [SNAPSHOT_URL]: snapshotAnswer.answer, [archiveIndexUrl(SNAPSHOT_URL)]: json(archive()), [INDEX_URL]: json(indexOfFomira()) });
     const seen = watch(yearLink);
     window.history.replaceState(null, "", "/v/hitomi");
-    render(<seen.Profile><TimelinePage name={HITOMI_NAME} recapIndex={forHitomi()} /></seen.Profile>);
+    render(<seen.Profile><TimelinePage name={FOMIRA_NAME} recapIndex={forFomira()} /></seen.Profile>);
     await settle();
     expect(screen.getByText("載入中…")).toBeInTheDocument();
     expect(yearLink()).toBeNull();
@@ -748,8 +751,8 @@ describe("the live index", () => {
   });
 
   it("brings the link of a recap that was published after the build, with the lists of VTubers that the pages leave out", async () => {
-    serve(json(indexOfHitomi()));
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi({ ...indexOfHitomi(), periods: [] }) });
+    serve(json(indexOfFomira()));
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira({ ...indexOfFomira(), periods: [] }) });
     expect(screen.getByRole("link", { name: /的 2026 直播回顧/ })).toHaveAttribute("href", "/recap/2026/hitomi");
   });
 
@@ -766,14 +769,14 @@ describe("the live index", () => {
   });
 
   it("takes the link away from a VTuber who has withdrawn since the build", async () => {
-    const live = held(indexOfHitomi());
+    const live = held(indexOfFomira());
     serve(live.answer);
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     expect(yearLink()).not.toBeNull();
     // The year and every month are still published, and list somebody else.
     await act(async () => { live.release(recapIndex()); });
     await waitFor(() => expect(yearLink()).toBeNull());
-    expect(screen.getByRole("heading", { level: 1, name: HITOMI_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: FOMIRA_NAME })).toBeInTheDocument();
   });
 
   // The faces are drawn once, from what the build lists, and what the data host answers after that replaces what the build knew: a VTuber who has withdrawn since the build, whom the
@@ -863,7 +866,7 @@ describe("the live index", () => {
     first.unmount();
 
     serve(answer);
-    await open("/v/hitomi", { name: HITOMI_NAME, recapIndex: forHitomi() });
+    await open("/v/hitomi", { name: FOMIRA_NAME, recapIndex: forFomira() });
     expect(yearLink()).not.toBeNull();
     // The failure is taken up where the request is made, so that no rejection is left with nobody to answer for it.
     expect(unhandled).toEqual([]);
@@ -883,10 +886,10 @@ describe("the live index", () => {
 });
 
 describe("the pages that hand the timeline its index", () => {
-  /** What the build read: the fixtures' index in which 汐月ミナ and 實Hitomi are listed in every period. */
+  /** What the build read: the fixtures' index in which 汐月ミナ and the registry's channel with the slug `hitomi` (FOMIRA) are listed in every period. */
   function builtIndex(): RecapIndex {
     const index = recapIndex();
-    for (const period of index.periods) period.channels.push({ id: HITOMI, displayName: "Hitomi" });
+    for (const period of index.periods) period.channels.push({ id: FOMIRA, displayName: "Fomira" });
     return index;
   }
 
@@ -895,7 +898,7 @@ describe("the pages that hand the timeline its index", () => {
     const sent = (Home().props as ComponentProps<typeof TimelinePage>).recapIndex!;
     // The banner draws three of the year's VTubers, so the year keeps its list; the months, which the home page reads nothing of, have none.
     expect(sent.periods.map((period) => period.channels)).toEqual([
-      [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: HITOMI, displayName: "Hitomi" }], [], [], [],
+      [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: FOMIRA, displayName: "Fomira" }], [], [], [],
     ]);
     expect(sent).toEqual(withYearChannels(builtIndex()));
     expect(sent.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
@@ -903,10 +906,10 @@ describe("the pages that hand the timeline its index", () => {
   });
 
   it("has the home page send it the recap names and the palettes that the build lists", () => {
-    const listed = { [HITOMI]: DEFAULT_PALETTE };
+    const listed = { [FOMIRA]: DEFAULT_PALETTE };
     build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed, timelineFont: () => null };
     const props = Home().props as ComponentProps<typeof TimelinePage>;
-    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed, font: null });
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [FOMIRA]: "Fomira" }, palettes: listed, font: null });
   });
 
   it("has the home page send it the font that the build made for the timeline, or none", () => {
@@ -921,13 +924,13 @@ describe("the pages that hand the timeline its index", () => {
     build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.channelId).toBe(HITOMI);
-    expect(props.name).toBe("Hitomi");
-    expect(props.looks!.names[HITOMI]).toBe("Hitomi");
+    expect(props.channelId).toBe(FOMIRA);
+    expect(props.name).toBe("Fomira");
+    expect(props.looks!.names[FOMIRA]).toBe("Fomira");
     expect(props.recapIndex!.periods.map((period) => period.channels)).toEqual(
-      Array.from({ length: 4 }, () => [{ id: HITOMI, displayName: "Hitomi" }]),
+      Array.from({ length: 4 }, () => [{ id: FOMIRA, displayName: "Fomira" }]),
     );
-    expect(props.recapIndex).toEqual(withChannelOnly(builtIndex(), HITOMI));
+    expect(props.recapIndex).toEqual(withChannelOnly(builtIndex(), FOMIRA));
     expect(JSON.stringify(props.recapIndex)).not.toContain(MINA_ID);
   });
 
@@ -936,7 +939,7 @@ describe("the pages that hand the timeline its index", () => {
     build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => listed, timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [HITOMI]: "Hitomi" }, palettes: listed, font: null });
+    expect(props.looks).toEqual({ names: { [MINA_ID]: "汐月ミナ", [FOMIRA]: "Fomira" }, palettes: listed, font: null });
   });
 
   it("has the page of a VTuber send the font that the build made for the timeline, as the home page does", async () => {
@@ -950,16 +953,16 @@ describe("the pages that hand the timeline its index", () => {
     build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
     const element = await ChannelAliasPage({ params: Promise.resolve({ slug: "hitomi" }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.name).toBe(HITOMI_NAME);
-    expect(props.looks!.names).not.toHaveProperty(HITOMI);
+    expect(props.name).toBe(FOMIRA_NAME);
+    expect(props.looks!.names).not.toHaveProperty(FOMIRA);
   });
 
   it("has the page of a VTuber send it for the VTuber of an alias, who is the same VTuber", async () => {
     build.data = { index: builtIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
-    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: HITOMI }) });
+    const element = await ChannelAliasPage({ params: Promise.resolve({ slug: FOMIRA }) });
     const props = element.props as ComponentProps<typeof TimelinePage>;
-    expect(props.channelId).toBe(HITOMI);
-    expect(props.recapIndex!.periods.every((period) => period.channels.length === 1 && period.channels[0]!.id === HITOMI)).toBe(true);
+    expect(props.channelId).toBe(FOMIRA);
+    expect(props.recapIndex!.periods.every((period) => period.channels.length === 1 && period.channels[0]!.id === FOMIRA)).toBe(true);
   });
 
   it("sends an index with no period while nothing is published, which is what the build reads then", async () => {

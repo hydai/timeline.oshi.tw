@@ -46,37 +46,40 @@ const PARTIAL_YEAR_PILL = "算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起";
 const MONTH_PILL = "YouTube 和 Twitch 全月";
 
 const taipei = (iso: string) => Date.parse(`${iso}+08:00`);
-const idOf = (slug: string): string => Object.entries(channelProfiles).find(([, profile]) => profile.slug === slug)![0];
-const HITOMI = idOf("hitomi");
-const SAKURO = idOf("sakuromoonlit");
-const REI = idOf("rei");
-const GALAXY = idOf("galaxy");
-const VASWAWA = idOf("vaswawa");
-const OTOWA = idOf("otowaminach");
-const HIBIKU = idOf("otodama_hibiku");
 
-// How the recaps name them. The three of 子午計畫 start with a Latin letter, so that they sort the same whatever the collation.
+// These personas borrow the ids of registry channels, because the hub lists only a channel that the registry has a slug for: the slugs in
+// the literals below are real, and every name, handle, group and number around them is made up.
+const idOf = (slug: string): string => Object.entries(channelProfiles).find(([, profile]) => profile.slug === slug)![0];
+const FOMIRA = idOf("hitomi");
+const SEVARI = idOf("sakuromoonlit");
+const PIA = idOf("rei");
+const CERUNA = idOf("galaxy");
+const ZELMARI = idOf("vaswawa");
+const MERIN = idOf("otowaminach");
+const HISORA = idOf("otodama_hibiku");
+
+// How the recaps name them. The three of 辰光企劃 start with a Latin letter, so that they sort the same whatever the collation.
 const WHO = {
   mina: { id: MINA_ID, displayName: "汐月ミナ" },
-  hitomi: { id: HITOMI, displayName: "Hitomi" },
-  rei: { id: REI, displayName: "Rei" },
-  sakuro: { id: SAKURO, displayName: "Sakuro" },
-  galaxy: { id: GALAXY, displayName: "銀河 Galaxy" },
-  vaswawa: { id: VASWAWA, displayName: "瓦西瓦瓦" },
-  otowa: { id: OTOWA, displayName: "Otowa" },
-  hibiku: { id: HIBIKU, displayName: NAME_22 },
+  fomira: { id: FOMIRA, displayName: "Fomira" },
+  pia: { id: PIA, displayName: "Pia" },
+  sevari: { id: SEVARI, displayName: "Sevari" },
+  ceruna: { id: CERUNA, displayName: "鏡海 Ceruna" },
+  zelmari: { id: ZELMARI, displayName: "桃里桃桃" },
+  merin: { id: MERIN, displayName: "Merin" },
+  hisora: { id: HISORA, displayName: NAME_22 },
 };
 type Who = keyof typeof WHO;
 
 /** Who has a recap in each period: the year and December have a different company than November, and October only 汐月ミナ. */
 const LISTS: Record<string, Who[]> = {
-  "2026": ["mina", "hitomi", "rei", "sakuro", "galaxy", "vaswawa", "otowa", "hibiku"],
-  "2026-12": ["hitomi", "rei", "otowa"],
-  "2026-11": ["mina", "hitomi", "sakuro", "galaxy"],
+  "2026": ["mina", "fomira", "pia", "sevari", "ceruna", "zelmari", "merin", "hisora"],
+  "2026-12": ["fomira", "pia", "merin"],
+  "2026-11": ["mina", "fomira", "sevari", "ceruna"],
   "2026-10": ["mina"],
 };
 // A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
-const YEAR_GRID = ["Hitomi", "Rei", "Sakuro", "銀河 Galaxy", "瓦西瓦瓦", NAME_22, "Otowa"];
+const YEAR_GRID = ["Fomira", "Pia", "Sevari", "鏡海 Ceruna", "桃里桃桃", NAME_22, "Merin"];
 
 /** The fixtures' index (or the one it is given) with the VTubers of `LISTS` in each of its periods. */
 function hubIndex(index: RecapIndex = recapIndex()): RecapIndex {
@@ -88,20 +91,20 @@ const channel = (name: string, group: string | null, handle: string | null, avat
   name, handle, avatar, group, nationality: "TW", youtube_subs: null, twvtuber_id: null,
 });
 
-/** The timeline's snapshot, with the three groups in an order of their own, and Sakuro's avatar missing. */
+/** The timeline's snapshot, with the three groups in an order of their own, and Sevari's avatar missing. */
 function snapshot(): Snapshot {
   return {
     version: "1.0.0", generated_at: "2027-01-10T00:00:00Z", heavy_refreshed_at: "2027-01-10T00:00:00Z",
     channels: {
-      [HITOMI]: channel("実Hitomi Channel", "子午計畫", "@hitomi_vt", "https://yt3.ggpht.com/hitomi-test=s800"),
-      [REI]: channel("澪Rei Channel", "子午計畫", "@rei_official", "https://yt3.ggpht.com/rei-test=s800"),
-      [SAKURO]: channel("朔Sakuro Channel", "子午計畫", "@sakuromoonlit", null),
-      [GALAXY]: channel("銀河 Galaxy", "靛堂", "@galaxy_vt", "https://yt3.ggpht.com/galaxy-test=s800"),
-      [VASWAWA]: channel("瓦西瓦瓦 Vaswawa", "預見娛樂", "@vaswawa", "https://yt3.ggpht.com/vaswawa-test=s800"),
-      [OTOWA]: channel("音羽米奈 / OtowaMina", null, null, "https://yt3.ggpht.com/otowa-test=s800"),
-      [HIBIKU]: channel("愛海ヒソラHisora Manaumi", null, null, null),
+      [FOMIRA]: channel("碧Fomira Channel", "辰光企劃", "@fomira_vt", "https://yt3.ggpht.com/fomira-test=s800"),
+      [PIA]: channel("翠Pia Channel", "辰光企劃", "@pia_official", "https://yt3.ggpht.com/pia-test=s800"),
+      [SEVARI]: channel("紫Sevari Channel", "辰光企劃", "@sevarilumen", null),
+      [CERUNA]: channel("鏡海 Ceruna", "麟閣", "@ceruna_vt", "https://yt3.ggpht.com/ceruna-test=s800"),
+      [ZELMARI]: channel("桃里桃桃 Zelmari", "蒼穹工坊", "@zelmari", "https://yt3.ggpht.com/zelmari-test=s800"),
+      [MERIN]: channel("霞島千景 / MerinKayo", null, null, "https://yt3.ggpht.com/merin-test=s800"),
+      [HISORA]: channel("愛海ヒソラHisora Manaumi", null, null, null),
     },
-    groups: ["子午計畫", "靛堂", "預見娛樂"],
+    groups: ["辰光企劃", "麟閣", "蒼穹工坊"],
     live: [], upcoming: [], recent: [], milestones: [],
   };
 }
@@ -207,17 +210,17 @@ describe("the hub of a year", () => {
 
   it("links each one to the page of the year, under the main slug", async () => {
     await openHub();
-    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi");
-    expect(gridLink("Sakuro")).toHaveAttribute("href", "/recap/2026/sakuromoonlit");
+    expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
+    expect(gridLink("Sevari")).toHaveAttribute("href", "/recap/2026/sakuromoonlit");
     expect(gridLink(NAME_22)).toHaveAttribute("href", "/recap/2026/otodama_hibiku");
   });
 
   it("draws each one's avatar at 64 px, the snapshot's where it has one and the registry's where it has none", async () => {
     await openHub();
     const avatar = (name: string) => gridLink(name).querySelector("img")!;
-    expect(avatar("Hitomi")).toHaveAttribute("src", "https://yt3.ggpht.com/hitomi-test=s800");
-    expect(avatar("Sakuro")).toHaveAttribute("src", channelProfiles[SAKURO]!.avatar!);
-    expect(gridLink("Hitomi").querySelector("[style*='width: 64px']")).not.toBeNull();
+    expect(avatar("Fomira")).toHaveAttribute("src", "https://yt3.ggpht.com/fomira-test=s800");
+    expect(avatar("Sevari")).toHaveAttribute("src", channelProfiles[SEVARI]!.avatar!);
+    expect(gridLink("Fomira").querySelector("[style*='width: 64px']")).not.toBeNull();
   });
 
   it("shows a name of 22 characters whole, wrapped inside its cell", async () => {
@@ -257,17 +260,17 @@ describe("choosing a period", () => {
     expect(document.body.textContent).not.toContain(YEAR_DESCRIPTION);
     expect(chip("11 月", true)).toBeInTheDocument();
     expect(chip("2026 年度", false)).toBeInTheDocument();
-    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi?month=11");
-    expect(gridLink("銀河 Galaxy")).toHaveAttribute("href", "/recap/2026/galaxy?month=11");
+    expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi?month=11");
+    expect(gridLink("鏡海 Ceruna")).toHaveAttribute("href", "/recap/2026/galaxy?month=11");
   });
 
   it("lists in a month only those who have a recap of it", async () => {
     const user = userEvent.setup();
     await openHub();
     await user.click(chip("11 月"));
-    expect(gridNames()).toEqual(["Hitomi", "Sakuro", "銀河 Galaxy"]);
+    expect(gridNames()).toEqual(["Fomira", "Sevari", "鏡海 Ceruna"]);
     await user.click(chip("12 月"));
-    expect(gridNames()).toEqual(["Hitomi", "Rei", "Otowa"]);
+    expect(gridNames()).toEqual(["Fomira", "Pia", "Merin"]);
     expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
   });
 
@@ -340,7 +343,7 @@ describe("choosing a period", () => {
     await user.click(chip("2026 年度"));
     expect(window.location.search).toBe("?period=2026");
     expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
-    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi");
+    expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
   });
 
   it("opens on the period the address names", async () => {
@@ -348,7 +351,7 @@ describe("choosing a period", () => {
     await openHub();
     expect(screen.getByRole("heading", { level: 1, name: "2026 年 12 月直播回顧" })).toBeInTheDocument();
     expect(chip("12 月", true)).toBeInTheDocument();
-    expect(gridNames()).toEqual(["Hitomi", "Rei", "Otowa"]);
+    expect(gridNames()).toEqual(["Fomira", "Pia", "Merin"]);
   });
 
   it.each(["2030-01", "2026-09", "2026-13", "nobody", ""])("opens on the default period when the address names one that is not published: %j", async (unknown) => {
@@ -414,14 +417,14 @@ describe("searching", () => {
   });
 
   it.each<[string, string, string[]]>([
-    ["the name in the recap", "galaxy", ["銀河 Galaxy"]],
-    ["the name of the channel", "channel", ["Hitomi", "Rei", "Sakuro"]],
-    ["the handle, without its @", "sakuromoonlit", ["Sakuro"]],
-    ["the handle, with its @", "@sakuromoon", ["Sakuro"]],
-    ["the group", "靛堂", ["銀河 Galaxy"]],
-    ["part of the group's name", "子午", ["Hitomi", "Rei", "Sakuro"]],
-    ["個人勢, which is no group at all", "個人勢", [NAME_22, "Otowa"]],
-    ["any case, and spaces around it", "  HITOMI ", ["Hitomi"]],
+    ["the name in the recap", "ceruna", ["鏡海 Ceruna"]],
+    ["the name of the channel", "channel", ["Fomira", "Pia", "Sevari"]],
+    ["the handle, without its @", "sevarilumen", ["Sevari"]],
+    ["the handle, with its @", "@sevarilu", ["Sevari"]],
+    ["the group", "麟閣", ["鏡海 Ceruna"]],
+    ["part of the group's name", "辰光", ["Fomira", "Pia", "Sevari"]],
+    ["個人勢, which is no group at all", "個人勢", [NAME_22, "Merin"]],
+    ["any case, and spaces around it", "  FOMIRA ", ["Fomira"]],
   ])("finds a VTuber by %s", async (_what, query, names) => {
     const user = userEvent.setup();
     await openHub();
@@ -444,10 +447,10 @@ describe("searching", () => {
   it("keeps the search when another period is picked, and says so when nobody of that period matches", async () => {
     const user = userEvent.setup();
     await openHub();
-    await user.type(search(), "sakuro");
+    await user.type(search(), "sevari");
     await user.click(chip("11 月"));
-    expect(gridNames()).toEqual(["Sakuro"]);
-    expect(search()).toHaveValue("sakuro");
+    expect(gridNames()).toEqual(["Sevari"]);
+    expect(search()).toHaveValue("sevari");
     await user.click(chip("12 月"));
     expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
   });
@@ -470,11 +473,11 @@ describe("when the snapshot cannot be read", () => {
     await openHub(published(answers));
     const names = gridNames();
     expect(names).toHaveLength(YEAR_GRID.length);
-    // Hitomi and Rei are of one group and Otowa of none, and with no groups the names alone put Otowa between them. The three names
+    // Fomira and Pia are of one group and Merin of none, and with no groups the names alone put Merin between them. The three names
     // that start with a Han character come first.
-    expect(names.slice(-4)).toEqual(["Hitomi", "Otowa", "Rei", "Sakuro"]);
-    expect(gridLink("Hitomi").querySelector("img")).toHaveAttribute("src", channelProfiles[HITOMI]!.avatar!);
-    expect(gridLink("Hitomi")).toHaveAttribute("href", "/recap/2026/hitomi");
+    expect(names.slice(-4)).toEqual(["Fomira", "Merin", "Pia", "Sevari"]);
+    expect(gridLink("Fomira").querySelector("img")).toHaveAttribute("src", channelProfiles[FOMIRA]!.avatar!);
+    expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -482,9 +485,9 @@ describe("when the snapshot cannot be read", () => {
     const user = userEvent.setup();
     await openHub(published({ [SNAPSHOT_URL]: status(500) }));
     await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "channel");
-    expect(gridNames()).toContain("Hitomi");
+    expect(gridNames()).toContain("Fomira");
     await user.clear(screen.getByRole("textbox", { name: "找 VTuber" }));
-    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "靛堂");
+    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "麟閣");
     expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
   });
 
@@ -642,7 +645,7 @@ describe("where its lines break", () => {
 
   it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {
     await openHub();
-    for (const name of ["Hitomi", "銀河 Galaxy", NAME_22]) {
+    for (const name of ["Fomira", "鏡海 Ceruna", NAME_22]) {
       expect(within(gridLink(name)).getByText(name)).toHaveClass("text-balance", "break-words");
     }
   });

@@ -31,7 +31,8 @@ import { BANNED_WORDS } from "./copy-guard";
 // The link previews of the recap pages (UI §8, data §6.9): the file names of the images, their fonts, their two layouts, the
 // route that exports them, the metadata that points at them, and the script that checks the exported site. Every expected
 // string is written out by hand. In the fixtures 汐月ミナ's year is 512 hours, 182 sessions and 168 days, and her recap is
-// filed under 実Hitomi's channel where a test needs a channel the build knows a slug for: the numbers stay fictional.
+// filed under the registry's channel with the slug `hitomi` (FOMIRA_ID here), where a test needs a channel the build knows a
+// slug for: the numbers stay fictional.
 
 // What the build read, for the tests of the route and of the page's metadata: the real thing reads web/.recap-data, which is
 // whatever the last build left there.
@@ -47,13 +48,13 @@ vi.mock("@/app/components/recap/fonts", () => ({ RECAP_FONT_VARIABLES: "huninn-v
 const execFileAsync = promisify(execFile);
 const SCRIPT = join(import.meta.dirname, "..", "..", "scripts", "verify-recap-pages.mjs");
 const SITE = "https://timeline.oshi.tw";
-const [HITOMI_ID, hitomi] = Object.entries(channelProfiles).find(([, profile]) => profile.slug === "hitomi")!;
+const [FOMIRA_ID, fomira] = Object.entries(channelProfiles).find(([, profile]) => profile.slug === "hitomi")!;
 const GENERIC_DESCRIPTION = "你推這一年播了多久？點進來看看";
 /** The longest name in the registry, which is the headline the layout has the least room for. */
 const LONGEST_NAME = Object.values(channelProfiles).map((profile) => profile.name).reduce((longest, name) => (name.length > longest.length ? name : longest));
 
 /** 汐月ミナ's 2026 recap, filed under a channel of the registry. */
-function yearOf(channelId: string = HITOMI_ID): RecapDocument {
+function yearOf(channelId: string = FOMIRA_ID): RecapDocument {
   const doc = yearDocument();
   doc.channel.id = channelId;
   return doc;
@@ -196,16 +197,16 @@ describe("the names of the preview images", () => {
 describe("buildContext", () => {
   it("is the context of a listed channel's document in a period, on the channel's main slug", () => {
     const data = buildOf([yearOf()]);
-    const ctx = buildContext(data, "2026", HITOMI_ID);
+    const ctx = buildContext(data, "2026", FOMIRA_ID);
     expect(ctx).toEqual({ doc: yearOf(), period: data.index.periods[0], index: data.index, slug: "hitomi" });
   });
 
   it("is null for what the page could not show either: no document, a period the index lacks, a channel it does not list, a channel with no slug", () => {
-    expect(buildContext(buildOf([]), "2026", HITOMI_ID)).toBeNull();
-    expect(buildContext(buildOf([yearOf()]), "2027", HITOMI_ID)).toBeNull();
-    expect(buildContext(NOTHING_PUBLISHED(), "2026", HITOMI_ID)).toBeNull();
+    expect(buildContext(buildOf([]), "2026", FOMIRA_ID)).toBeNull();
+    expect(buildContext(buildOf([yearOf()]), "2027", FOMIRA_ID)).toBeNull();
+    expect(buildContext(NOTHING_PUBLISHED(), "2026", FOMIRA_ID)).toBeNull();
     // A document the snapshot holds for a channel the index no longer lists (withdrawn since) gets no personal preview.
-    expect(buildContext(buildOf([yearOf()], [MINA_ID]), "2026", HITOMI_ID)).toBeNull();
+    expect(buildContext(buildOf([yearOf()], [MINA_ID]), "2026", FOMIRA_ID)).toBeNull();
     // 汐月ミナ is no channel of the registry, so she has no slug to address a page by.
     expect(buildContext(buildOf([yearDocument()]), "2026", MINA_ID)).toBeNull();
   });
@@ -247,20 +248,20 @@ describe("a recap whose summary cannot be built", () => {
 
   it("says nothing of a recap that can be drawn", () => {
     const warn = quiet();
-    expect(buildContext(buildOf([yearOf()]), "2026", HITOMI_ID)).not.toBeNull();
+    expect(buildContext(buildOf([yearOf()]), "2026", FOMIRA_ID)).not.toBeNull();
     expect(warn).not.toHaveBeenCalled();
   });
 
   it("has no personal image, and the other channels of the year keep theirs", () => {
     quiet();
-    const good = yearOf(HITOMI_ID);
+    const good = yearOf(FOMIRA_ID);
     const data = buildOf([withoutTotals(12), good]);
-    expect(personalOgFiles(data, 2026).map(({ ctx }) => ctx.doc.channel.id)).toEqual([HITOMI_ID]);
+    expect(personalOgFiles(data, 2026).map(({ ctx }) => ctx.doc.channel.id)).toEqual([FOMIRA_ID]);
     build.data = data;
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T12:00:00+08:00") });
     expect(generateStaticParams()).toEqual([
       { year: "2026", file: "generic.png" },
-      { year: "2026", file: ogFileFor(buildContext(data, "2026", HITOMI_ID)!, DEFAULT_PALETTE) },
+      { year: "2026", file: ogFileFor(buildContext(data, "2026", FOMIRA_ID)!, DEFAULT_PALETTE) },
     ]);
   });
 
@@ -291,7 +292,7 @@ describe("a recap whose summary cannot be built", () => {
     });
 
     it("stops the build when the year lists channels whose documents were not downloaded", () => {
-      build.data = buildOf([], [HITOMI_ID, CHANNELS[17]!]);
+      build.data = buildOf([], [FOMIRA_ID, CHANNELS[17]!]);
       nowIn2026();
       expect(() => generateStaticParams()).toThrow(/recap 2026: .*lists 2 channels/);
     });
@@ -330,18 +331,18 @@ describe("a recap whose summary cannot be built", () => {
 
 describe("personalOgFiles", () => {
   it("lists a file for every channel the year lists whose document was downloaded and that has a slug", () => {
-    const other = Object.keys(channelProfiles).find((id) => id !== HITOMI_ID)!;
-    const data = buildOf([yearOf(), yearOf(other), yearDocument()], [HITOMI_ID, other, MINA_ID, "UCwithdrawn0000000000000"]);
+    const other = Object.keys(channelProfiles).find((id) => id !== FOMIRA_ID)!;
+    const data = buildOf([yearOf(), yearOf(other), yearDocument()], [FOMIRA_ID, other, MINA_ID, "UCwithdrawn0000000000000"]);
     const files = personalOgFiles(data, 2026);
-    expect(files.map(({ ctx }) => ctx.doc.channel.id)).toEqual([HITOMI_ID, other]);
+    expect(files.map(({ ctx }) => ctx.doc.channel.id)).toEqual([FOMIRA_ID, other]);
     expect(files.map(({ file }) => file)).toEqual(files.map(({ ctx }) => ogFileFor(ctx, DEFAULT_PALETTE)));
     expect(files.map(({ ctx }) => ctx.slug)).toEqual(["hitomi", channelProfiles[other]!.slug]);
   });
 
   // Each channel's image is drawn in the palette the build computed for it, and named after it.
   it("gives each file the palette the build has for its channel, and names the file after it", () => {
-    const other = Object.keys(channelProfiles).find((id) => id !== HITOMI_ID)!;
-    const data: RecapBuildData = { ...buildOf([yearOf(), yearOf(other)]), palette: (id) => (id === HITOMI_ID ? PALETTES.violet : PALETTES.pastel) };
+    const other = Object.keys(channelProfiles).find((id) => id !== FOMIRA_ID)!;
+    const data: RecapBuildData = { ...buildOf([yearOf(), yearOf(other)]), palette: (id) => (id === FOMIRA_ID ? PALETTES.violet : PALETTES.pastel) };
     const files = personalOgFiles(data, 2026);
     expect(files.map(({ palette }) => palette)).toEqual([PALETTES.violet, PALETTES.pastel]);
     expect(files.map(({ file }) => file)).toEqual(files.map(({ ctx, palette }) => ogFileFor(ctx, palette)));
@@ -362,7 +363,7 @@ describe("the route's static params", () => {
   it("is a generic image for every year of the build and a personal one for every published channel", () => {
     build.data = buildOf([yearOf()]);
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
+    const file = ogFileFor(buildContext(build.data, "2026", FOMIRA_ID)!, DEFAULT_PALETTE);
     expect(generateStaticParams()).toEqual([
       { year: "2026", file: "generic.png" },
       { year: "2026", file },
@@ -428,14 +429,14 @@ describe("ogFonts", () => {
   });
 
   // Satori measures every character in the first font of the stack that has it, which is DM Sans for ASCII, but draws a word in the font
-  // of its first character. In a Noto subset that held ASCII, the Latin letters and the space of 「実Hitomi的 2026」 would be drawn in Noto,
+  // of its first character. In a Noto subset that held ASCII, the Latin letters and the space of 「碧Fomira的 2026」 would be drawn in Noto,
   // at Noto's widths, while the next word is placed at DM Sans's: the space after 「的」 shrinks, grows or goes.
   it("keeps every ASCII character out of the Chinese and Japanese subsets, so that Latin letters, digits and spaces are drawn in DM Sans", async () => {
     const network = fontsNetwork();
-    await ogFonts("実Hitomi的 2026 · YouTube × Twitch 10/1 起", network);
+    await ogFonts("碧Fomira的 2026 · YouTube × Twitch 10/1 起", network);
     for (const family of ["Noto+Sans+TC", "Noto+Sans+JP"]) {
       const asked = requestedText(network.requested, family);
-      expect(asked).toBe("実的·×起"); // what is not ASCII, in the order it comes: 「·」 and 「×」 are DM Sans's own, and words of their own
+      expect(asked).toBe("碧的·×起"); // what is not ASCII, in the order it comes: 「·」 and 「×」 are DM Sans's own, and words of their own
       expect(asked).not.toMatch(/[ -~]/);
     }
     expect(network.requested[0]).not.toContain("text="); // DM Sans comes whole
@@ -443,7 +444,7 @@ describe("ogFonts", () => {
 
   it("asks the Chinese and Japanese subsets for a character no image draws when there is no other, since an empty text is answered with the whole font", async () => {
     const network = fontsNetwork();
-    const fonts = await ogFonts("Hitomi 2026", network);
+    const fonts = await ogFonts("Fomira 2026", network);
     expect(fonts).toHaveLength(9);
     for (const family of ["Noto+Sans+TC", "Noto+Sans+JP"]) expect(requestedText(network.requested, family)).toBe(String.fromCodePoint(0x3000)); // the ideographic space
   });
@@ -883,7 +884,7 @@ describe("the summary image", () => {
       });
     }
     expect(plain(textOf(image(view, null)))).toBe(`汐${plain(textOf(image(view, ICON)))}`);
-    expect(plain(textOf(image({ ...view, name: "otodama" }, null)))).toMatch(/^O/);
+    expect(plain(textOf(image({ ...view, name: "merin" }, null)))).toMatch(/^M/);
     expect(plain(textOf(image({ ...view, name: "  " }, null)))).toMatch(/^V/);
 
     // With the picture, the same circle holds it, cropped as the frame crops it.
@@ -1091,7 +1092,7 @@ describe("the route", () => {
   it("draws a channel's image in its palette, with its avatar, and asks Huninn for every character it shows, Nunito for the ASCII, Noto for the rest and Noto Sans for U+FEFF", async () => {
     build.data = { ...buildOf([yearOf()]), palette: () => PALETTES.violet };
     const requested = buildNetwork("picture");
-    const ctx = buildContext(build.data, "2026", HITOMI_ID)!;
+    const ctx = buildContext(build.data, "2026", FOMIRA_ID)!;
     const file = ogFileFor(ctx, PALETTES.violet);
     const response = await GET(request("2026", file), params("2026", file));
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -1115,7 +1116,7 @@ describe("the route", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     build.data = buildOf([yearOf()]);
     buildNetwork("gone");
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
+    const file = ogFileFor(buildContext(build.data, "2026", FOMIRA_ID)!, DEFAULT_PALETTE);
     expect(await drawn(await GET(request("2026", file), params("2026", file)))).toEqual({
       status: 200, type: "image/png", signature: true, width: 1200, height: 630,
     });
@@ -1130,7 +1131,7 @@ describe("the route", () => {
     doc.channel.avatar = null;
     build.data = buildOf([doc]);
     const requested = buildNetwork("picture");
-    const file = ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
+    const file = ogFileFor(buildContext(build.data, "2026", FOMIRA_ID)!, DEFAULT_PALETTE);
     expect((await drawn(await GET(request("2026", file), params("2026", file)))).width).toBe(1200);
     expect(requested).not.toContain(AVATAR_URL);
     expect(requestedText(requested, "Noto+Sans+TC")).toContain("所屬");
@@ -1139,7 +1140,7 @@ describe("the route", () => {
   it("answers 404 for a file the build did not name", async () => {
     build.data = buildOf([yearOf()]);
     buildNetwork("picture");
-    expect((await GET(request("2026", `${HITOMI_ID}-0000000000.png`), params("2026", `${HITOMI_ID}-0000000000.png`))).status).toBe(404);
+    expect((await GET(request("2026", `${FOMIRA_ID}-0000000000.png`), params("2026", `${FOMIRA_ID}-0000000000.png`))).status).toBe(404);
     expect((await GET(request("2026", "nothing.png"), params("2026", "nothing.png"))).status).toBe(404);
     expect((await GET(request("abcd", "generic.png"), params("abcd", "generic.png"))).status).toBe(404);
   });
@@ -1149,23 +1150,23 @@ describe("the metadata of a recap page", () => {
   const params = (slug: string, year = "2026") => ({ params: Promise.resolve({ year, slug }) });
   const published = () => {
     build.data = buildOf([yearOf()]);
-    return ogFileFor(buildContext(build.data, "2026", HITOMI_ID)!, DEFAULT_PALETTE);
+    return ogFileFor(buildContext(build.data, "2026", FOMIRA_ID)!, DEFAULT_PALETTE);
   };
 
   // The page points at the image of the channel's own palette, under the name the route builds it by.
   it("points at the image drawn in the channel's palette, which the route builds under that name", () => {
     build.data = { ...buildOf([yearOf()]), palette: () => PALETTES.pastel };
-    const ctx = buildContext(build.data, "2026", HITOMI_ID)!;
+    const ctx = buildContext(build.data, "2026", FOMIRA_ID)!;
     const file = ogFileFor(ctx, PALETTES.pastel);
     expect(file).not.toBe(ogFileFor(ctx, DEFAULT_PALETTE));
-    expect(recapMetadata(HITOMI_ID, 2026, build.data)).toMatchObject({ openGraph: { images: [{ url: `/recap/og/2026/${file}` }] } });
+    expect(recapMetadata(FOMIRA_ID, 2026, build.data)).toMatchObject({ openGraph: { images: [{ url: `/recap/og/2026/${file}` }] } });
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
     expect(generateStaticParams()).toContainEqual({ year: "2026", file });
   });
 
   it("shows a published recap's own image and its numbers, in a large-image card", () => {
     const file = published();
-    const metadata = recapMetadata(HITOMI_ID, 2026, build.data!);
+    const metadata = recapMetadata(FOMIRA_ID, 2026, build.data!);
     const title = "汐月ミナ的 2026 直播回顧｜timeline.oshi.tw";
     const description = "汐月ミナ的 2026 直播回顧：播了 512 小時、開了 182 場";
     expect(metadata).toMatchObject({
@@ -1177,12 +1178,12 @@ describe("the metadata of a recap page", () => {
       },
       twitter: { card: "summary_large_image" },
     });
-    expect(file).toMatch(new RegExp(`^${HITOMI_ID}-[0-9a-f]{10}\\.png$`));
+    expect(file).toMatch(new RegExp(`^${FOMIRA_ID}-[0-9a-f]{10}\\.png$`));
   });
 
   it("shows the year's generic image and no numbers while the year is not published", () => {
     build.data = buildOf([yearOf()]);
-    const metadata = recapMetadata(HITOMI_ID, 2027, build.data);
+    const metadata = recapMetadata(FOMIRA_ID, 2027, build.data);
     expect(metadata).toMatchObject({
       description: GENERIC_DESCRIPTION,
       openGraph: { description: GENERIC_DESCRIPTION, images: [{ url: "/recap/og/2027/generic.png", width: 1200, height: 630, alt: "2027 直播回顧" }] },
@@ -1192,16 +1193,16 @@ describe("the metadata of a recap page", () => {
 
   it("shows the generic image when the channel is listed but its document could not be read, or is not listed at all", () => {
     build.data = { ...buildOf([yearOf()]), document: () => null };
-    expect(recapMetadata(HITOMI_ID, 2026, build.data)).toMatchObject({
+    expect(recapMetadata(FOMIRA_ID, 2026, build.data)).toMatchObject({
       description: GENERIC_DESCRIPTION, openGraph: { images: [{ url: "/recap/og/2026/generic.png" }] },
     });
     build.data = buildOf([yearOf()], [MINA_ID]);
-    expect(recapMetadata(HITOMI_ID, 2026, build.data)).toMatchObject({ openGraph: { images: [{ url: "/recap/og/2026/generic.png" }] } });
+    expect(recapMetadata(FOMIRA_ID, 2026, build.data)).toMatchObject({ openGraph: { images: [{ url: "/recap/og/2026/generic.png" }] } });
   });
 
   it("is on the channel's main slug, with the main slug's image, whichever alias the page was reached by", async () => {
     const file = published();
-    for (const slug of [hitomi.slug, ...hitomi.aliases]) {
+    for (const slug of [fomira.slug, ...fomira.aliases]) {
       expect(await generateMetadata(params(slug))).toMatchObject({
         alternates: { canonical: `${SITE}/recap/2026/hitomi` },
         openGraph: { url: `${SITE}/recap/2026/hitomi`, images: [{ url: `/recap/og/2026/${file}` }] },
@@ -1215,7 +1216,7 @@ describe("the metadata of a recap page", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
     const built = generateStaticParams().map((entry) => `${entry.year}/${entry.file}`);
     const pointedAt = [2026, 2027].map((year) => {
-      const [image] = recapMetadata(HITOMI_ID, year, build.data!).openGraph!.images as { url: string }[];
+      const [image] = recapMetadata(FOMIRA_ID, year, build.data!).openGraph!.images as { url: string }[];
       return image!.url.replace("/recap/og/", "");
     });
     expect(pointedAt).toEqual([`2026/${file}`, "2027/generic.png"]);
@@ -1264,7 +1265,7 @@ describe("genericRecapMetadata", () => {
 // that are only their first 24 bytes, which is all the script reads.
 describe("scripts/verify-recap-pages.mjs", () => {
   const tempDirs: string[] = [];
-  const PERSONAL = `${HITOMI_ID}-0123456789.png`;
+  const PERSONAL = `${FOMIRA_ID}-0123456789.png`;
 
   const pageHtml = (canonical: string, image: string, card = "summary_large_image") =>
     `<!DOCTYPE html><html><head><link rel="canonical" href="${canonical}"/><meta property="og:image" content="${image}"/>`
@@ -1295,7 +1296,7 @@ describe("scripts/verify-recap-pages.mjs", () => {
       put(root, `recap/og/${year}/${PERSONAL}`, pngHeader(1200, 630));
       for (const [id, profile] of Object.entries(channelProfiles)) {
         const canonical = `${SITE}/recap/${year}/${encodeURIComponent(profile.slug)}`;
-        const image = `${SITE}/recap/og/${year}/${id === HITOMI_ID ? PERSONAL : "generic.png"}`;
+        const image = `${SITE}/recap/og/${year}/${id === FOMIRA_ID ? PERSONAL : "generic.png"}`;
         for (const slug of [profile.slug, ...profile.aliases]) put(root, `recap/${year}/${slug}.html`, pageHtml(canonical, image));
       }
     }
