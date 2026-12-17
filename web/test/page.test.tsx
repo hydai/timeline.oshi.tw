@@ -684,7 +684,14 @@ describe("Home page", () => {
     });
 
     it("counts the numbers of the VTuber who is chosen, and those of the next one when another is chosen", async () => {
-      serve();
+      // The index counts the stream of c02 that this month's file has, as the archive's would.
+      const counted = archiveIndex();
+      serve(undefined, undefined, json({
+        ...counted,
+        months: counted.months.map((month) => month.month === THIS_MONTH
+          ? { ...month, streams: 2, by_channel: { ...month.by_channel, c02: { streams: 1, milestones: 0 } } }
+          : month),
+      }));
       await open();
       await waitFor(() => expect(tiles()[1]).toEqual(["2", "場", "接下來"]));
 
@@ -772,6 +779,86 @@ describe("Home page", () => {
       expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
     });
 
+    // An index that counts by channel says which VTuber has streams in which month's file, so a month that it counts no stream of theirs in has no day of theirs to count: the file is not asked for.
+    it("does not read this month's archive when the index counts no stream of the VTuber in it, and counts the days from the snapshot", async () => {
+      const fetchMock = serve();
+      await open("/?channel=c02", "c02");
+
+      // The index counts c01's streams only. The 10th and today are c02's, from the snapshot; the file has a stream of theirs on the 2nd as well, and it is not read, so that day is not counted.
+      await waitFor(() => expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]));
+      await settle();
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
+    });
+
+    // The archive can take a stream out of a month. Once what the page has is no longer fresh, it asks for the index and this month's file again, and the file may
+    // be the slower to come. An index that counts no stream of the VTuber in this month any more is not outdone by the file that the page held before it: the file
+    // is not waited for then, so the days are the snapshot's, and no day of the old file is counted.
+    it("stops counting the days of this month's file once a fresh index counts no stream of the VTuber in it", async () => {
+      const counted = archiveIndex();
+      const taken = { ...counted, months: counted.months.map((month) => month.month === THIS_MONTH ? { ...month, by_channel: { c02: { streams: 1, milestones: 0 } } } : month) };
+      const theirs = { ...finished("別人月初的直播", "02"), channelId: "c02" };
+      let index: object = counted;
+      let december: () => Response | Promise<Response> = json(monthFile(THIS_MONTH, [finished("月初的直播", "01"), finished("月初第三天的直播", "03"), theirs]));
+      const fetchMock = serve({ [THIS_MONTH]: () => december(), "2026-11": november() }, undefined, () => json(index)());
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      try {
+        // History is on November, so the numbers are what reads December's file.
+        await open("/?channel=c01&month=2026-11");
+        // The 1st and the 3rd from the file, the 9th and today from the snapshot.
+        await waitFor(() => expect(tiles()[0]).toEqual(["4", "天", "12 月有開台"]));
+
+        // c01's streams of December are taken out. The index that says so comes at once, and the file that says so is held until the index has been read.
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        onTestFinished(() => release());
+        index = taken;
+        december = () => gate.then(() => json(monthFile(THIS_MONTH, [theirs]))());
+        clockAt("2026-12-15T20:36:00+08:00");
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+        await waitFor(() => expect(requestsFor(fetchMock, INDEX_URL)).toBe(2));
+        await settle();
+        await act(async () => { release(); });
+        await settle();
+
+        // The 9th and today, from the snapshot.
+        expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // The index counts a VTuber's milestones in a month as it counts their streams, and a milestone is no day of theirs: a month in which it counts only a milestone of theirs has nothing for the days.
+    it("does not read this month's archive when the index counts only a milestone of the VTuber in it", async () => {
+      const counted = archiveIndex();
+      const served = {
+        ...counted,
+        months: counted.months.map((month) => month.month === THIS_MONTH
+          ? { ...month, milestones: 1, by_channel: { ...month.by_channel, c02: { streams: 0, milestones: 1 } } }
+          : month),
+      };
+      const fetchMock = serve(undefined, undefined, json(served));
+      // The type is 直播中, so that history, which would read the file for the milestone, is not on this month.
+      await open("/?channel=c02&type=live", "c02");
+
+      await waitFor(() => expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]));
+      await settle();
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
+    });
+
+    // Counts that are not there, or that do not add up to the months' totals, say nothing of a VTuber. The page takes such an index for one without `facets` (a month of it may still carry
+    // its counts), and the file is read whenever the index lists the month.
+    it.each([
+      ["the index does not count by channel", () => ({ ...archiveIndex(), facets: undefined })],
+      ["the counts of the index by channel do not add up", () => ({ ...archiveIndex(), months: archiveIndex().months.map((month) => ({ ...month, streams: month.streams + 1 })) })],
+    ])("still reads this month's archive when %s", async (_, served) => {
+      const fetchMock = serve(undefined, undefined, json(served()));
+      await open("/?channel=c02", "c02");
+
+      // The 2nd, from the file that was read, and the 10th and today from the snapshot.
+      await waitFor(() => expect(tiles()[0]).toEqual(["3", "天", "12 月有開台"]));
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(1);
+    });
+
     // The debut month is in the archive's index, and the index and the snapshot are read side by side, so the snapshot may be the first to come. Until the index has
     // answered it is not known whether a VTuber has a debut, so the row does not have two tiles that become three: the third is held, as the days' is.
     it("holds a third place for the years since the debut until the archive's index has answered, and fills it in then", async () => {
@@ -798,7 +885,8 @@ describe("Home page", () => {
       expect(careerTile().parentElement).toHaveClass("grid-cols-3");
 
       await act(async () => { release(); });
-      await waitFor(() => expect(tiles()).toEqual([["3", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+      // Their days are the 10th and today, the snapshot's: the index counts no stream of theirs in this month, so the file is not read.
+      await waitFor(() => expect(tiles()).toEqual([["2", "天", "12 月有開台"], ["1", "場", "接下來"]]));
       expect(screen.queryByText(/出道到現在/)).not.toBeInTheDocument();
       expect(daysTile().parentElement).toHaveClass("grid-cols-2");
     });
@@ -848,8 +936,9 @@ describe("Home page", () => {
       await waitFor(() => expect(debutPlace()).not.toBeNull());
 
       await act(async () => { release(); });
-      // c02 has no milestone in the archive: the row is two tiles then, and the card has no line and no place for one, only the picture.
-      await waitFor(() => expect(tiles()).toEqual([["3", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+      // c02 has no milestone in the archive: the row is two tiles then, and the card has no line and no place for one, only the picture. Their days are the snapshot's, as the
+      // index counts no stream of theirs in this month.
+      await waitFor(() => expect(tiles()).toEqual([["2", "天", "12 月有開台"], ["1", "場", "接下來"]]));
       expect(debutPlace()).toBeNull();
       expect(holo()).not.toHaveTextContent("出道");
       expect(holo().children).toHaveLength(1);

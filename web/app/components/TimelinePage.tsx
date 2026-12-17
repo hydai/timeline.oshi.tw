@@ -338,19 +338,25 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   }, [archiveIndex, archiveMonth, monthRetry, monthUnavailable, storeMonth]);
 
   // The numbers of a VTuber's page count the days of this month on which they streamed, and the snapshot holds only the latest of them: the archive's file for the
-  // month holds the rest. History reads one month at a time, and it may be another, so while a VTuber is selected this reads the file of this month for itself. Where
-  // history is on this month too, the two ask for the same file and it is fetched once. The index is a dependency so that polling it revalidates the file on the same
-  // terms as history's. A file that cannot be read says nothing here: the tile that waits for it keeps its place.
+  // month holds the rest. History reads one month at a time, and it may be another, so while a VTuber is selected this reads the file of this month for itself, once the
+  // index says that it has streams of theirs: it lists the month and, where it counts by channel (`facets`), counts a stream of the VTuber in it. A VTuber that the index
+  // counts no stream of in this month has no day in the file, and the page does not ask for it. An index without complete counts says nothing of a
+  // VTuber, so the file is read whenever the index lists the month. Where history is on this month too, the two ask for the same file and it is fetched once. The index is a
+  // dependency so that polling it revalidates the file on the same terms as history's. A file that cannot be read says nothing here: the tile that waits for it keeps its place.
   const thisMonth = today.slice(0, 7);
-  const thisMonthListed = Boolean(archiveIndex?.months.some((month) => month.month === thisMonth));
+  const thisMonthCounts = archiveIndex?.months.find((month) => month.month === thisMonth);
+  const thisMonthByChannel = thisMonthCounts?.by_channel ?? {};
+  const thisMonthHasVTuber = thisMonthCounts !== undefined && (archiveIndex?.facets !== "channel" || (
+    selectedChannelId !== null && Object.hasOwn(thisMonthByChannel, selectedChannelId) && (thisMonthByChannel[selectedChannelId]?.streams ?? 0) > 0
+  ));
   const vtuberSelected = selectedChannelId !== null;
   useEffect(() => {
-    if (!vtuberSelected || !thisMonthListed) return;
+    if (!vtuberSelected || !thisMonthHasVTuber) return;
     let cancelled = false;
     const receive = (data: ArchiveMonth) => { if (!cancelled) storeMonth(data); };
     fetchArchiveMonth(archiveMonthUrl(ARCHIVE_INDEX_URL, thisMonth), { onCached: receive }).then(receive).catch(() => {});
     return () => { cancelled = true; };
-  }, [archiveIndex, storeMonth, thisMonth, thisMonthListed, vtuberSelected]);
+  }, [archiveIndex, storeMonth, thisMonth, thisMonthHasVTuber, vtuberSelected]);
 
   const archiveData = archiveMonth ? archiveCache[archiveMonth] ?? null : null;
   const timeline = useMemo(() => mergeTimelines(
@@ -496,20 +502,21 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
 
   // What the name card and the numbers of the selected VTuber say (site redesign §9). The streams to come and the status are the VTuber's own, whichever type and
   // search the rail is on. Their days this month come from the snapshot, which has the latest streams, and the archive's file for this month, which has the rest;
-  // they are not known until what holds them has come. That is the index, and the file as well when the index lists one: a file that cannot be read leaves the days
-  // unknown for good, since a count from the snapshot alone would be too low, and a number that is wrong is worse than a place held.
+  // they are not known until what holds them has come. That is the index, and the file as well when the index says that it has streams of theirs (`thisMonthHasVTuber`): a
+  // file that cannot be read leaves the days unknown for good, since a count from the snapshot alone would be too low, and a number that is wrong is worse than a place held.
+  // The file is counted only while the index says so: a file held from before an index that counts none of their streams any more would count one the archive took out.
   const channelForward = useMemo(() => selectedChannelId
     ? forwardSections(filterTimeline(snapshotTimeline, "", selectedChannelId), nowMs)
     : null, [nowMs, selectedChannelId, snapshotTimeline]);
   const thisMonthData = archiveCache[thisMonth];
   const activeDays = useMemo(() => {
-    if (!selectedChannelId || !archiveIndex || (thisMonthListed && !thisMonthData)) return null;
+    if (!selectedChannelId || !archiveIndex || (thisMonthHasVTuber && !thisMonthData)) return null;
     return activeDaysInMonth(
-      mergeTimelines(snapshotTimeline, thisMonthData ? buildArchiveTimeline([thisMonthData]) : []),
+      mergeTimelines(snapshotTimeline, thisMonthHasVTuber && thisMonthData ? buildArchiveTimeline([thisMonthData]) : []),
       selectedChannelId,
       thisMonth,
     );
-  }, [archiveIndex, selectedChannelId, snapshotTimeline, thisMonth, thisMonthData, thisMonthListed]);
+  }, [archiveIndex, selectedChannelId, snapshotTimeline, thisMonth, thisMonthData, thisMonthHasVTuber]);
   const newestLive = channelForward?.live[0];
   const sticker = selectedChannelId
     ? statusSticker(channelStatuses.get(selectedChannelId), newestLive?.kind === "live" ? newestLive.stream.actualStart : undefined, nowMs)
