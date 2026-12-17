@@ -658,7 +658,9 @@ describe("the page of /recap/404", () => {
 });
 
 describe("the page of a recap", () => {
-  const [HITOMI_ID, hitomi] = Object.entries(channelProfiles).find(([, profile]) => profile.slug === "hitomi")!;
+  // A recap page is built only for a channel that the registry has a slug for, so this borrows a registry channel: the slug in the literal
+  // is real, and every name and number around it is made up.
+  const [FOMIRA_ID, fomira] = Object.entries(channelProfiles).find(([, profile]) => profile.slug === "hitomi")!;
 
   /** What the build read: an index in which the channel's name is spelled the way its recap spells it. */
   function buildDataListing(id: string, displayName: string): RecapBuildData {
@@ -667,7 +669,7 @@ describe("the page of a recap", () => {
     return { index, document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
   }
 
-  beforeEach(() => { build.data = buildDataListing(HITOMI_ID, "実Hitomi"); });
+  beforeEach(() => { build.data = buildDataListing(FOMIRA_ID, "碧Fomira"); });
 
   it("is a page for every alias of every channel, in every year from the first to the year of the build", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T00:00:00+08:00") });
@@ -696,34 +698,34 @@ describe("the page of a recap", () => {
     const page = await RecapPage({ params: Promise.resolve({ year: "2026", slug: "実hitomi" }) });
     expect(page.type).toBe(RecapViewer);
     expect(page.props).toEqual({
-      channelId: HITOMI_ID, slug: "hitomi", year: 2026, name: "実Hitomi", avatar: hitomi.avatar, palette: DEFAULT_PALETTE,
+      channelId: FOMIRA_ID, slug: "hitomi", year: 2026, name: "碧Fomira", avatar: fomira.avatar, palette: DEFAULT_PALETTE,
     });
     const encoded = await RecapPage({ params: Promise.resolve({ year: "2027", slug: encodeURIComponent("実hitomi") }) });
-    expect(encoded.props).toMatchObject({ channelId: HITOMI_ID, slug: "hitomi", year: 2027 });
-    const byId = await RecapPage({ params: Promise.resolve({ year: "2026", slug: HITOMI_ID }) });
-    expect(byId.props).toMatchObject({ channelId: HITOMI_ID, slug: "hitomi" });
+    expect(encoded.props).toMatchObject({ channelId: FOMIRA_ID, slug: "hitomi", year: 2027 });
+    const byId = await RecapPage({ params: Promise.resolve({ year: "2026", slug: FOMIRA_ID }) });
+    expect(byId.props).toMatchObject({ channelId: FOMIRA_ID, slug: "hitomi" });
   });
 
   // The palette was computed before the build, from the avatar (Task 3), and the page hands it to the viewer, so that even the skeleton is in it.
   it("gives the viewer the palette that the build holds for the channel, whichever address the page is for", async () => {
     const asked: string[] = [];
-    build.data = { ...buildDataListing(HITOMI_ID, "実Hitomi"), palette: (channelId) => { asked.push(channelId); return YELLOW; } };
+    build.data = { ...buildDataListing(FOMIRA_ID, "碧Fomira"), palette: (channelId) => { asked.push(channelId); return YELLOW; } };
     const page = await RecapPage({ params: Promise.resolve({ year: "2026", slug: "実hitomi" }) });
-    expect(page.props).toMatchObject({ channelId: HITOMI_ID, palette: YELLOW });
-    expect(asked).toEqual([HITOMI_ID]);
-    const byId = await RecapPage({ params: Promise.resolve({ year: "2027", slug: HITOMI_ID }) });
+    expect(page.props).toMatchObject({ channelId: FOMIRA_ID, palette: YELLOW });
+    expect(asked).toEqual([FOMIRA_ID]);
+    const byId = await RecapPage({ params: Promise.resolve({ year: "2027", slug: FOMIRA_ID }) });
     expect(byId.props).toMatchObject({ palette: YELLOW });
   });
 
   it("calls a channel by the name of the channel registry until a recap lists it", async () => {
     build.data = buildDataListing("UCotherFictional000000000", "別人");
     const page = await RecapPage({ params: Promise.resolve({ year: "2026", slug: "hitomi" }) });
-    expect(page.props).toMatchObject({ name: hitomi.name });
+    expect(page.props).toMatchObject({ name: fomira.name });
   });
 
   it("titles, links and describes the page for search engines and link previews", async () => {
     const canonical = "https://timeline.oshi.tw/recap/2026/hitomi";
-    const title = "実Hitomi的 2026 直播回顧｜timeline.oshi.tw";
+    const title = "碧Fomira的 2026 直播回顧｜timeline.oshi.tw";
     const description = "你推這一年播了多久？點進來看看";
     const metadata = await generateMetadata({ params: Promise.resolve({ year: "2026", slug: "実hitomi" }) });
     expect(metadata).toMatchObject({
@@ -733,11 +735,11 @@ describe("the page of a recap", () => {
   });
 
   it("names a year no recap has been published for, the way it names the year that has one", () => {
-    expect(recapMetadata(HITOMI_ID, 2027, buildDataListing(HITOMI_ID, "実Hitomi"))).toMatchObject({
-      title: "実Hitomi的 2027 直播回顧｜timeline.oshi.tw",
+    expect(recapMetadata(FOMIRA_ID, 2027, buildDataListing(FOMIRA_ID, "碧Fomira"))).toMatchObject({
+      title: "碧Fomira的 2027 直播回顧｜timeline.oshi.tw",
       alternates: { canonical: "https://timeline.oshi.tw/recap/2027/hitomi" },
       openGraph: { url: "https://timeline.oshi.tw/recap/2027/hitomi" },
     });
-    expect(() => recapMetadata("UCnobodyFictional0000000000", 2026, buildDataListing(HITOMI_ID, "実Hitomi"))).toThrow("Unknown channel profile");
+    expect(() => recapMetadata("UCnobodyFictional0000000000", 2026, buildDataListing(FOMIRA_ID, "碧Fomira"))).toThrow("Unknown channel profile");
   });
 });

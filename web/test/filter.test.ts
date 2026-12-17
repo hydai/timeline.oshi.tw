@@ -66,10 +66,10 @@ const milestoneItem = (
 });
 
 const items = [
-  streamItem("水樹", "channel-mizuki", "@mizuki"),
-  streamItem("Gabu", "channel-gabu", "@gabu"),
-  streamItem("森森鈴蘭", "channel-linglan", "@linglan"),
-  milestoneItem("水樹", "channel-mizuki", "@mizuki"),
+  streamItem("琴音", "channel-kotone", "@kotone"),
+  streamItem("Fenu", "channel-fenu", "@fenu"),
+  streamItem("霜霜桔梗", "channel-kikyo", "@kikyo"),
+  milestoneItem("琴音", "channel-kotone", "@kotone"),
 ];
 
 describe("filterTimeline", () => {
@@ -78,11 +78,11 @@ describe("filterTimeline", () => {
   });
 
   it("name substring, case-insensitive", () => {
-    expect(filterTimeline(items, "gab", null).map((i) => i.channel.name)).toEqual(["Gabu"]);
+    expect(filterTimeline(items, "fen", null).map((i) => i.channel.name)).toEqual(["Fenu"]);
   });
 
   it("matches handle too", () => {
-    expect(filterTimeline(items, "@MIZUKI", null).map((i) => i.channel.name)).toEqual(["水樹", "水樹"]);
+    expect(filterTimeline(items, "@KOTONE", null).map((i) => i.channel.name)).toEqual(["琴音", "琴音"]);
   });
 
   it("finds a channel by its recap name, its title or its handle", () => {
@@ -93,18 +93,18 @@ describe("filterTimeline", () => {
   });
 
   it("filters by an exact channel ID", () => {
-    expect(filterTimeline(items, "", "channel-mizuki").map(timelineChannelId)).toEqual([
-      "channel-mizuki",
-      "channel-mizuki",
+    expect(filterTimeline(items, "", "channel-kotone").map(timelineChannelId)).toEqual([
+      "channel-kotone",
+      "channel-kotone",
     ]);
     expect(filterTimeline(items, "", "channel")).toEqual([]);
   });
 
   it("combines search and VTuber filters with AND", () => {
-    expect(filterTimeline(items, "森", "channel-mizuki")).toEqual([]);
-    expect(filterTimeline(items, "水", "channel-mizuki").map((i) => i.channel.name)).toEqual([
-      "水樹",
-      "水樹",
+    expect(filterTimeline(items, "霜", "channel-kotone")).toEqual([]);
+    expect(filterTimeline(items, "琴", "channel-kotone").map((i) => i.channel.name)).toEqual([
+      "琴音",
+      "琴音",
     ]);
   });
 
@@ -124,38 +124,38 @@ describe("filterTimeline", () => {
 
   it("combines content type with search and VTuber filters", () => {
     const categorized = [
-      streamItem("水樹", "channel-mizuki", "@mizuki", null, "live"),
-      streamItem("水樹", "channel-mizuki", "@mizuki", null, "recent"),
-      streamItem("Gabu", "channel-gabu", "@gabu", null, "live"),
+      streamItem("琴音", "channel-kotone", "@kotone", null, "live"),
+      streamItem("琴音", "channel-kotone", "@kotone", null, "recent"),
+      streamItem("Fenu", "channel-fenu", "@fenu", null, "live"),
     ];
 
-    expect(filterTimeline(categorized, "水", "channel-mizuki", "live")).toEqual([categorized[0]]);
-    expect(filterTimeline(categorized, "水", "channel-mizuki", "upcoming")).toEqual([]);
+    expect(filterTimeline(categorized, "琴", "channel-kotone", "live")).toEqual([categorized[0]]);
+    expect(filterTimeline(categorized, "琴", "channel-kotone", "upcoming")).toEqual([]);
   });
 
   it("uses milestone channel IDs when filtering", () => {
-    const result = filterTimeline(items, "", "channel-mizuki");
+    const result = filterTimeline(items, "", "channel-kotone");
 
     expect(result).toContain(items[3]);
     expect(result.some((item) => item.kind === "milestone")).toBe(true);
-    expect(result.every((item) => timelineChannelId(item) === "channel-mizuki")).toBe(true);
+    expect(result.every((item) => timelineChannelId(item) === "channel-kotone")).toBe(true);
   });
 
   it("filters companies and ungrouped VTubers and composes with other filters", () => {
     const grouped = [
-      streamItem("水樹", "channel-mizuki", "@mizuki", null, "live", "子午計畫"),
-      streamItem("煌", "channel-kirali", "@kirali", null, "recent", "子午計畫"),
-      streamItem("Gabu", "channel-gabu", "@gabu", null, "live"),
-      milestoneItem("白白虹", "channel-rainbow", "@rainbow", null, "SquareLive"),
+      streamItem("琴音", "channel-kotone", "@kotone", null, "live", "辰光企劃"),
+      streamItem("霧", "channel-velora", "@velora", null, "recent", "辰光企劃"),
+      streamItem("Fenu", "channel-fenu", "@fenu", null, "live"),
+      milestoneItem("蝶蝶燈", "channel-lantern", "@lantern", null, "NovaHarbor"),
     ];
 
-    expect(filterTimeline(grouped, "", null, null, "子午計畫").map((item) => item.channel.name)).toEqual([
-      "水樹",
-      "煌",
+    expect(filterTimeline(grouped, "", null, null, "辰光企劃").map((item) => item.channel.name)).toEqual([
+      "琴音",
+      "霧",
     ]);
     expect(filterTimeline(grouped, "", null, null, UNGROUPED_FILTER_VALUE)).toEqual([grouped[2]]);
-    expect(filterTimeline(grouped, "水", "channel-mizuki", "live", "子午計畫")).toEqual([grouped[0]]);
-    expect(filterTimeline(grouped, "", null, "recent", "SquareLive")).toEqual([]);
+    expect(filterTimeline(grouped, "琴", "channel-kotone", "live", "辰光企劃")).toEqual([grouped[0]]);
+    expect(filterTimeline(grouped, "", null, "recent", "NovaHarbor")).toEqual([]);
   });
 });
 
@@ -182,21 +182,21 @@ describe("channelMatchesQuery", () => {
 describe("buildGroupFilterOptions", () => {
   it("puts individual VTubers first, counts items, and preserves known empty groups", () => {
     const grouped = [
-      streamItem("水樹", "channel-mizuki", "@mizuki", null, "live", "子午計畫"),
-      milestoneItem("煌", "channel-kirali", "@kirali", null, "子午計畫"),
-      streamItem("Gabu", "channel-gabu"),
-      streamItem("白白虹", "channel-rainbow", "@rainbow", null, "recent", "SquareLive"),
+      streamItem("琴音", "channel-kotone", "@kotone", null, "live", "辰光企劃"),
+      milestoneItem("霧", "channel-velora", "@velora", null, "辰光企劃"),
+      streamItem("Fenu", "channel-fenu"),
+      streamItem("蝶蝶燈", "channel-lantern", "@lantern", null, "recent", "NovaHarbor"),
     ];
 
-    const options = buildGroupFilterOptions(grouped, ["空團體", "子午計畫"]);
+    const options = buildGroupFilterOptions(grouped, ["空團體", "辰光企劃"]);
 
     expect(options[0]).toEqual({
       value: UNGROUPED_FILTER_VALUE,
       name: "個人勢",
       itemCount: 1,
     });
-    expect(options.find((option) => option.value === "子午計畫")?.itemCount).toBe(2);
-    expect(options.find((option) => option.value === "SquareLive")?.itemCount).toBe(1);
+    expect(options.find((option) => option.value === "辰光企劃")?.itemCount).toBe(2);
+    expect(options.find((option) => option.value === "NovaHarbor")?.itemCount).toBe(1);
     expect(options.find((option) => option.value === "空團體")?.itemCount).toBe(0);
     expect(options.slice(1).map((option) => option.name)).toEqual(
       options.slice(1).map((option) => option.name).sort((left, right) => left.localeCompare(right, "zh-TW")),
@@ -224,8 +224,8 @@ describe("buildTimelineKindCounts", () => {
 });
 
 describe("buildTimelineFilterStats", () => {
-  const mizuki = channel("水樹", "@mizuki", null, "子午計畫");
-  const gabu = channel("Gabu", "@gabu");
+  const kotone = channel("琴音", "@kotone", null, "辰光企劃");
+  const fenu = channel("Fenu", "@fenu");
   const archive: ArchiveIndex = {
     version: "1.0.0",
     generated_at: "2026-08-24T00:00:00Z",
@@ -235,30 +235,30 @@ describe("buildTimelineFilterStats", () => {
       streams: 8,
       milestones: 3,
       by_channel: {
-        mizuki: { streams: 3, milestones: 1 },
-        gabu: { streams: 5, milestones: 2 },
+        kotone: { streams: 3, milestones: 1 },
+        fenu: { streams: 5, milestones: 2 },
       },
     }],
   };
   const current = [
-    streamItem("水樹", "mizuki", "@mizuki", null, "live", "子午計畫"),
-    streamItem("水樹", "mizuki", "@mizuki", null, "recent", "子午計畫"),
-    streamItem("Gabu", "gabu", "@gabu", null, "upcoming"),
+    streamItem("琴音", "kotone", "@kotone", null, "live", "辰光企劃"),
+    streamItem("琴音", "kotone", "@kotone", null, "recent", "辰光企劃"),
+    streamItem("Fenu", "fenu", "@fenu", null, "upcoming"),
   ];
 
   it("scopes kind counts to the selected VTuber while leaving VTuber choices faceted", () => {
     const stats = buildTimelineFilterStats(
       current,
       archive,
-      { mizuki, gabu },
-      ["子午計畫"],
-      { query: "", selectedChannelId: "mizuki", selectedKind: null, selectedGroup: null },
+      { kotone, fenu },
+      ["辰光企劃"],
+      { query: "", selectedChannelId: "kotone", selectedKind: null, selectedGroup: null },
     );
 
     expect(stats.kindCounts).toEqual({ live: 1, upcoming: 0, recent: 3, milestone: 1 });
     expect(stats.vtubers.map(({ channelId, itemCount }) => ({ channelId, itemCount }))).toEqual([
-      { channelId: "gabu", itemCount: 8 },
-      { channelId: "mizuki", itemCount: 5 },
+      { channelId: "fenu", itemCount: 8 },
+      { channelId: "kotone", itemCount: 5 },
     ]);
   });
 
@@ -266,14 +266,14 @@ describe("buildTimelineFilterStats", () => {
     const stats = buildTimelineFilterStats(
       current,
       archive,
-      { mizuki, gabu },
-      ["子午計畫"],
-      { query: "", selectedChannelId: null, selectedKind: "recent", selectedGroup: "子午計畫" },
+      { kotone, fenu },
+      ["辰光企劃"],
+      { query: "", selectedChannelId: null, selectedKind: "recent", selectedGroup: "辰光企劃" },
     );
 
     expect(stats.kindCounts).toEqual({ live: 1, upcoming: 0, recent: 3, milestone: 1 });
     expect(stats.vtubers).toHaveLength(1);
-    expect(stats.vtubers[0]).toMatchObject({ channelId: "mizuki", itemCount: 3 });
+    expect(stats.vtubers[0]).toMatchObject({ channelId: "kotone", itemCount: 3 });
   });
 
   it("keeps VTubers with nothing of the selected kind, so a picker can still offer them", () => {
@@ -281,14 +281,14 @@ describe("buildTimelineFilterStats", () => {
     const stats = buildTimelineFilterStats(
       current,
       archive,
-      { mizuki, gabu, newbie },
-      ["子午計畫"],
+      { kotone, fenu, newbie },
+      ["辰光企劃"],
       { query: "", selectedChannelId: null, selectedKind: "upcoming", selectedGroup: null },
     );
 
     expect([...stats.vtubers].sort((left, right) => left.channelId.localeCompare(right.channelId))).toEqual([
-      { channelId: "gabu", name: "Gabu", avatar: null, group: null, itemCount: 1, matches: true },
-      { channelId: "mizuki", name: "水樹", avatar: null, group: "子午計畫", itemCount: 0, matches: true },
+      { channelId: "fenu", name: "Fenu", avatar: null, group: null, itemCount: 1, matches: true },
+      { channelId: "kotone", name: "琴音", avatar: null, group: "辰光企劃", itemCount: 0, matches: true },
       { channelId: "newbie", name: "Newbie", avatar: null, group: null, itemCount: 0, matches: true },
     ]);
   });
@@ -297,42 +297,42 @@ describe("buildTimelineFilterStats", () => {
     const stats = buildTimelineFilterStats(
       current,
       archive,
-      { mizuki, gabu },
-      ["子午計畫"],
-      { query: "gab", selectedChannelId: "mizuki", selectedKind: null, selectedGroup: null },
+      { kotone, fenu },
+      ["辰光企劃"],
+      { query: "fen", selectedChannelId: "kotone", selectedKind: null, selectedGroup: null },
     );
 
     expect(stats.vtubers.map(({ channelId, matches, itemCount }) => ({ channelId, matches, itemCount })))
       .toEqual([
-        { channelId: "gabu", matches: true, itemCount: 8 },
-        { channelId: "mizuki", matches: false, itemCount: 0 },
+        { channelId: "fenu", matches: true, itemCount: 8 },
+        { channelId: "kotone", matches: false, itemCount: 0 },
       ]);
   });
 
   it("counts each group's members among the VTubers matching the search, largest group first", () => {
-    const kirali = channel("煌", "@kirali", null, "子午計畫");
-    const rainbow = channel("白白虹", "@rainbow", null, "SquareLive");
-    const channels = { mizuki, gabu, kirali, rainbow };
+    const velora = channel("霧", "@velora", null, "辰光企劃");
+    const lantern = channel("蝶蝶燈", "@lantern", null, "NovaHarbor");
+    const channels = { kotone, fenu, velora, lantern };
 
     // Members are members whichever type or VTuber is selected.
-    const stats = buildTimelineFilterStats(current, archive, channels, ["SquareLive", "子午計畫", "空團體"], {
-      query: "", selectedChannelId: "gabu", selectedKind: "live", selectedGroup: "子午計畫",
+    const stats = buildTimelineFilterStats(current, archive, channels, ["NovaHarbor", "辰光企劃", "空團體"], {
+      query: "", selectedChannelId: "fenu", selectedKind: "live", selectedGroup: "辰光企劃",
     });
     expect(stats.groups).toEqual([
-      { value: "子午計畫", name: "子午計畫", memberCount: 2, size: 2 },
-      { value: "SquareLive", name: "SquareLive", memberCount: 1, size: 1 },
+      { value: "辰光企劃", name: "辰光企劃", memberCount: 2, size: 2 },
+      { value: "NovaHarbor", name: "NovaHarbor", memberCount: 1, size: 1 },
       { value: "空團體", name: "空團體", memberCount: 0, size: 0 },
       { value: UNGROUPED_FILTER_VALUE, name: "個人勢", memberCount: 1, size: 1 },
     ]);
     expect(stats.memberTotalCount).toBe(4);
 
     // Typing narrows the counts but must not reshuffle the chips under the cursor.
-    const searched = buildTimelineFilterStats(current, archive, channels, ["SquareLive", "子午計畫"], {
-      query: "RAIN", selectedChannelId: null, selectedKind: null, selectedGroup: null,
+    const searched = buildTimelineFilterStats(current, archive, channels, ["NovaHarbor", "辰光企劃"], {
+      query: "LANT", selectedChannelId: null, selectedKind: null, selectedGroup: null,
     });
     expect(searched.groups.map(({ name, memberCount, size }) => [name, memberCount, size])).toEqual([
-      ["子午計畫", 0, 2],
-      ["SquareLive", 1, 1],
+      ["辰光企劃", 0, 2],
+      ["NovaHarbor", 1, 1],
       ["個人勢", 0, 1],
     ]);
     expect(searched.memberTotalCount).toBe(1);

@@ -24,12 +24,12 @@ afterEach(() => {
 // 2026-09-27 16:00 in Taipei.
 const NOW = Date.parse("2026-09-27T08:00:00Z");
 
-const mizuki: VTuberChoice = { channelId: "channel-mizuki", name: "水樹", avatar: "https://example.com/mizuki.png", group: "子午計畫", itemCount: 3, matches: true };
-const kirali: VTuberChoice = { channelId: "channel-kirali", name: "煌Kirali", avatar: null, group: "子午計畫", itemCount: 0, matches: true };
-const gabu: VTuberChoice = { channelId: "channel-gabu", name: "Gabu", avatar: null, group: null, itemCount: 1, matches: true };
+const kotone: VTuberChoice = { channelId: "channel-kotone", name: "琴音", avatar: "https://example.com/kotone.png", group: "辰光企劃", itemCount: 3, matches: true };
+const velora: VTuberChoice = { channelId: "channel-velora", name: "霧Velora", avatar: null, group: "辰光企劃", itemCount: 0, matches: true };
+const fenu: VTuberChoice = { channelId: "channel-fenu", name: "Fenu", avatar: null, group: null, itemCount: 1, matches: true };
 
 const groups = [
-  { value: "子午計畫", name: "子午計畫", memberCount: 2, size: 2 },
+  { value: "辰光企劃", name: "辰光企劃", memberCount: 2, size: 2 },
   { value: "空團體", name: "空團體", memberCount: 0, size: 0 },
   { value: UNGROUPED_FILTER_VALUE, name: "個人勢", memberCount: 1, size: 1 },
 ];
@@ -80,8 +80,8 @@ function mockScreen({ small, touch }: { small: boolean; touch: boolean }) {
 }
 
 const statuses = new Map<string, ChannelStatus>([
-  ["channel-mizuki", { live: true, nextStart: null }],
-  ["channel-gabu", { live: false, nextStart: "2026-09-27T12:00:00Z" }],
+  ["channel-kotone", { live: true, nextStart: null }],
+  ["channel-fenu", { live: false, nextStart: "2026-09-27T12:00:00Z" }],
 ]);
 
 /** The page's context, which has the palettes that the build listed: the picker asks it for the colours of each VTuber it draws. */
@@ -97,7 +97,7 @@ function pickerProps(overrides: Partial<VTuberPickerProps> = {}): VTuberPickerPr
     memberTotalCount: 3,
     selectedGroup: null,
     onGroupSelect: vi.fn(),
-    vtubers: [mizuki, kirali, gabu],
+    vtubers: [kotone, velora, fenu],
     selectedChannelId: null,
     onChannelSelect: vi.fn(),
     onClear: vi.fn(),
@@ -137,100 +137,100 @@ describe("VTuberPicker", () => {
   });
 
   it("names the current VTuber, group, or search on the trigger", () => {
-    const { rerender, props } = renderPicker({ selectedChannelId: "channel-gabu" });
-    expect(trigger()).toHaveAccessibleName(/Gabu/);
+    const { rerender, props } = renderPicker({ selectedChannelId: "channel-fenu" });
+    expect(trigger()).toHaveAccessibleName(/Fenu/);
 
-    rerender(<VTuberPicker {...props} selectedChannelId={null} selectedGroup="子午計畫" />);
-    expect(trigger()).toHaveAccessibleName(/子午計畫/);
+    rerender(<VTuberPicker {...props} selectedChannelId={null} selectedGroup="辰光企劃" />);
+    expect(trigger()).toHaveAccessibleName(/辰光企劃/);
 
-    rerender(<VTuberPicker {...props} selectedChannelId={null} query="水" />);
-    expect(trigger()).toHaveAccessibleName(/水/);
+    rerender(<VTuberPicker {...props} selectedChannelId={null} query="琴" />);
+    expect(trigger()).toHaveAccessibleName(/琴/);
   });
 
   it("names a search that still narrows the selected VTuber, and leaves that VTuber out of its results", async () => {
-    const excluded: VTuberChoice = { ...gabu, itemCount: 0, matches: false };
-    renderPicker({ selectedChannelId: "channel-gabu", query: "水", vtubers: [excluded, mizuki] });
+    const excluded: VTuberChoice = { ...fenu, itemCount: 0, matches: false };
+    renderPicker({ selectedChannelId: "channel-fenu", query: "琴", vtubers: [excluded, kotone] });
 
-    expect(trigger()).toHaveAccessibleName(/Gabu/);
-    expect(trigger()).toHaveAccessibleName(/「水」/);
+    expect(trigger()).toHaveAccessibleName(/Fenu/);
+    expect(trigger()).toHaveAccessibleName(/「琴」/);
 
     await userEvent.click(trigger());
-    expect(screen.queryByRole("option", { name: "Gabu" })).not.toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "水樹" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Fenu" })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "琴音" })).toBeInTheDocument();
   });
 
   it("shows each chosen VTuber's own avatar on the trigger", () => {
-    const pictured: VTuberChoice = { ...gabu, avatar: "https://example.com/gabu.png" };
-    const { props, rerender } = renderPicker({ selectedChannelId: "channel-mizuki", vtubers: [mizuki, pictured] });
+    const pictured: VTuberChoice = { ...fenu, avatar: "https://example.com/fenu.png" };
+    const { props, rerender } = renderPicker({ selectedChannelId: "channel-kotone", vtubers: [kotone, pictured] });
     fireEvent.error(trigger().querySelector("img")!);
 
-    rerender(<VTuberPicker {...props} selectedChannelId="channel-gabu" />);
+    rerender(<VTuberPicker {...props} selectedChannelId="channel-fenu" />);
 
-    expect(trigger().querySelector("img")).toHaveAttribute("src", "https://example.com/gabu.png");
+    expect(trigger().querySelector("img")).toHaveAttribute("src", "https://example.com/fenu.png");
   });
 
   it("lists VTubers under their groups with what each is doing", async () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    const company = within(dialog()).getByRole("group", { name: "子午計畫" });
+    const company = within(dialog()).getByRole("group", { name: "辰光企劃" });
     expect(within(company).getAllByRole("option").map((option) => option.textContent)).toEqual(
-      expect.arrayContaining([expect.stringContaining("水樹"), expect.stringContaining("煌Kirali")]),
+      expect.arrayContaining([expect.stringContaining("琴音"), expect.stringContaining("霧Velora")]),
     );
-    expect(within(within(dialog()).getByRole("group", { name: "個人勢" })).getByRole("option", { name: "Gabu" }))
+    expect(within(within(dialog()).getByRole("group", { name: "個人勢" })).getByRole("option", { name: "Fenu" }))
       .toBeInTheDocument();
 
-    expect(screen.getByRole("option", { name: "水樹" })).toHaveAccessibleDescription("直播中");
-    expect(screen.getByRole("option", { name: "Gabu" })).toHaveAccessibleDescription("今天 20:00 開台");
+    expect(screen.getByRole("option", { name: "琴音" })).toHaveAccessibleDescription("直播中");
+    expect(screen.getByRole("option", { name: "Fenu" })).toHaveAccessibleDescription("今天 20:00 開台");
     // Nothing of the selected type: still offered, but flagged.
-    expect(screen.getByRole("option", { name: "煌Kirali" })).toHaveAccessibleDescription("沒有符合的內容");
+    expect(screen.getByRole("option", { name: "霧Velora" })).toHaveAccessibleDescription("沒有符合的內容");
   });
 
   it("puts a company's live members first, and the rest in name order", async () => {
-    // zh-TW collates by stroke count, so 一葉 and 小夜 both sort ahead of 水樹 by name.
-    const ichiyo: VTuberChoice = { channelId: "channel-ichiyo", name: "一葉", avatar: null, group: "子午計畫", itemCount: 1, matches: true };
-    const sayo: VTuberChoice = { channelId: "channel-sayo", name: "小夜", avatar: null, group: "子午計畫", itemCount: 1, matches: true };
-    renderPicker({ vtubers: [sayo, mizuki, ichiyo] });
+    // zh-TW collates by stroke count, so 一葉 and 小夜 both sort ahead of 琴音 by name.
+    const ichiyo: VTuberChoice = { channelId: "channel-ichiyo", name: "一葉", avatar: null, group: "辰光企劃", itemCount: 1, matches: true };
+    const sayo: VTuberChoice = { channelId: "channel-sayo", name: "小夜", avatar: null, group: "辰光企劃", itemCount: 1, matches: true };
+    renderPicker({ vtubers: [sayo, kotone, ichiyo] });
     await userEvent.click(trigger());
 
-    const company = within(dialog()).getByRole("group", { name: "子午計畫" });
+    const company = within(dialog()).getByRole("group", { name: "辰光企劃" });
     expect(within(company).getAllByRole("option").map((option) => option.getAttribute("aria-label")))
-      .toEqual(["水樹", "一葉", "小夜"]);
+      .toEqual(["琴音", "一葉", "小夜"]);
   });
 
   it("tells a screen reader when a live VTuber has nothing of the selected type", async () => {
-    renderPicker({ vtubers: [{ ...mizuki, itemCount: 0 }] });
+    renderPicker({ vtubers: [{ ...kotone, itemCount: 0 }] });
     await userEvent.click(trigger());
 
     // Sighted readers see the row dimmed; the description has to say the same.
-    expect(screen.getByRole("option", { name: "水樹" })).toHaveAccessibleDescription("直播中，沒有符合的內容");
+    expect(screen.getByRole("option", { name: "琴音" })).toHaveAccessibleDescription("直播中，沒有符合的內容");
   });
 
   it("picks a VTuber and closes", async () => {
     const { props } = renderPicker();
     await userEvent.click(trigger());
-    await userEvent.click(screen.getByRole("option", { name: "Gabu" }));
+    await userEvent.click(screen.getByRole("option", { name: "Fenu" }));
 
-    expect(props.onChannelSelect).toHaveBeenCalledWith("channel-gabu");
+    expect(props.onChannelSelect).toHaveBeenCalledWith("channel-fenu");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("offers every VTuber again", async () => {
-    const { props } = renderPicker({ selectedChannelId: "channel-gabu" });
+    const { props } = renderPicker({ selectedChannelId: "channel-fenu" });
     await userEvent.click(trigger());
 
-    expect(screen.getByRole("option", { name: "Gabu" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: "Fenu" })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("option", { name: "全部 VTuber" }));
 
     expect(props.onChannelSelect).toHaveBeenCalledWith(null);
   });
 
   it("filters by group from the chips and stays open to show the members", async () => {
-    const { props } = renderPicker({ selectedGroup: "子午計畫" });
+    const { props } = renderPicker({ selectedGroup: "辰光企劃" });
     await userEvent.click(trigger());
 
-    expect(screen.getByRole("button", { name: "子午計畫" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "子午計畫" })).toHaveAccessibleDescription("2位");
+    expect(screen.getByRole("button", { name: "辰光企劃" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "辰光企劃" })).toHaveAccessibleDescription("2位");
     expect(screen.getByRole("button", { name: "全部團體" })).toHaveAccessibleDescription("3位");
     await userEvent.click(screen.getByRole("button", { name: "個人勢" }));
     expect(props.onGroupSelect).toHaveBeenCalledWith(UNGROUPED_FILTER_VALUE);
@@ -243,22 +243,22 @@ describe("VTuberPicker", () => {
   it("searches as the user types", async () => {
     const { props } = renderPicker();
     await userEvent.click(trigger());
-    await userEvent.type(searchBox(), "Ga");
+    await userEvent.type(searchBox(), "Fe");
 
-    expect(searchBox()).toHaveValue("Ga");
-    expect(props.onQueryChange).toHaveBeenLastCalledWith("Ga");
+    expect(searchBox()).toHaveValue("Fe");
+    expect(props.onQueryChange).toHaveBeenLastCalledWith("Fe");
   });
 
   it("keeps searching while an IME composes, but leaves its keys to the IME", async () => {
-    const { props } = renderPicker({ query: "G", vtubers: [gabu] });
+    const { props } = renderPicker({ query: "F", vtubers: [fenu] });
     await userEvent.click(trigger());
     const input = searchBox();
 
     // Android keyboards compose even plain letters, so a search that waited for the
     // composition to end would not narrow anything until a word was committed.
     fireEvent.compositionStart(input);
-    fireEvent.change(input, { target: { value: "Ga" } });
-    expect(props.onQueryChange).toHaveBeenLastCalledWith("Ga");
+    fireEvent.change(input, { target: { value: "Fe" } });
+    expect(props.onQueryChange).toHaveBeenLastCalledWith("Fe");
 
     // Enter confirms the IME candidate and Escape cancels it; neither may act on the panel.
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
@@ -276,31 +276,31 @@ describe("VTuberPicker", () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    rerender(<VTuberPicker {...props} query="Gabu" />);
+    rerender(<VTuberPicker {...props} query="Fenu" />);
     await userEvent.click(trigger());
-    expect(searchBox()).toHaveValue("Gabu");
+    expect(searchBox()).toHaveValue("Fenu");
     await userEvent.type(searchBox(), "x");
-    expect(props.onQueryChange).toHaveBeenLastCalledWith("Gabux");
+    expect(props.onQueryChange).toHaveBeenLastCalledWith("Fenux");
   });
 
   it("suggests a company whose name matches the search, and switches to it", async () => {
-    const { props } = renderPicker({ query: "子午", vtubers: [] });
+    const { props } = renderPicker({ query: "辰光", vtubers: [] });
     await userEvent.click(trigger());
 
-    const suggestion = screen.getByRole("option", { name: "子午計畫" });
+    const suggestion = screen.getByRole("option", { name: "辰光企劃" });
     expect(suggestion).toHaveAccessibleDescription("團體 · 2 位");
     await userEvent.click(suggestion);
 
     // The search is dropped before the company is chosen, so Back returns to neither.
     expect(props.onQueryChange).toHaveBeenLastCalledWith("");
-    expect(props.onGroupSelect).toHaveBeenCalledWith("子午計畫");
+    expect(props.onGroupSelect).toHaveBeenCalledWith("辰光企劃");
     expect(vi.mocked(props.onQueryChange).mock.invocationCallOrder.at(-1))
       .toBeLessThan(vi.mocked(props.onGroupSelect).mock.invocationCallOrder[0]!);
     expect(dialog()).toBeInTheDocument();
   });
 
   it("offers to look in every company when the chosen one has no match", async () => {
-    const { props } = renderPicker({ query: "gab", selectedGroup: "子午計畫", vtubers: [], memberTotalCount: 1 });
+    const { props } = renderPicker({ query: "fen", selectedGroup: "辰光企劃", vtubers: [], memberTotalCount: 1 });
     await userEvent.click(trigger());
 
     await userEvent.click(screen.getByRole("button", { name: /在全部團體中搜尋/ }));
@@ -308,7 +308,7 @@ describe("VTuberPicker", () => {
   });
 
   it("sets the number in that offer in Nunito, as the numbers in words are", async () => {
-    renderPicker({ query: "gab", selectedGroup: "子午計畫", vtubers: [], memberTotalCount: 12 });
+    renderPicker({ query: "fen", selectedGroup: "辰光企劃", vtubers: [], memberTotalCount: 12 });
     await userEvent.click(trigger());
 
     // The digits are plain ASCII, which the type of the page would draw in Huninn: they are `.tl-num` and the words round them are not.
@@ -318,7 +318,7 @@ describe("VTuberPicker", () => {
   });
 
   it("announces how many VTubers match the search", async () => {
-    renderPicker({ query: "i", vtubers: [kirali, gabu, mizuki] });
+    renderPicker({ query: "i", vtubers: [velora, fenu, kotone] });
     await userEvent.click(trigger());
 
     expect(within(dialog()).getByRole("status")).toHaveTextContent("找到 3 位");
@@ -326,12 +326,12 @@ describe("VTuberPicker", () => {
 
   it("brings the current VTuber into view when opened, and returns to the top on a new company", async () => {
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    renderPicker({ selectedChannelId: "channel-gabu" });
+    renderPicker({ selectedChannelId: "channel-fenu" });
     await userEvent.click(trigger());
 
-    expect(scroll.mock.contexts).toContain(screen.getByRole("option", { name: "Gabu" }));
+    expect(scroll.mock.contexts).toContain(screen.getByRole("option", { name: "Fenu" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "子午計畫" }));
+    await userEvent.click(screen.getByRole("button", { name: "辰光企劃" }));
     expect(searchBox()).toHaveAttribute(
       "aria-activedescendant",
       screen.getByRole("option", { name: "全部 VTuber" }).id,
@@ -375,7 +375,7 @@ describe("VTuberPicker", () => {
 
   it("on a touch screen, lets the keyboard's search key only put the keyboard away", async () => {
     mockScreen({ small: true, touch: true });
-    const { props } = renderPicker({ query: "ga", vtubers: [gabu] });
+    const { props } = renderPicker({ query: "fe", vtubers: [fenu] });
     await userEvent.click(trigger());
     searchBox().focus();
 
@@ -386,16 +386,16 @@ describe("VTuberPicker", () => {
   });
 
   it("orders search results by what is happening now, and picks with the keyboard", async () => {
-    const { props } = renderPicker({ query: "i", vtubers: [kirali, gabu, mizuki] });
+    const { props } = renderPicker({ query: "i", vtubers: [velora, fenu, kotone] });
     await userEvent.click(trigger());
 
     expect(screen.getAllByRole("option").map((option) => option.getAttribute("aria-label")))
-      .toEqual(["水樹", "Gabu", "煌Kirali"]);
+      .toEqual(["琴音", "Fenu", "霧Velora"]);
     expect(screen.queryByRole("option", { name: "全部 VTuber" })).not.toBeInTheDocument();
 
     searchBox().focus();
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{Enter}");
-    expect(props.onChannelSelect).toHaveBeenCalledWith("channel-gabu");
+    expect(props.onChannelSelect).toHaveBeenCalledWith("channel-fenu");
   });
 
   it("explains a search with no match and offers to clear it", async () => {
@@ -421,7 +421,7 @@ describe("VTuberPicker", () => {
       <div>
         <VTuberPicker
           query="" onQueryChange={vi.fn()} groups={groups} memberTotalCount={3}
-          selectedGroup={null} onGroupSelect={vi.fn()} vtubers={[gabu]}
+          selectedGroup={null} onGroupSelect={vi.fn()} vtubers={[fenu]}
           selectedChannelId={null} onChannelSelect={vi.fn()} onClear={vi.fn()}
           statuses={statuses} nowMs={NOW} liveFaces={[]}
         />
@@ -438,7 +438,7 @@ describe("VTuberPicker", () => {
     const { props, rerender } = renderPicker();
     expect(screen.queryByRole("button", { name: "清除 VTuber 與團體篩選" })).not.toBeInTheDocument();
 
-    rerender(<VTuberPicker {...props} selectedGroup="子午計畫" query="水" />);
+    rerender(<VTuberPicker {...props} selectedGroup="辰光企劃" query="琴" />);
     await userEvent.click(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }));
     expect(props.onClear).toHaveBeenCalledTimes(1);
   });
@@ -447,18 +447,18 @@ describe("VTuberPicker", () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    const mizukiOption = screen.getByRole("option", { name: "水樹" });
-    const gabuOption = screen.getByRole("option", { name: "Gabu" });
-    const mizukiAvatar = mizukiOption.querySelector("img");
+    const kotoneOption = screen.getByRole("option", { name: "琴音" });
+    const fenuOption = screen.getByRole("option", { name: "Fenu" });
+    const kotoneAvatar = kotoneOption.querySelector("img");
 
-    expect(mizukiAvatar).toHaveAttribute("src", "https://example.com/mizuki.png");
-    expect(gabuOption.querySelector("img")).not.toBeInTheDocument();
-    expect(within(gabuOption).getByText("G")).toBeInTheDocument();
+    expect(kotoneAvatar).toHaveAttribute("src", "https://example.com/kotone.png");
+    expect(fenuOption.querySelector("img")).not.toBeInTheDocument();
+    expect(within(fenuOption).getByText("F")).toBeInTheDocument();
 
-    fireEvent.error(mizukiAvatar!);
+    fireEvent.error(kotoneAvatar!);
 
-    expect(mizukiOption.querySelector("img")).not.toBeInTheDocument();
-    expect(within(mizukiOption).getByText("水")).toBeInTheDocument();
+    expect(kotoneOption.querySelector("img")).not.toBeInTheDocument();
+    expect(within(kotoneOption).getByText("琴")).toBeInTheDocument();
   });
 });
 
@@ -502,8 +502,8 @@ describe("the button of the VTuber picker", () => {
   });
 
   it("shows the third member of a chosen company from 360 px up only, as the third live face is", () => {
-    const delta: VTuberChoice = { channelId: "channel-delta", name: "Delta", avatar: null, group: "子午計畫", itemCount: 1, matches: true };
-    renderPicker({ selectedGroup: "子午計畫", vtubers: [mizuki, kirali, gabu, delta] });
+    const delta: VTuberChoice = { channelId: "channel-delta", name: "Delta", avatar: null, group: "辰光企劃", itemCount: 1, matches: true };
+    renderPicker({ selectedGroup: "辰光企劃", vtubers: [kotone, velora, fenu, delta] });
 
     const faces = [...trigger().querySelectorAll<HTMLElement>(".tl-face")];
     expect(faces).toHaveLength(3);
@@ -561,18 +561,18 @@ describe("the button of the VTuber picker", () => {
   });
 
   it("shows the faces of a chosen group's members, ringed each in their own base, where the live faces would be", () => {
-    const palettes = { "channel-mizuki": VIVID, "channel-kirali": BRIGHT };
-    renderPicker({ selectedGroup: "子午計畫", liveFaces: [faceOf("c03")] }, palettes);
+    const palettes = { "channel-kotone": VIVID, "channel-velora": BRIGHT };
+    renderPicker({ selectedGroup: "辰光企劃", liveFaces: [faceOf("c03")] }, palettes);
 
-    // The first three of the members that the picker lists, and not the faces of who is live: Gabu, who has no palette, is ringed in the neutral base.
+    // The first three of the members that the picker lists, and not the faces of who is live: Fenu, who has no palette, is ringed in the neutral base.
     const bases = [...trigger().querySelectorAll<HTMLElement>(".tl-face")].map((face) => face.style.getPropertyValue("--recap-base"));
     expect(bases.sort()).toEqual([NEUTRAL_PALETTE.base, VIVID.base, BRIGHT.base].sort());
     expect(trigger().querySelector("img[src='https://example.test/c03.png']")).toBeNull();
-    expect(trigger()).toHaveTextContent("子午計畫");
+    expect(trigger()).toHaveTextContent("辰光企劃");
   });
 
   it("sets the number of a chosen company's members in Nunito, as the numbers in words are", () => {
-    renderPicker({ selectedGroup: "子午計畫" });
+    renderPicker({ selectedGroup: "辰光企劃" });
 
     // 「2 位」 is read from 640 px up, beside the company's name. Its digits are `.tl-num`, and its unit and the name are not.
     const digits = [...trigger().querySelectorAll(".tl-num")];
@@ -582,28 +582,28 @@ describe("the button of the VTuber picker", () => {
 
   it("leaves a name that has a digit in it in the type of the page: only a count is Nunito's", () => {
     const numbered = { value: "第7組", name: "第7組", memberCount: 2, size: 2 };
-    const seventh: VTuberChoice = { ...mizuki, group: "第7組" };
-    const { props, rerender } = renderPicker({ groups: [numbered], selectedGroup: "第7組", query: "水", vtubers: [seventh] });
+    const seventh: VTuberChoice = { ...kotone, group: "第7組" };
+    const { props, rerender } = renderPicker({ groups: [numbered], selectedGroup: "第7組", query: "琴", vtubers: [seventh] });
     // A search leads, and its detail is the company's name, 「第7組」, which is a name and not a count.
     expect(trigger()).toHaveTextContent("第7組");
     expect(trigger().querySelector(".tl-num")).toBeNull();
 
     // So is the company of a chosen VTuber.
-    rerender(<VTuberPicker {...props} selectedGroup={null} query="" selectedChannelId="channel-mizuki" />);
+    rerender(<VTuberPicker {...props} selectedGroup={null} query="" selectedChannelId="channel-kotone" />);
     expect(trigger()).toHaveTextContent("第7組");
     expect(trigger().querySelector(".tl-num")).toBeNull();
   });
 
   it("names a search, with the search icon where the faces are", () => {
-    renderPicker({ query: "水", liveFaces: [faceOf("c01")] });
+    renderPicker({ query: "琴", liveFaces: [faceOf("c01")] });
 
-    expect(trigger()).toHaveTextContent("「水」");
+    expect(trigger()).toHaveTextContent("「琴」");
     expect(trigger().querySelector(".tl-face")).toBeNull();
     expect(trigger().querySelector("svg.lucide-search")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("keeps every control 44 px high, and leaves its focus ring to the page", async () => {
-    renderPicker({ query: "水", selectedGroup: "子午計畫" });
+    renderPicker({ query: "琴", selectedGroup: "辰光企劃" });
     await userEvent.click(trigger());
 
     // The button, the way to clear the filters, and what the panel holds: done, the search and its clear, and the chips.
@@ -634,23 +634,23 @@ describe("the button of the VTuber picker", () => {
   });
 
   it("rings each VTuber in the list in their base", async () => {
-    renderPicker({ vtubers: [mizuki, kirali, gabu] }, { "channel-mizuki": VIVID, "channel-gabu": BRIGHT });
+    renderPicker({ vtubers: [kotone, velora, fenu] }, { "channel-kotone": VIVID, "channel-fenu": BRIGHT });
     await userEvent.click(trigger());
 
     const ring = (name: string) => ringOf(screen.getByRole("option", { name }).querySelector(".tl-avatar-ring"));
-    // Mizuki is live, Gabu is next and Kirali has nothing: every VTuber is ringed, and not only whoever is live.
-    expect(ring("水樹")).toBe(VIVID.base);
-    expect(ring("Gabu")).toBe(BRIGHT.base);
+    // Kotone is live, Fenu is next and Velora has nothing: every VTuber is ringed, and not only whoever is live.
+    expect(ring("琴音")).toBe(VIVID.base);
+    expect(ring("Fenu")).toBe(BRIGHT.base);
     // A VTuber that the build has no palette for gets the neutral base.
-    expect(ring("煌Kirali")).toBe(NEUTRAL_PALETTE.base);
+    expect(ring("霧Velora")).toBe(NEUTRAL_PALETTE.base);
   });
 
   it("gives the ring of a face the colour that the face stands on for its gap: the card, and the well on the row under the pointer", async () => {
-    renderPicker({}, { "channel-mizuki": VIVID });
+    renderPicker({}, { "channel-kotone": VIVID });
     await userEvent.click(trigger());
 
     // A clear gap would show the line of the ring through it, so the row says what is under its avatar.
-    const row = screen.getByRole("option", { name: "水樹" });
+    const row = screen.getByRole("option", { name: "琴音" });
     expect(row).toHaveClass("[--ring-gap:var(--tl-card)]");
     expect(row).not.toHaveClass("bg-[var(--tl-well)]");
 
@@ -668,7 +668,7 @@ describe("the button of the VTuber picker", () => {
     for (const row of screen.getAllByRole("option")) {
       expect(row.querySelector("[class*='text-[var(--tl-pink)]']")).toBeNull();
     }
-    expect(screen.getByRole("option", { name: "水樹" }).querySelector("[class*='bg-[var(--tl-pink)]']")).not.toBeNull();
+    expect(screen.getByRole("option", { name: "琴音" }).querySelector("[class*='bg-[var(--tl-pink)]']")).not.toBeNull();
   });
 });
 
@@ -685,7 +685,7 @@ describe("ShareButton", () => {
 
   it("asks which link on a VTuber's page, and walks the choices with the arrow keys", async () => {
     const onShare = vi.fn();
-    render(<ShareButton viewHref="/v/rei?type=live" channelHref="/v/rei" onShare={onShare} />);
+    render(<ShareButton viewHref="/v/pia?type=live" channelHref="/v/pia" onShare={onShare} />);
 
     await userEvent.click(screen.getByRole("button", { name: "分享" }));
     expect(screen.getByRole("menuitem", { name: "分享這位 VTuber" })).toHaveFocus();
@@ -693,13 +693,13 @@ describe("ShareButton", () => {
     expect(screen.getByRole("menuitem", { name: "分享目前篩選" })).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
 
-    expect(onShare).toHaveBeenCalledWith("/v/rei?type=live");
+    expect(onShare).toHaveBeenCalledWith("/v/pia?type=live");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "分享" })).toHaveFocus();
   });
 
   it("tells a screen reader what each link is, not only its name", async () => {
-    render(<ShareButton viewHref="/v/rei?type=live" channelHref="/v/rei" onShare={vi.fn()} />);
+    render(<ShareButton viewHref="/v/pia?type=live" channelHref="/v/pia" onShare={vi.fn()} />);
 
     await userEvent.click(screen.getByRole("button", { name: "分享" }));
 
@@ -710,7 +710,7 @@ describe("ShareButton", () => {
   });
 
   it("closes when Tab moves on, as a menu does", async () => {
-    render(<ShareButton viewHref="/v/rei?type=live" channelHref="/v/rei" onShare={vi.fn()} />);
+    render(<ShareButton viewHref="/v/pia?type=live" channelHref="/v/pia" onShare={vi.fn()} />);
 
     await userEvent.click(screen.getByRole("button", { name: "分享" }));
     await userEvent.tab();
@@ -723,7 +723,7 @@ describe("ShareButton", () => {
     const alone = render(<ShareButton viewHref="/?type=live" channelHref={null} onShare={vi.fn()} />);
     const copy = screen.getByRole("button", { name: "分享目前篩選" });
     alone.unmount();
-    render(<ShareButton viewHref="/v/rei?type=live" channelHref="/v/rei" onShare={vi.fn()} />);
+    render(<ShareButton viewHref="/v/pia?type=live" channelHref="/v/pia" onShare={vi.fn()} />);
     const menu = screen.getByRole("button", { name: "分享" });
 
     for (const button of [copy, menu]) {
@@ -739,7 +739,7 @@ describe("ShareButton", () => {
   });
 
   it("opens its menu as a panel with a block behind it, and its items leave their ring to the page", async () => {
-    render(<ShareButton viewHref="/v/rei?type=live" channelHref="/v/rei" onShare={vi.fn()} />);
+    render(<ShareButton viewHref="/v/pia?type=live" channelHref="/v/pia" onShare={vi.fn()} />);
 
     await userEvent.click(screen.getByRole("button", { name: "分享" }));
 

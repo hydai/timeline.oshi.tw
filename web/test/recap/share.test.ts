@@ -42,7 +42,7 @@ describe("cardUrl", () => {
   });
 
   it("writes the slug the way the page's address does", () => {
-    expect(cardUrl("実hitomi", "2026", "summary")).toBe(`https://timeline.oshi.tw/recap/2026/${encodeURIComponent("実hitomi")}#summary`);
+    expect(cardUrl("碧fomira", "2026", "summary")).toBe(`https://timeline.oshi.tw/recap/2026/${encodeURIComponent("碧fomira")}#summary`);
   });
 
   // The recap keeps its own copy of the host, since the site's (site.ts) comes with the channel registry. The two are one address.

@@ -14,12 +14,12 @@ import { MINA_ID, partialYearIndex, recapIndex } from "../fixtures/recap";
 // give them are their own, and are put in order by localeCompare("zh-Hant"), the hub's own rule, which has Han characters first.
 
 const idOf = (slug: string): string => Object.entries(channelProfiles).find(([, profile]) => profile.slug === slug)![0];
-const HITOMI = idOf("hitomi");
-const SAKURO = idOf("sakuromoonlit");
-const REI = idOf("rei");
-const GALAXY = idOf("galaxy");
-const VASWAWA = idOf("vaswawa");
-const OTOWA = idOf("otowaminach");
+const FOMIRA = idOf("hitomi");
+const SEVARI = idOf("sakuromoonlit");
+const PIA = idOf("rei");
+const CERUNA = idOf("galaxy");
+const ZELMARI = idOf("vaswawa");
+const MERIN = idOf("otowaminach");
 
 const taipei = (iso: string) => Date.parse(`${iso}+08:00`);
 
@@ -129,22 +129,22 @@ function periodOf(listed: { id: string; displayName: string }[], periodId = "202
 describe("hubChannels", () => {
   const listed = [
     { id: MINA_ID, displayName: "汐月ミナ" },
-    { id: OTOWA, displayName: "Aino" },
-    { id: HITOMI, displayName: "実Hitomi" },
-    { id: VASWAWA, displayName: "瓦西瓦瓦" },
-    { id: SAKURO, displayName: "Sakuro" },
-    { id: GALAXY, displayName: "銀河 Galaxy" },
-    { id: REI, displayName: "rei" },
+    { id: MERIN, displayName: "Aino" },
+    { id: FOMIRA, displayName: "碧Fomira" },
+    { id: ZELMARI, displayName: "桃里桃桃" },
+    { id: SEVARI, displayName: "Sevari" },
+    { id: CERUNA, displayName: "鏡海 Ceruna" },
+    { id: PIA, displayName: "pia" },
   ];
   // The groups come in an order of their own, which is neither the alphabet nor the order the channels are listed in.
   const snapshot = snapshotOf({
-    [OTOWA]: channel("音羽米奈 / OtowaMina", null, "@otowamina"),
-    [HITOMI]: channel("実Hitomi Channel", "子午計畫", "@hitomi", "https://yt3.ggpht.com/hitomi-fresh=s800"),
-    [VASWAWA]: channel("瓦西瓦瓦 Vaswawa", "預見娛樂"),
-    [SAKURO]: channel("朔Sakuro Channel", "子午計畫", "@sakuro"),
-    [GALAXY]: channel("銀河 Galaxy", "靛堂"),
-    [REI]: channel("澪Rei Channel", "子午計畫", "@rei"),
-  }, ["預見娛樂", "子午計畫", "靛堂"]);
+    [MERIN]: channel("霞島千景 / MerinKayo", null, "@merinkayo"),
+    [FOMIRA]: channel("碧Fomira Channel", "辰光企劃", "@fomira", "https://yt3.ggpht.com/fomira-fresh=s800"),
+    [ZELMARI]: channel("桃里桃桃 Zelmari", "蒼穹工坊"),
+    [SEVARI]: channel("紫Sevari Channel", "辰光企劃", "@sevari"),
+    [CERUNA]: channel("鏡海 Ceruna", "麟閣"),
+    [PIA]: channel("翠Pia Channel", "辰光企劃", "@pia"),
+  }, ["蒼穹工坊", "辰光企劃", "麟閣"]);
 
   it("lists only the channels that have a slug", () => {
     const channels = hubChannels(periodOf(listed), snapshot);
@@ -154,62 +154,62 @@ describe("hubChannels", () => {
 
   it("goes group by group in the order of the snapshot's groups, the VTubers with no group last, and by name inside a group", () => {
     // Names are compared with localeCompare("zh-Hant"), in which Han characters come before Latin letters and the letters go by the
-    // alphabet, whatever their case: 「rei」 comes before 「Sakuro」, which a plain code point order would not do.
+    // alphabet, whatever their case: 「pia」 comes before 「Sevari」, which a plain code point order would not do.
     expect(hubChannels(periodOf(listed), snapshot).map((entry) => entry.displayName)).toEqual([
-      "瓦西瓦瓦", "実Hitomi", "rei", "Sakuro", "銀河 Galaxy", "Aino",
+      "桃里桃桃", "碧Fomira", "pia", "Sevari", "鏡海 Ceruna", "Aino",
     ]);
     expect(hubChannels(periodOf(listed), snapshot).map((entry) => entry.group)).toEqual([
-      "預見娛樂", "子午計畫", "子午計畫", "子午計畫", "靛堂", "個人勢",
+      "蒼穹工坊", "辰光企劃", "辰光企劃", "辰光企劃", "麟閣", "個人勢",
     ]);
   });
 
   it("links to the main slug's page: the year's, or the month's with ?month=", () => {
-    const year = hubChannels(periodOf(listed), snapshot).find((entry) => entry.channelId === HITOMI)!;
+    const year = hubChannels(periodOf(listed), snapshot).find((entry) => entry.channelId === FOMIRA)!;
     expect(year.slug).toBe("hitomi");
     expect(year.href).toBe("/recap/2026/hitomi");
-    const month = hubChannels(periodOf(listed, "2026-11"), snapshot).find((entry) => entry.channelId === HITOMI)!;
+    const month = hubChannels(periodOf(listed, "2026-11"), snapshot).find((entry) => entry.channelId === FOMIRA)!;
     expect(month.href).toBe("/recap/2026/hitomi?month=11");
-    const october = hubChannels(periodOf(listed, "2026-10"), snapshot).find((entry) => entry.channelId === HITOMI)!;
+    const october = hubChannels(periodOf(listed, "2026-10"), snapshot).find((entry) => entry.channelId === FOMIRA)!;
     expect(october.href).toBe("/recap/2026/hitomi?month=10");
   });
 
   it("names a VTuber as the index does, and takes the rest from the snapshot", () => {
-    expect(hubChannels(periodOf(listed), snapshot).find((entry) => entry.channelId === HITOMI)).toEqual({
-      channelId: HITOMI, slug: "hitomi", displayName: "実Hitomi", avatar: "https://yt3.ggpht.com/hitomi-fresh=s800",
-      group: "子午計畫", name: "実Hitomi Channel", handle: "@hitomi", href: "/recap/2026/hitomi",
+    expect(hubChannels(periodOf(listed), snapshot).find((entry) => entry.channelId === FOMIRA)).toEqual({
+      channelId: FOMIRA, slug: "hitomi", displayName: "碧Fomira", avatar: "https://yt3.ggpht.com/fomira-fresh=s800",
+      group: "辰光企劃", name: "碧Fomira Channel", handle: "@fomira", href: "/recap/2026/hitomi",
     });
   });
 
   it("falls back to the registry's avatar for a channel whose snapshot entry has none", () => {
-    const entry = hubChannels(periodOf(listed), snapshot).find((candidate) => candidate.channelId === SAKURO)!;
-    expect(entry.avatar).toBe(channelProfiles[SAKURO]!.avatar);
+    const entry = hubChannels(periodOf(listed), snapshot).find((candidate) => candidate.channelId === SEVARI)!;
+    expect(entry.avatar).toBe(channelProfiles[SEVARI]!.avatar);
     expect(entry.avatar).not.toBeNull();
   });
 
   it("lists a channel that has a slug although the snapshot does not know it, with the registry's name and avatar and no group", () => {
-    const partial = snapshotOf({ [HITOMI]: channel("実Hitomi Channel", "子午計畫", "@hitomi") }, ["子午計畫"]);
-    const entry = hubChannels(periodOf([{ id: GALAXY, displayName: "銀河 Galaxy" }]), partial)[0]!;
+    const partial = snapshotOf({ [FOMIRA]: channel("碧Fomira Channel", "辰光企劃", "@fomira") }, ["辰光企劃"]);
+    const entry = hubChannels(periodOf([{ id: CERUNA, displayName: "鏡海 Ceruna" }]), partial)[0]!;
     expect(entry).toEqual({
-      channelId: GALAXY, slug: "galaxy", displayName: "銀河 Galaxy", avatar: channelProfiles[GALAXY]!.avatar,
-      group: "", name: channelProfiles[GALAXY]!.name, handle: null, href: "/recap/2026/galaxy",
+      channelId: CERUNA, slug: "galaxy", displayName: "鏡海 Ceruna", avatar: channelProfiles[CERUNA]!.avatar,
+      group: "", name: channelProfiles[CERUNA]!.name, handle: null, href: "/recap/2026/galaxy",
     });
   });
 
   it("still lists everybody when there is no snapshot, with the registry's avatars and names, in no group and by name alone", () => {
     const channels = hubChannels(periodOf([
-      { id: SAKURO, displayName: "Sakuro" }, { id: REI, displayName: "rei" }, { id: GALAXY, displayName: "Galaxy" }, { id: HITOMI, displayName: "Hitomi" },
+      { id: SEVARI, displayName: "Sevari" }, { id: PIA, displayName: "pia" }, { id: CERUNA, displayName: "Ceruna" }, { id: FOMIRA, displayName: "Fomira" },
       { id: MINA_ID, displayName: "汐月ミナ" },
     ]), null);
-    // Without the groups 「Galaxy」 is not behind the VTubers of the group that comes first in the snapshot.
-    expect(channels.map((entry) => entry.displayName)).toEqual(["Galaxy", "Hitomi", "rei", "Sakuro"]);
+    // Without the groups 「Ceruna」 is not behind the VTubers of the group that comes first in the snapshot.
+    expect(channels.map((entry) => entry.displayName)).toEqual(["Ceruna", "Fomira", "pia", "Sevari"]);
     expect(channels.every((entry) => entry.group === "" && entry.handle === null)).toBe(true);
-    const hitomi = channels.find((entry) => entry.channelId === HITOMI)!;
-    expect(hitomi.avatar).toBe(channelProfiles[HITOMI]!.avatar);
-    expect(hitomi.name).toBe("実Hitomi Channel");
+    const fomira = channels.find((entry) => entry.channelId === FOMIRA)!;
+    expect(fomira.avatar).toBe(channelProfiles[FOMIRA]!.avatar);
+    expect(fomira.name).toBe("実Hitomi Channel");
   });
 
   it("falls back to the name of the registry for an index that lists nobody by a name", () => {
-    expect(hubChannels(periodOf([{ id: HITOMI, displayName: "" }]), null)[0]!.displayName).toBe("実Hitomi Channel");
+    expect(hubChannels(periodOf([{ id: FOMIRA, displayName: "" }]), null)[0]!.displayName).toBe("実Hitomi Channel");
   });
 
   it("lists nobody for a period that lists nobody", () => {
@@ -218,50 +218,50 @@ describe("hubChannels", () => {
 });
 
 describe("matchesHubQuery", () => {
-  const hitomi: HubChannel = {
-    channelId: HITOMI, slug: "hitomi", displayName: "実Hitomi", avatar: null, group: "子午計畫", name: "実Hitomi Channel",
-    handle: "@hitomi", href: "/recap/2026/hitomi",
+  const fomira: HubChannel = {
+    channelId: FOMIRA, slug: "fomira", displayName: "碧Fomira", avatar: null, group: "辰光企劃", name: "碧Fomira Channel",
+    handle: "@fomira", href: "/recap/2026/fomira",
   };
 
   it("matches everybody for a query that is empty or only spaces", () => {
-    expect(matchesHubQuery(hitomi, "")).toBe(true);
-    expect(matchesHubQuery(hitomi, "   ")).toBe(true);
+    expect(matchesHubQuery(fomira, "")).toBe(true);
+    expect(matchesHubQuery(fomira, "   ")).toBe(true);
   });
 
   it("matches the name in the recap, the name of the channel, the handle and the group", () => {
-    expect(matchesHubQuery(hitomi, "実Hitomi")).toBe(true);
-    expect(matchesHubQuery({ ...hitomi, displayName: "Another" }, "channel")).toBe(true);
-    expect(matchesHubQuery(hitomi, "子午")).toBe(true);
-    expect(matchesHubQuery({ ...hitomi, displayName: "Another", name: "Another Channel" }, "@hit")).toBe(true);
+    expect(matchesHubQuery(fomira, "碧Fomira")).toBe(true);
+    expect(matchesHubQuery({ ...fomira, displayName: "Another" }, "channel")).toBe(true);
+    expect(matchesHubQuery(fomira, "辰光")).toBe(true);
+    expect(matchesHubQuery({ ...fomira, displayName: "Another", name: "Another Channel" }, "@fom")).toBe(true);
   });
 
   it("is the timeline picker's rule: trimmed, lower case, and `includes`", () => {
-    expect(matchesHubQuery(hitomi, "  HITOMI ")).toBe(true);
-    expect(matchesHubQuery(hitomi, "tomi")).toBe(true);
-    expect(matchesHubQuery(hitomi, "hitomi channel")).toBe(true);
+    expect(matchesHubQuery(fomira, "  FOMIRA ")).toBe(true);
+    expect(matchesHubQuery(fomira, "mira")).toBe(true);
+    expect(matchesHubQuery(fomira, "fomira channel")).toBe(true);
   });
 
   it("finds a handle with or without its @, since the snapshot's handles start with one", () => {
-    const byHandle: HubChannel = { ...hitomi, displayName: "Another", name: "Another Channel", group: "" };
-    expect(matchesHubQuery(byHandle, "hitomi")).toBe(true);
-    expect(matchesHubQuery(byHandle, "@hitomi")).toBe(true);
-    expect(matchesHubQuery(byHandle, "@HITOMI")).toBe(true);
+    const byHandle: HubChannel = { ...fomira, displayName: "Another", name: "Another Channel", group: "" };
+    expect(matchesHubQuery(byHandle, "fomira")).toBe(true);
+    expect(matchesHubQuery(byHandle, "@fomira")).toBe(true);
+    expect(matchesHubQuery(byHandle, "@FOMIRA")).toBe(true);
   });
 
   it("matches 個人勢 to a VTuber with no group, and nothing is found by a handle that is not there", () => {
-    expect(matchesHubQuery({ ...hitomi, group: "個人勢" }, "個人勢")).toBe(true);
-    expect(matchesHubQuery({ ...hitomi, handle: null }, "@")).toBe(false);
+    expect(matchesHubQuery({ ...fomira, group: "個人勢" }, "個人勢")).toBe(true);
+    expect(matchesHubQuery({ ...fomira, handle: null }, "@")).toBe(false);
   });
 
   it("does not match what is nowhere in the VTuber", () => {
-    expect(matchesHubQuery(hitomi, "sakuro")).toBe(false);
-    expect(matchesHubQuery(hitomi, "靛堂")).toBe(false);
+    expect(matchesHubQuery(fomira, "sevari")).toBe(false);
+    expect(matchesHubQuery(fomira, "麟閣")).toBe(false);
   });
 });
 
 // The entry points on the timeline (UI §9.1, §9.2): the banner on the home page and the link on the page of a VTuber. Both lead with the
 // year's recap from its publication until the end of February after it, and then, for the link, with the newest month. Fictional 汐月ミナ
-// is the VTuber of the fixtures, and the registry's 実Hitomi is the one who is listed beside her where a test needs a second one.
+// is the VTuber of the fixtures, and the registry channel that the tests call Fomira is the one who is listed beside her where a test needs a second one.
 
 const jan = Date.UTC(2027, 0, 10);
 const mar = Date.UTC(2027, 2, 2);
@@ -283,10 +283,10 @@ function indexInFebruary(): RecapIndex {
   return index;
 }
 
-/** The fixtures' index in which every period lists 実Hitomi after 汐月ミナ. */
+/** The fixtures' index in which every period lists Fomira after 汐月ミナ. */
 function crowdedIndex(): RecapIndex {
   const index = recapIndex();
-  for (const period of index.periods) period.channels.push({ id: HITOMI, displayName: "Hitomi" });
+  for (const period of index.periods) period.channels.push({ id: FOMIRA, displayName: "Fomira" });
   return index;
 }
 
@@ -399,8 +399,8 @@ describe("channelRecapLink", () => {
 
   it("names a VTuber whom the index lists by no name as the registry does, and links nobody it cannot name", () => {
     const index = recapIndex();
-    for (const period of index.periods) period.channels = [{ id: HITOMI, displayName: "" }, { id: NOBODY, displayName: "" }];
-    expect(channelRecapLink(index, HITOMI, "hitomi", jan)).toEqual({
+    for (const period of index.periods) period.channels = [{ id: FOMIRA, displayName: "" }, { id: NOBODY, displayName: "" }];
+    expect(channelRecapLink(index, FOMIRA, "hitomi", jan)).toEqual({
       href: "/recap/2026/hitomi", title: "実Hitomi Channel的 2026 直播回顧", note: "也有 10 到 12 月的月回顧",
     });
     expect(channelRecapLink(index, NOBODY, "nobody", jan)).toBeNull();
@@ -447,7 +447,7 @@ describe("withYearChannels", () => {
     const thin = withYearChannels(crowdedIndex());
     expect(thin.periods.map((period) => period.id)).toEqual(["2026", "2026-12", "2026-11", "2026-10"]);
     expect(thin.periods.map((period) => period.channels)).toEqual([
-      [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: HITOMI, displayName: "Hitomi" }], [], [], [],
+      [{ id: MINA_ID, displayName: "汐月ミナ" }, { id: FOMIRA, displayName: "Fomira" }], [], [], [],
     ]);
   });
 
@@ -485,13 +485,13 @@ describe("withYearChannels", () => {
 
 describe("bannerChannelIds", () => {
   it("lists the channels of a year", () => {
-    expect(bannerChannelIds(crowdedIndex(), 2026)).toEqual([MINA_ID, HITOMI]);
+    expect(bannerChannelIds(crowdedIndex(), 2026)).toEqual([MINA_ID, FOMIRA]);
   });
 
   it("reads the year's recap and no month's, and lists nobody for a year that has none", () => {
     const index = crowdedIndex();
     index.periods.find((period) => period.id === "2026-12")!.channels = [{ id: NOBODY, displayName: "別人" }];
-    expect(bannerChannelIds(index, 2026)).toEqual([MINA_ID, HITOMI]);
+    expect(bannerChannelIds(index, 2026)).toEqual([MINA_ID, FOMIRA]);
     expect(bannerChannelIds(index, 2025)).toEqual([]);
     expect(bannerChannelIds(indexOf("2026-12", "2026-11"), 2026)).toEqual([]);
     expect(bannerChannelIds({ ...recapIndex(), periods: [] }, 2026)).toEqual([]);
@@ -501,7 +501,7 @@ describe("bannerChannelIds", () => {
     const index = crowdedIndex();
     index.periods.unshift({ ...index.periods[0]!, id: "2027", from: "2027-01-01", to: "2027-12-31", channels: [{ id: NOBODY, displayName: "別人" }] });
     expect(bannerChannelIds(index, 2027)).toEqual([NOBODY]);
-    expect(bannerChannelIds(index, 2026)).toEqual([MINA_ID, HITOMI]);
+    expect(bannerChannelIds(index, 2026)).toEqual([MINA_ID, FOMIRA]);
   });
 
   it("lists the same channels from the index that the home page is sent as from the whole one", () => {
@@ -581,8 +581,8 @@ describe("pickBannerFaces", () => {
 
 describe("withChannelOnly", () => {
   it("keeps the VTuber in every period that lists them, and nobody else", () => {
-    const thin = withChannelOnly(crowdedIndex(), HITOMI);
-    expect(thin.periods.map((period) => period.channels)).toEqual(Array.from({ length: 4 }, () => [{ id: HITOMI, displayName: "Hitomi" }]));
+    const thin = withChannelOnly(crowdedIndex(), FOMIRA);
+    expect(thin.periods.map((period) => period.channels)).toEqual(Array.from({ length: 4 }, () => [{ id: FOMIRA, displayName: "Fomira" }]));
   });
 
   it("keeps every period, the ones that do not list the VTuber among them: what is thinned is the lists", () => {
@@ -605,13 +605,13 @@ describe("withChannelOnly", () => {
 
   it.each<[string, () => RecapIndex]>([
     ["the fixtures", crowdedIndex],
-    ["with a January of the next year", () => { const index = indexInJanuary(); index.periods[2]!.channels.push({ id: HITOMI, displayName: "Hitomi" }); return index; }],
-    ["with a February of the next year", () => { const index = indexInFebruary(); index.periods[0]!.channels = [{ id: HITOMI, displayName: "Hitomi" }]; return index; }],
-    ["where only the year lists the VTuber", () => { const index = listedOnlyIn("2026"); index.periods[1]!.channels.push({ id: HITOMI, displayName: "Hitomi" }); return index; }],
+    ["with a January of the next year", () => { const index = indexInJanuary(); index.periods[2]!.channels.push({ id: FOMIRA, displayName: "Fomira" }); return index; }],
+    ["with a February of the next year", () => { const index = indexInFebruary(); index.periods[0]!.channels = [{ id: FOMIRA, displayName: "Fomira" }]; return index; }],
+    ["where only the year lists the VTuber", () => { const index = listedOnlyIn("2026"); index.periods[1]!.channels.push({ id: FOMIRA, displayName: "Fomira" }); return index; }],
     ["where only a month lists the VTuber", () => listedOnlyIn("2026-11")],
   ])("gives the link the answer the whole index gives, at any time: %s", (_name, make) => {
     const nows = [Date.UTC(2027, 0, 5, 3, 59), jan, taipei("2027-02-28T23:59:59"), mar, taipei("2028-01-10T12:00:00")];
-    for (const channelId of [MINA_ID, HITOMI]) {
+    for (const channelId of [MINA_ID, FOMIRA]) {
       for (const now of nows) {
         expect(channelRecapLink(withChannelOnly(make(), channelId), channelId, "slug", now)).toEqual(channelRecapLink(make(), channelId, "slug", now));
       }

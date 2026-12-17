@@ -3,13 +3,13 @@ import { buildChannelStatuses, describeChannelStatus, isScheduledStart } from "@
 import type { SnapshotChannel, TimelineItem } from "@/lib/types";
 
 const channel: SnapshotChannel = {
-  name: "水樹",
-  handle: "@mizuki",
+  name: "琴音",
+  handle: "@kotone",
   avatar: null,
   group: null,
   nationality: "TW",
   youtube_subs: 1,
-  twvtuber_id: "mizuki",
+  twvtuber_id: "kotone",
 };
 
 // 2026-09-27 16:00 in Taipei.

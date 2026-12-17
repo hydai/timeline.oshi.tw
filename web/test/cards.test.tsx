@@ -527,8 +527,8 @@ describe("MilestoneList", () => {
         nowMs={NOW}
         debutYears={new Map([["c01", 2023]])}
         items={[
-          milestoneItem("c01", "水樹", "anniversary", "2026-12-15"),
-          milestoneItem("c02", "Gabu", "debut", "2026-12-18"),
+          milestoneItem("c01", "琴音", "anniversary", "2026-12-15"),
+          milestoneItem("c02", "Fenu", "debut", "2026-12-18"),
         ]}
       />,
     );
@@ -536,9 +536,9 @@ describe("MilestoneList", () => {
     const [today, later] = screen.getAllByRole("listitem");
     expect(today).toHaveTextContent("12/15");
     expect(today).toHaveTextContent("週二");
-    expect(today).toHaveTextContent("水樹 出道 3 週年");
+    expect(today).toHaveTextContent("琴音 出道 3 週年");
     expect(today).toHaveTextContent("就是今天");
-    expect(later).toHaveTextContent("Gabu 出道");
+    expect(later).toHaveTextContent("Fenu 出道");
     expect(later).toHaveTextContent("還有 3 天");
   });
 
@@ -549,8 +549,8 @@ describe("MilestoneList", () => {
         nowMs={NOW}
         debutYears={new Map([["c01", 2023]])}
         items={[
-          milestoneItem("c01", "水樹", "anniversary", "2026-12-15"),
-          milestoneItem("c02", "Gabu", "debut", "2026-12-18"),
+          milestoneItem("c01", "琴音", "anniversary", "2026-12-15"),
+          milestoneItem("c02", "Fenu", "debut", "2026-12-18"),
         ]}
       />,
     );
@@ -575,7 +575,7 @@ describe("MilestoneList", () => {
         upcoming={false}
         nowMs={NOW}
         debutYears={new Map()}
-        items={[milestoneItem("c02", "Gabu", "anniversary", "2026-11-10")]}
+        items={[milestoneItem("c02", "Fenu", "anniversary", "2026-11-10")]}
       />,
     );
 

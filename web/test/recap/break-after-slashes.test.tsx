@@ -61,8 +61,8 @@ describe("BreakAfterSlashes", () => {
     });
   });
 
-  // A reader cannot tell the hyphen of an address from one that a line break adds, and a browser breaks a line after a hyphen as it does in a word: on real data
-  // 「timeline.oshi.tw/recap/2026/lily-」 over 「linglan」. So the hyphen is held to the character after it, in one element that does not wrap, and nothing else of the slug
+  // A reader cannot tell the hyphen of an address from one that a line break adds, and a browser breaks a line after a hyphen as it does in a word:
+  // 「timeline.oshi.tw/recap/2026/shiozuki-」 over 「mina」. So the hyphen is held to the character after it, in one element that does not wrap, and nothing else of the slug
   // is: the rest is plain text, which `overflow-wrap` can still break when the slug is longer than a whole line. A line never breaks before a hyphen.
   it("holds the hyphen of a slug to the character after it, and leaves the rest of the slug as plain text", () => {
     const address = "timeline.oshi.tw/recap/2026/shiozuki-mina";
