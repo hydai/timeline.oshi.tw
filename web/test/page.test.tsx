@@ -1796,6 +1796,21 @@ describe("Home page", () => {
         expect(screen.getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
       });
 
+      // The search of nothing but spaces is read as no search, and the group is still on: a group that finds nothing still gets the empty state, with the way out of the group.
+      it("answers a group that finds nothing with the empty state when the search is nothing but spaces", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({
+          live: [listed("c03", { title: "沒有團體的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+          upcoming: [listed("c03", { title: "沒有團體的晚上直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        }));
+        window.history.replaceState(null, "", `/?q=%20&group=${encodeURIComponent(company.group)}`);
+        render(<Home />);
+
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        noSections();
+        expect(screen.getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+      });
+
       it("answers a search in 預定 and in 直播中 the same way, with both ways out", async () => {
         clockAt("2026-12-15T20:30:00+08:00");
         stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
@@ -1894,6 +1909,21 @@ describe("Home page", () => {
         const nobody = await screen.findByRole("region", { name: "正在直播" });
         expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
         expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+      });
+
+      // A search of nothing but spaces is no search either: the filters trim it, so it narrows nothing, and the page does not take an empty world for a search that found nothing.
+      // The box of history under the sections has nothing to list in this world, with a search or without one, and says so; what it must not do is offer a way out of a search that is not on.
+      it("leaves an empty world as it was when the search is nothing but spaces", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({}));
+        window.history.replaceState(null, "", "/?q=%20%20");
+        render(<Home />);
+
+        const nobody = await screen.findByRole("region", { name: "正在直播" });
+        expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "改看所有 VTuber" })).not.toBeInTheDocument();
       });
 
       // A VTuber's page is no search and no group: with nothing to list there, 接下來 still says so, as it did.

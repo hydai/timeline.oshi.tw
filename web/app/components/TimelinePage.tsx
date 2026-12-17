@@ -218,6 +218,9 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
 }) {
   const { selection, update } = useTimelineUrl();
   const { query, selectedGroup, selectedChannelId, selectedKind, month: linkedMonth } = selection;
+  // A search of nothing but spaces is no search: the filters trim it, so it narrows nothing. `query` stays as it was written, for the share link and the picker's box to follow, and
+  // the page decides by this wherever it asks whether a search is on.
+  const searching = query.trim() !== "";
   useEffect(() => { onSelectedChange(selectedChannelId); }, [onSelectedChange, selectedChannelId]);
   // The cards name the platform on a VTuber's page and the VTuber on the others.
   const cardPage = selectedChannelId ? "vtuber" : "home";
@@ -474,7 +477,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const historyFailed = Boolean(historyKind && ((monthError && !archiveData) || (!archiveIndex && archiveError)));
   const sectionsHaveItems = (showLive && forward.live.length > 0)
     || (showAhead && (forward.ahead.length > 0 || forward.undated.length > 0));
-  const nothingMatches = Boolean(query || selectedGroup) && !sectionsHaveItems
+  const nothingMatches = Boolean(searching || selectedGroup) && !sectionsHaveItems
     && !unknownChannel && !monthUnavailable && !waitingForHistory && !historyFailed
     && items.length === 0 && upcomingMilestones.length === 0;
   // The big card (site redesign §9.4) is the first stream that a VTuber's page lists: the newest live stream where 正在直播 is shown and has one, and otherwise the first
@@ -533,7 +536,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
   const share = useShareLink(`${shareHref} ${channelHref ?? ""}`);
 
   const clearWho = () => refilter({ query: "", selectedGroup: null, selectedChannelId: null });
-  const whoFiltered = Boolean(query || selectedGroup || selectedChannelId);
+  const whoFiltered = Boolean(searching || selectedGroup || selectedChannelId);
   // A dead end names its own way out: loosen whichever filter is doing the narrowing.
   const emptyActions = selectedKind || whoFiltered ? (
     <>
