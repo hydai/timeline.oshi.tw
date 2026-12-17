@@ -8,6 +8,7 @@ import {
 } from "@/lib/archive-nav";
 import type { ArchiveIndex } from "@/lib/types";
 import NumberText from "./NumberText";
+import { PILL } from "./recipes";
 
 // What a control of the navigator is (site redesign §7.9): an outline in the look's line with the page's ink in it, and a tint of that ink under a pointer that hovers. The one that is chosen
 // is solid, in the colours of a filled control. The ring of a focused control is the page's (`.tl-page :focus-visible`), so none is asked for here, and only the text and its fill fade:
@@ -19,6 +20,9 @@ const CHOSEN = "border-[var(--tl-solid-bg)] bg-[var(--tl-solid-bg)] text-[var(--
 const YEAR_OF_CHOSEN = "border-[var(--tl-fg)] bg-[var(--tl-well)] text-[var(--tl-fg)]";
 // A month that holds nothing is plain words in the quiet colour, which is legible on the panel where an opacity over the ink would not be. It has no line and no hover.
 const EMPTY = "cursor-not-allowed border-transparent text-[var(--tl-muted)]";
+// A step to the month before or after the open one: the page's pill, with less room at its sides than a button of words has, since a chevron and a month are all that is in it. A step that cannot be
+// taken says so with its cursor.
+const STEP = "tl-pill-button px-3 disabled:cursor-not-allowed";
 
 /** "2025-11" → "2025/11", for the compact step buttons. */
 const short = (month: string) => month.replace("-", "/");
@@ -175,7 +179,7 @@ export default function ArchiveNavigator({
           aria-label="更早的月份"
           disabled={!older || loading}
           onClick={() => older && onSelect(older)}
-          className="tl-pill-button px-3 disabled:cursor-not-allowed"
+          className={STEP}
         >
           <ChevronLeft size={14} strokeWidth={2.4} aria-hidden="true" />
           {older ? <NumberText text={short(older)} /> : <span>—</span>}
@@ -195,7 +199,7 @@ export default function ArchiveNavigator({
           aria-label="更新的月份"
           disabled={!newer || loading}
           onClick={() => newer && onSelect(newer)}
-          className="tl-pill-button px-3 disabled:cursor-not-allowed"
+          className={STEP}
         >
           {newer ? <NumberText text={short(newer)} /> : <span>—</span>}
           <ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" />
@@ -204,7 +208,7 @@ export default function ArchiveNavigator({
 
       {error && (
         <div className="mt-3 text-center">
-          <button type="button" onClick={onRetry} className="tl-pill-button px-5">
+          <button type="button" onClick={onRetry} className={PILL}>
             重新載入這個月
           </button>
         </div>

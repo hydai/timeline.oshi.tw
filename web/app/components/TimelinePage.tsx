@@ -45,6 +45,7 @@ import { LooksContext } from "./LooksContext";
 import { lookVars, NEUTRAL_PALETTE, ownPalette } from "./look";
 import NightBackground from "./recap/NightBackground";
 import { paletteVars } from "./recap/surfaces";
+import { NOTE, PILL, QUIET_LINE } from "./recipes";
 import { timelineFontFace } from "./timelineFont";
 import { useShareLink } from "./useShareLink";
 import { useTimelineUrl } from "./useTimelineUrl";
@@ -69,14 +70,6 @@ const NO_FACES: BannerFace[] = [];
 
 /** How many of those who are live the button of the picker shows a face of. */
 const PICKER_FACES = 3;
-
-/**
- * A note of the page (site redesign §7.9): a message in a panel with the block of a card behind it, in the quiet colour, which is legible on the card in every look. The panel's
- * rules are in no layer, so what is put beside these classes is room and layout, and its words are the ones that the old boxes had.
- */
-const NOTE = "tl-panel tl-block text-center text-[14px] text-balance text-[var(--tl-muted)]";
-/** A button in a note, under history or after a section: the page's pill, with the room that its words need. */
-const PILL = "tl-pill-button px-5";
 
 /**
  * `recapIndex` is the published recaps as the build knew them, which a page is given thinned to what its entry point reads (lib/recap/entries.ts).
@@ -652,7 +645,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                     />
                   </UnderBigCard>
                 ) : (
-                  <p className="text-[14px] text-balance text-[var(--tl-muted)]">現在沒有人在播</p>
+                  <p className={QUIET_LINE}>現在沒有人在播</p>
                 )}
               </RailSection>
             )}
@@ -664,7 +657,7 @@ function TimelineContent({ snap, archiveIndex, error, archiveError, nowMs, load,
                 aside={!home && forward.scheduledCount > 0 ? <CountSticker count={forward.scheduledCount} page={cardPage} /> : undefined}
               >
                 {selectedKind === null && aheadItems.length === 0 && aheadUndated.length === 0 ? (
-                  <p className="text-[14px] text-balance text-[var(--tl-muted)]">還沒有排定的直播</p>
+                  <p className={QUIET_LINE}>還沒有排定的直播</p>
                 ) : (
                   <UnderBigCard big={bigAhead} nowMs={nowMs} rest={aheadRail.length + aheadUndated.length}>
                     <Timeline
