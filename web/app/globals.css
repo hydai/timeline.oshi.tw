@@ -614,7 +614,7 @@ body:has(.tl-type) {
 
 html.dark .tl-page[data-look="house"] {
   --tl-bg: #0B0818;
-  --tl-dots: transparent;
+  --tl-dots: rgba(255, 255, 255, 0.07);
   --tl-fg: #FFFFFF;
   --tl-muted: rgba(255, 255, 255, 0.72);
   --tl-line: rgba(255, 255, 255, 0.14);
@@ -668,13 +668,29 @@ html.dark .tl-page[data-look="vtuber"] {
 
 /* The page: its paper, a screen high at least, in a stacking context of its own, so that the night that stands fixed behind it in the house look
    (NightBackground, shown by the dark theme only) is in front of the paper and behind everything that is drawn on the page, whatever is stacked
-   outside it. The dots are 3 px across every 18 px, as on the paper of a recap. */
+   outside it. The dots are 3 px across every 18 px, as on the paper of a recap. In dark the night covers the house's paper, and the next rule draws
+   its dots again, over the night. */
 .tl-page {
   position: relative;
   isolation: isolate;
   min-height: 100dvh;
   color: var(--tl-fg);
   background-color: var(--tl-bg);
+  background-image: radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* The dots of the house look in dark (site redesign §5.2 and §7.1). Every page in the house look, which is the home page, a group, a search and a VTuber
+   that the build has no colour for, has the night in dark (TimelinePage), and the night covers the paper, dots and all, so they are drawn once more, on a
+   layer in front of the night, white at 7% as on a VTuber's page in dark. The layer is as tall as the page, so that the dots go by as the page scrolls
+   while the night and its stars stay where they are, and it stands behind everything that is drawn on the page: the night is at -10, and nothing else on
+   the page stands behind what is drawn on it. A VTuber's look has no night, and its dots are on the paper, where nothing covers them, as are the house's
+   in light: a layer there would draw each dot twice. */
+html.dark .tl-page[data-look="house"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -5;
   background-image: radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px);
   background-size: 18px 18px;
 }
