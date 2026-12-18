@@ -36,7 +36,7 @@ describe("the tokens of a look, in globals.css", () => {
     });
     expect(customPropertiesOf(HOUSE_DARK)).toEqual({
       "--tl-bg": "#0B0818",
-      "--tl-dots": "transparent",
+      "--tl-dots": "rgba(255, 255, 255, 0.07)",
       "--tl-fg": "#FFFFFF",
       "--tl-muted": "rgba(255, 255, 255, 0.72)",
       "--tl-line": "rgba(255, 255, 255, 0.14)",
@@ -108,6 +108,28 @@ describe("the page's paper, in globals.css", () => {
     expect(propertyOf(".tl-page", "background-color")).toBe("var(--tl-bg)");
     expect(propertyOf(".tl-page", "background-image")).toBe("radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px)");
     expect(propertyOf(".tl-page", "background-size")).toBe("18px 18px");
+  });
+
+  // Every page in the house look, which is the home page, a group, a search and a VTuber that the build has no colour for, has the night in dark
+  // (TimelinePage). The night stands fixed in front of the paper and covers it, dots and all, so the dots are drawn once more, on a layer over the night.
+  // The layer is as tall as the page, so that the dots go by as the page scrolls while the night and its stars stay where they are, and it stands behind
+  // everything that is drawn on the page. The night is at -10 (page.test.tsx), and nothing else on the page stands behind what is drawn on it.
+  it("draws the paper's dots over the night of the house look in dark, as tall as the page and behind everything that is drawn on it", () => {
+    const layer = `${HOUSE_DARK}::before`;
+    expect(propertyOf(layer, "content")).toBe('""');
+    expect(propertyOf(layer, "position")).toBe("absolute");
+    expect(propertyOf(layer, "inset")).toBe("0");
+    expect(propertyOf(layer, "background-image")).toBe("radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px)");
+    expect(propertyOf(layer, "background-size")).toBe("18px 18px");
+    const depth = Number(propertyOf(layer, "z-index"));
+    expect(depth, "in front of the night").toBeGreaterThan(-10);
+    expect(depth, "behind what is drawn on the page").toBeLessThan(0);
+  });
+
+  // A VTuber's look has no night: its dots are on the paper, where nothing covers them, as are the house's in light, so a layer there would draw each
+  // dot twice, and white at 7% drawn twice is a brighter dot than a VTuber's page has in dark.
+  it("draws the dots over the night in the house look in dark only", () => {
+    expect(selectorsContaining("::before").filter((selector) => selector.includes(".tl-page"))).toEqual([`${HOUSE_DARK}::before`]);
   });
 
   // The night behind the house's page is the recap's, and the recap's rule gives it DM Sans, which nothing on the page draws with. WebKit fetches the file of a web font for any element that is
