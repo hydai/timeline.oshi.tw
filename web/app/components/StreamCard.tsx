@@ -63,7 +63,10 @@ function Thumbnail({ src, live, channel }: { src: string | null; live: boolean; 
   return (
     <span className="relative block h-[59px] w-[104px] flex-none overflow-hidden rounded-[10px] bg-recap-soft sm:h-[99px] sm:w-[176px] sm:rounded-xl">
       {src && !failed ? (
-        <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+        // YouTube's hqdefault.jpg is 4:3, with a black band over and under a 16:9 video's picture. `object-cover` crops nearly all of them away, but the row at the
+        // box's edge still takes some of their black, a dark hairline along the top or the bottom. Scaled by 1.03 the picture showed none in Chromium or WebKit
+        // (cards.test.tsx says how it was tried); the box cuts what the scale adds, at its rounded corners too.
+        <img src={src} alt="" loading="lazy" className="h-full w-full object-cover scale-[1.03]" onError={() => setFailed(true)} />
       ) : (
         <ThumbnailFallback channel={channel} />
       )}

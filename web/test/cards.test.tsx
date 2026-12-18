@@ -315,6 +315,17 @@ describe("StreamCard", () => {
     expect(container.querySelector('img[src="https://example.test/t.jpg"]')).toBeNull();
   });
 
+  // YouTube's hqdefault.jpg is 480 by 360, and a 16:9 video's has a black band of 45 rows over its picture and one under it. `object-cover` crops nearly all of
+  // them away, but the row at the box's edge still takes some of their black: a dark hairline along the top or the bottom of the thumbnail. Scaled by 1.03, the
+  // picture showed none in Chromium or WebKit, at 2 and 3 device pixels to the CSS pixel, with the box moved by quarters of a device pixel; at 1.02 a band still
+  // showed in the 104 by 59 box. The box's overflow and its rounded corners cut what the scale adds. jsdom lays nothing out, so this pins the classes.
+  it("scales the thumbnail a little in its box, so that a letterboxed picture leaves no dark edge", () => {
+    const { container } = inLooks(<StreamCard kind="upcoming" page="home" nowMs={NOW} channel={c01} stream={stream({ scheduledStart: IN_HALF_AN_HOUR, thumbnail: "https://example.test/t.jpg" })} />);
+    const picture = container.querySelector('img[src="https://example.test/t.jpg"]')!;
+    expect(picture).toHaveClass("scale-[1.03]", "object-cover");
+    expect(picture.parentElement).toHaveClass("overflow-hidden");
+  });
+
   it("sets the title and the Twitch category in the font of the data, which breaks where it must", () => {
     inLooks(<StreamCard kind="upcoming" page="home" nowMs={NOW} channel={c01}
       stream={stream({ platform: "twitch", videoId: "twitch:2", title: "一整串沒有空格的標題", categoryName: "Just Chatting", scheduledStart: IN_HALF_AN_HOUR })} />);

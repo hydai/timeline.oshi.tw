@@ -112,6 +112,11 @@ html {
   --rail: #DDE3EC;
 
   --font-primary: var(--font-dm-sans), "DM Sans", sans-serif;
+
+  /* The fonts of the system, written once. What comes from the data is set in them (`.tl-data`), and so are <html> and <body> on a page that has
+     `.tl-type`, so the property is on the root element: <html> is outside `.tl-type` and could not read it from there. `.tl-type` and the numbers
+     keep their own lists, which start with the Huninn subset or with Nunito and have no -apple-system. */
+  --tl-system-font: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
 
 /* The recap pages are always the night (UI §7.2, §11), so their root carries the dark tokens as well:
@@ -553,13 +558,13 @@ body {
    is outside the root inherits that. The pages that have no such root, the recap's and the not-found page, keep DM Sans. */
 html:has(.tl-type),
 body:has(.tl-type) {
-  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-family: var(--tl-system-font);
 }
 
 /* What comes from the data, the title of a stream or a Twitch category, is not the site's own word: it stays in the font of the system, and it
    breaks wherever it must, since a title may be a run of characters with no space in it that `keep-all` would run out of its card. */
 .tl-data {
-  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-family: var(--tl-system-font);
   word-break: normal;
   overflow-wrap: anywhere;
 }

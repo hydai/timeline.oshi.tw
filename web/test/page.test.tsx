@@ -1,4 +1,5 @@
-import "./next-navigation";
+import { applyUrlsLikeNext } from "./next-navigation";
+import { isDeepStrictEqual } from "node:util";
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -40,6 +41,8 @@ const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
  * rail drops finished streams from previous days.
  */
 const todayTaipei = () => `${taipeiDayKey(new Date().toISOString())}T02:00:00Z`;
+/** Holds the clock that the page reads (`Date.now`) at `iso`, until the `afterEach` above puts it back. */
+const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
 
 /**
  * The paragraph whose text, all of it, is `text`. A sentence with a number in it is set in several spans, so that no one text node holds the whole of it
@@ -316,6 +319,10 @@ describe("Home page", () => {
       // The roles of the page are the house's, so that what is painted in the base has a colour.
       expect(root.style.getPropertyValue("--recap-base")).toBe("#6B6375");
       expect(root.style.getPropertyValue("--recap-light")).toBe("#F7F5F2");
+      // The house's count colours are set by globals.css, and a VTuber's root writes its own on itself as variables. On the house's root such a variable would beat the rule that sets the house's.
+      const style = root.getAttribute("style") ?? "";
+      expect(style).toContain("--recap-base");
+      expect(style).not.toMatch(/--tl-count-/);
       await waitFor(() => expect(pickerTrigger()).toBeInTheDocument());
     });
 
@@ -488,7 +495,6 @@ describe("Home page", () => {
   // Tuesday 2026-12-15 at 20:30 in Taipei, so that the day and the month a test names are what they get whenever the suite runs, and every time below is
   // written in Taipei's. The numbers come from the snapshot and from the archive's file for this month, which the page asks for itself.
   describe("a VTuber's page", () => {
-    const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
     const INDEX_URL = archiveIndexUrl(SNAPSHOT_URL);
     const monthUrl = (month: string) => archiveMonthUrl(INDEX_URL, month);
     const THIS_MONTH = "2026-12";
@@ -576,6 +582,9 @@ describe("Home page", () => {
     ]);
     const daysTile = () => screen.getByText(/有開台/).closest(".tl-panel")!;
     const careerTile = () => screen.getByText(/出道到現在/).closest(".tl-panel")!;
+    /** The holo card's frame, and the place that it holds under the picture for the debut month, which is the one paragraph of it that is hidden from a screen reader. */
+    const holo = () => document.querySelector<HTMLElement>(".tl-holo")!;
+    const debutPlace = () => holo().querySelector("p[aria-hidden='true']");
     const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     it("opens on the name card, the numbers and the status, in the order of the page", async () => {
@@ -680,7 +689,14 @@ describe("Home page", () => {
     });
 
     it("counts the numbers of the VTuber who is chosen, and those of the next one when another is chosen", async () => {
-      serve();
+      // The index counts the stream of c02 that this month's file has, as the archive's would.
+      const counted = archiveIndex();
+      serve(undefined, undefined, json({
+        ...counted,
+        months: counted.months.map((month) => month.month === THIS_MONTH
+          ? { ...month, streams: 2, by_channel: { ...month.by_channel, c02: { streams: 1, milestones: 0 } } }
+          : month),
+      }));
       await open();
       await waitFor(() => expect(tiles()[1]).toEqual(["2", "場", "接下來"]));
 
@@ -768,6 +784,86 @@ describe("Home page", () => {
       expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
     });
 
+    // An index that counts by channel says which VTuber has streams in which month's file, so a month that it counts no stream of theirs in has no day of theirs to count: the file is not asked for.
+    it("does not read this month's archive when the index counts no stream of the VTuber in it, and counts the days from the snapshot", async () => {
+      const fetchMock = serve();
+      await open("/?channel=c02", "c02");
+
+      // The index counts c01's streams only. The 10th and today are c02's, from the snapshot; the file has a stream of theirs on the 2nd as well, and it is not read, so that day is not counted.
+      await waitFor(() => expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]));
+      await settle();
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
+    });
+
+    // The archive can take a stream out of a month. Once what the page has is no longer fresh, it asks for the index and this month's file again, and the file may
+    // be the slower to come. An index that counts no stream of the VTuber in this month any more is not outdone by the file that the page held before it: the file
+    // is not waited for then, so the days are the snapshot's, and no day of the old file is counted.
+    it("stops counting the days of this month's file once a fresh index counts no stream of the VTuber in it", async () => {
+      const counted = archiveIndex();
+      const taken = { ...counted, months: counted.months.map((month) => month.month === THIS_MONTH ? { ...month, by_channel: { c02: { streams: 1, milestones: 0 } } } : month) };
+      const theirs = { ...finished("別人月初的直播", "02"), channelId: "c02" };
+      let index: object = counted;
+      let december: () => Response | Promise<Response> = json(monthFile(THIS_MONTH, [finished("月初的直播", "01"), finished("月初第三天的直播", "03"), theirs]));
+      const fetchMock = serve({ [THIS_MONTH]: () => december(), "2026-11": november() }, undefined, () => json(index)());
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      try {
+        // History is on November, so the numbers are what reads December's file.
+        await open("/?channel=c01&month=2026-11");
+        // The 1st and the 3rd from the file, the 9th and today from the snapshot.
+        await waitFor(() => expect(tiles()[0]).toEqual(["4", "天", "12 月有開台"]));
+
+        // c01's streams of December are taken out. The index that says so comes at once, and the file that says so is held until the index has been read.
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        onTestFinished(() => release());
+        index = taken;
+        december = () => gate.then(() => json(monthFile(THIS_MONTH, [theirs]))());
+        clockAt("2026-12-15T20:36:00+08:00");
+        await act(async () => { vi.advanceTimersByTime(60_000); });
+        await waitFor(() => expect(requestsFor(fetchMock, INDEX_URL)).toBe(2));
+        await settle();
+        await act(async () => { release(); });
+        await settle();
+
+        // The 9th and today, from the snapshot.
+        expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // The index counts a VTuber's milestones in a month as it counts their streams, and a milestone is no day of theirs: a month in which it counts only a milestone of theirs has nothing for the days.
+    it("does not read this month's archive when the index counts only a milestone of the VTuber in it", async () => {
+      const counted = archiveIndex();
+      const served = {
+        ...counted,
+        months: counted.months.map((month) => month.month === THIS_MONTH
+          ? { ...month, milestones: 1, by_channel: { ...month.by_channel, c02: { streams: 0, milestones: 1 } } }
+          : month),
+      };
+      const fetchMock = serve(undefined, undefined, json(served));
+      // The type is 直播中, so that history, which would read the file for the milestone, is not on this month.
+      await open("/?channel=c02&type=live", "c02");
+
+      await waitFor(() => expect(tiles()[0]).toEqual(["2", "天", "12 月有開台"]));
+      await settle();
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(0);
+    });
+
+    // Counts that are not there, or that do not add up to the months' totals, say nothing of a VTuber. The page takes such an index for one without `facets` (a month of it may still carry
+    // its counts), and the file is read whenever the index lists the month.
+    it.each([
+      ["the index does not count by channel", () => ({ ...archiveIndex(), facets: undefined })],
+      ["the counts of the index by channel do not add up", () => ({ ...archiveIndex(), months: archiveIndex().months.map((month) => ({ ...month, streams: month.streams + 1 })) })],
+    ])("still reads this month's archive when %s", async (_, served) => {
+      const fetchMock = serve(undefined, undefined, json(served()));
+      await open("/?channel=c02", "c02");
+
+      // The 2nd, from the file that was read, and the 10th and today from the snapshot.
+      await waitFor(() => expect(tiles()[0]).toEqual(["3", "天", "12 月有開台"]));
+      expect(requestsFor(fetchMock, monthUrl(THIS_MONTH))).toBe(1);
+    });
+
     // The debut month is in the archive's index, and the index and the snapshot are read side by side, so the snapshot may be the first to come. Until the index has
     // answered it is not known whether a VTuber has a debut, so the row does not have two tiles that become three: the third is held, as the days' is.
     it("holds a third place for the years since the debut until the archive's index has answered, and fills it in then", async () => {
@@ -794,7 +890,8 @@ describe("Home page", () => {
       expect(careerTile().parentElement).toHaveClass("grid-cols-3");
 
       await act(async () => { release(); });
-      await waitFor(() => expect(tiles()).toEqual([["3", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+      // Their days are the 10th and today, the snapshot's: the index counts no stream of theirs in this month, so the file is not read.
+      await waitFor(() => expect(tiles()).toEqual([["2", "天", "12 月有開台"], ["1", "場", "接下來"]]));
       expect(screen.queryByText(/出道到現在/)).not.toBeInTheDocument();
       expect(daysTile().parentElement).toHaveClass("grid-cols-2");
     });
@@ -808,6 +905,48 @@ describe("Home page", () => {
       // Neither a number counted from what the page has nor a tile that is left out: what the index would have told is not known.
       expect(tiles()).toEqual([[null, null, "12 月有開台"], ["2", "場", "接下來"], [null, null, "出道到現在"]]);
       expect(careerTile().querySelector(".sr-only")).toHaveTextContent("讀取中");
+    });
+
+    // The debut month is written at the foot of the holo card, in the frame of the picture, and it too comes with the archive's index. A line that is drawn when the
+    // index answers makes the frame a line taller then, which the eye sees as the picture jumping, so its place is held as the third tile's is.
+    it("holds the place of the debut month under the picture until the archive's index has answered, and writes it then", async () => {
+      const release = serveIndexLater();
+      await open();
+
+      // Nothing says yet whether there is a debut, so there is a place and no word.
+      await waitFor(() => expect(debutPlace()).not.toBeNull());
+      expect(holo()).not.toHaveTextContent("出道");
+
+      await act(async () => { release(); });
+      await waitFor(() => expect(holo()).toHaveTextContent("2021.08 出道"));
+      expect(debutPlace()).toBeNull();
+    });
+
+    it("keeps the place of the debut month when the archive's index cannot be read", async () => {
+      const fetchMock = serve(undefined, undefined, status(500));
+      await open();
+
+      await waitFor(() => expect(requestsFor(fetchMock, INDEX_URL)).toBe(1));
+      await settle();
+      // What the index would have said is not known for good: the place stays, and no month is written that is not known.
+      expect(debutPlace()).not.toBeNull();
+      expect(holo()).not.toHaveTextContent("出道");
+    });
+
+    it("leaves neither the line nor its place for a VTuber with no debut month", async () => {
+      const release = serveIndexLater();
+      await open("/?channel=c02", "c02");
+
+      // Until the index has answered, nothing says that c02 has no debut, so the place is held for them as for any VTuber.
+      await waitFor(() => expect(debutPlace()).not.toBeNull());
+
+      await act(async () => { release(); });
+      // c02 has no milestone in the archive: the row is two tiles then, and the card has no line and no place for one, only the picture. Their days are the snapshot's, as the
+      // index counts no stream of theirs in this month.
+      await waitFor(() => expect(tiles()).toEqual([["2", "天", "12 月有開台"], ["1", "場", "接下來"]]));
+      expect(debutPlace()).toBeNull();
+      expect(holo()).not.toHaveTextContent("出道");
+      expect(holo().children).toHaveLength(1);
     });
   });
 
@@ -1028,7 +1167,6 @@ describe("Home page", () => {
   // The sections of the rail (site redesign §8): what is live, what is ahead, and history. The clock is the moment of the mockups, Tuesday 2026-12-15 at
   // 20:30 in Taipei, so that the day a test names is the day it gets whenever the suite runs, and every time below is written in Taipei's.
   describe("the sections of the rail", () => {
-    const clockAt = (iso: string) => vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso));
     const company = { group: "測試用團體" };
     const channels = { c01: channel("c01", company), c02: channel("c02", company), c03: channel("c03") };
     const snapshotOf = (parts: Partial<Snapshot>): Snapshot => ({
@@ -1063,7 +1201,7 @@ describe("Home page", () => {
       expect(titles(live)).toEqual(["最晚開的直播", "中間開的直播", "最早開的直播"]);
       // Each row says when its stream began, and the heading says how many are live.
       expect(within(live).getAllByText(/^\d\d:\d\d$/).map((clock) => clock.textContent)).toEqual(["20:04", "19:10", "18:26"]);
-      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播3");
+      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播3場");
       expect(within(live).getByText("3")).toHaveClass("tl-num-big");
       // What is live is live now, so no day is written on it.
       expect(stickers(live)).toEqual([]);
@@ -1227,7 +1365,7 @@ describe("Home page", () => {
       // Not live, so there is no 正在直播.
       expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
       // The sticker counts the scheduled streams: not the milestone, and not the stream with no time.
-      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來2");
+      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來2場");
       expect(ahead.querySelector(".tl-num-big")).toHaveClass("bg-recap-base", "text-recap-on-base");
       // Everything is listed, later days too, and the streams with no time last. The first stream is the big card and is off the rail, so today, which it was the only
       // stream of, has no sticker of its own there.
@@ -1267,7 +1405,7 @@ describe("Home page", () => {
       // It is the first thing in the section, under the heading, which counts both of the VTuber's streams. The other is on the rail after it, in a card of
       // its own, and neither is drawn twice.
       expect(live.querySelector("h2")!.nextElementSibling).toBe(big);
-      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2");
+      expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2場");
       expect(railTitles(live)).toEqual(["早開的直播"]);
       expect(big.compareDocumentPosition(live.querySelector(".tl-card-live")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.getAllByText("晚開的直播")).toHaveLength(1);
@@ -1302,14 +1440,14 @@ describe("Home page", () => {
       expect(within(big).getByRole("link", { name: "先去等" })).toHaveAttribute("href", "https://example.test/c01");
       expect(ahead.querySelector("h2")!.nextElementSibling).toBe(big);
       // The heading counts it with the others. It is off the rail: drawn once, and today, which it was the only stream of, has no sticker of its own there.
-      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來3");
+      expect(within(ahead).getByRole("heading")).toHaveAccessibleName("接下來3場");
       expect(screen.getAllByText("今晚的直播")).toHaveLength(1);
       expect(railTitles(ahead)).toEqual(["明晚的直播", "下週的直播"]);
       expect(stickers(ahead)).toEqual(["明天", "12/22"]);
       expect(screen.queryByText("別人的直播")).not.toBeInTheDocument();
     });
 
-    it("has no big card on the home page or in 已完成", async () => {
+    it("has no big card on the home page, in 已完成 or in 里程碑", async () => {
       clockAt("2026-12-15T20:30:00+08:00");
       const finished = listed("c01", { title: "播完的直播", actualStart: "2026-12-15T18:00:00+08:00", actualEnd: "2026-12-15T19:00:00+08:00" });
       const snapshot = snapshotOf({
@@ -1340,6 +1478,16 @@ describe("Home page", () => {
       const over = render(<Home />);
       expect(await screen.findByText("播完的直播")).toBeInTheDocument();
       expect(over.container.querySelector(".tl-card-big")).toBeNull();
+      expect(screen.queryByText("正在播的直播")).not.toBeInTheDocument();
+      expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
+      over.unmount();
+
+      // 里程碑 lists milestones, and a VTuber's page in it has neither 正在直播 nor 接下來. The name card comes with the snapshot, which has the VTuber's live stream and the one to come, so once it is
+      // drawn the two are left out because the view has no place for them, and not because they have not come yet.
+      window.history.replaceState(null, "", "/?channel=c01&type=milestone");
+      const milestones = render(<Home />);
+      await nameCardHeading("c01");
+      expect(milestones.container.querySelector(".tl-card-big")).toBeNull();
       expect(screen.queryByText("正在播的直播")).not.toBeInTheDocument();
       expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
     });
@@ -1515,6 +1663,50 @@ describe("Home page", () => {
       expect(screen.queryByText("晚上的直播")).not.toBeInTheDocument();
     });
 
+    // 正在直播 is for 全部 and 直播中: in the other types the home page has no such section, not even its sentence that nobody is live. Somebody is live here, so it is the type that leaves the
+    // section out, and not a world with nobody on air. The filter's buttons are drawn with the data: once the chosen one is pressed, the page has what its sections are made of.
+    const TYPES_WITHOUT_LIVE = [["已完成", "recent", "已完成直播"], ["里程碑", "milestone", "重要里程碑"], ["預定", "upcoming", "預定直播"]] as const;
+
+    it.each(TYPES_WITHOUT_LIVE)("lists no 正在直播 on the home page in %s", async (_, type, button) => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c02", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", `/?type=${type}`);
+      render(<Home />);
+
+      await screen.findByRole("button", { name: button, pressed: true });
+      expect(screen.queryByRole("region", { name: /正在直播/ })).not.toBeInTheDocument();
+      expect(screen.queryByText("現在沒有人在播")).not.toBeInTheDocument();
+    });
+
+    // 接下來 is for 全部 and 預定, as 正在直播 is for 全部 and 直播中: 已完成 and 里程碑 list history, and the page has no section of what is ahead there, on the home page or on a VTuber's page. A stream is
+    // to come in this world, so it is the type that leaves the section out, and not a world with nothing scheduled.
+    const TYPES_WITHOUT_AHEAD = [["已完成", "recent", "已完成直播"], ["里程碑", "milestone", "重要里程碑"]] as const;
+
+    it.each(TYPES_WITHOUT_AHEAD)("lists no 接下來 in %s, on the home page or on a VTuber's page", async (_, type, button) => {
+      clockAt("2026-12-15T20:30:00+08:00");
+      stubSnapshot(snapshotOf({
+        live: [listed("c01", { title: "正在播的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+        upcoming: [listed("c01", { title: "晚上的直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+      }));
+      window.history.replaceState(null, "", `/?type=${type}`);
+      const homePage = render(<Home />);
+
+      await screen.findByRole("button", { name: button, pressed: true });
+      expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
+      homePage.unmount();
+
+      localStorage.clear();
+      window.history.replaceState(null, "", `/?channel=c01&type=${type}`);
+      render(<Home />);
+
+      await nameCardHeading("c01");
+      await screen.findByRole("button", { name: button, pressed: true });
+      expect(screen.queryByRole("region", { name: /接下來/ })).not.toBeInTheDocument();
+    });
+
     it("moves today's milestone from history to 接下來", async () => {
       // At 07:30 in Taipei it is still the day before in UTC, which is not today's.
       clockAt("2026-12-15T07:30:00+08:00");
@@ -1558,7 +1750,7 @@ describe("Home page", () => {
 
         const live = await screen.findByRole("region", { name: /正在直播/ });
         expect(titles(live)).toEqual(["還在播的直播", "要結束的直播"]);
-        expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2");
+        expect(within(live).getByRole("heading")).toHaveAccessibleName("正在直播2場");
 
         // A minute on, the next snapshot has the stream among the finished ones.
         snapshot = snapshotOf({
@@ -1570,7 +1762,7 @@ describe("Home page", () => {
         await act(async () => { vi.advanceTimersByTime(60_000); });
 
         await waitFor(() => expect(titles(screen.getByRole("region", { name: /正在直播/ }))).toEqual(["還在播的直播"]));
-        expect(screen.getByRole("region", { name: /正在直播/ })).toHaveAccessibleName("正在直播1");
+        expect(screen.getByRole("region", { name: /正在直播/ })).toHaveAccessibleName("正在直播1場");
         // The finished stream is history now.
         expect(titles(await screen.findByRole("region", { name: /歷史紀錄/ }))).toEqual(["要結束的直播"]);
 
@@ -1662,6 +1854,21 @@ describe("Home page", () => {
         expect(screen.getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
       });
 
+      // The search of nothing but spaces is read as no search, and the group is still on: a group that finds nothing still gets the empty state, with the way out of the group.
+      it("answers a group that finds nothing with the empty state when the search is nothing but spaces", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({
+          live: [listed("c03", { title: "沒有團體的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+          upcoming: [listed("c03", { title: "沒有團體的晚上直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        }));
+        window.history.replaceState(null, "", `/?q=%20&group=${encodeURIComponent(company.group)}`);
+        render(<Home />);
+
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        noSections();
+        expect(screen.getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+      });
+
       it("answers a search in 預定 and in 直播中 the same way, with both ways out", async () => {
         clockAt("2026-12-15T20:30:00+08:00");
         stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
@@ -1680,6 +1887,47 @@ describe("Home page", () => {
         expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
         noSections();
         expect(screen.getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+      });
+
+      // 已完成 and 里程碑 list history, and neither 正在直播 nor 接下來 is in them. A search that finds nothing there is still answered by the empty state alone, with both ways out in it: the one that
+      // loosens the type and the one that loosens the search.
+      it("answers a search in 已完成 and in 里程碑 the same way, with both ways out", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({ live: [live], upcoming: [tonight] }));
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&type=recent");
+        const recent = render(<Home />);
+
+        const emptyRecent = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        expect(within(emptyRecent).getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(within(emptyRecent).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+        recent.unmount();
+
+        localStorage.clear();
+        window.history.replaceState(null, "", "/?q=zzzznotarealname&type=milestone");
+        render(<Home />);
+
+        const emptyMilestone = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        expect(within(emptyMilestone).getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(within(emptyMilestone).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+      });
+
+      // 直播中 lists 正在直播 and nothing else, so a group with nobody on air in it is answered by the empty state in the section's place, with both ways out in it.
+      it("answers a group in 直播中 the same way, with both ways out", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        // The only streams are c03's, which is in no group, so the group has nothing to list.
+        stubSnapshot(snapshotOf({
+          live: [listed("c03", { title: "沒有團體的直播", actualStart: "2026-12-15T20:04:00+08:00" })],
+          upcoming: [listed("c03", { title: "沒有團體的晚上直播", scheduledStart: "2026-12-15T21:00:00+08:00" })],
+        }));
+        window.history.replaceState(null, "", `/?group=${encodeURIComponent(company.group)}&type=live`);
+        render(<Home />);
+
+        const empty = (await screen.findByText("目前沒有符合的直播動態")).closest("[role='status']") as HTMLElement;
+        noSections();
+        expect(within(empty).getByRole("button", { name: "改看全部類型" })).toBeInTheDocument();
+        expect(within(empty).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
       });
 
       // The footer of history says, for the kind that is on, that the archive has nothing in it: one sentence each for 全部, 已完成 and 里程碑. Under a search that finds nothing the archive of the
@@ -1760,6 +2008,21 @@ describe("Home page", () => {
         const nobody = await screen.findByRole("region", { name: "正在直播" });
         expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
         expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+      });
+
+      // A search of nothing but spaces is no search either: the filters trim it, so it narrows nothing, and the page does not take an empty world for a search that found nothing.
+      // The box of history under the sections has nothing to list in this world, with a search or without one, and says so; what it must not do is offer a way out of a search that is not on.
+      it("leaves an empty world as it was when the search is nothing but spaces", async () => {
+        clockAt("2026-12-15T20:30:00+08:00");
+        stubSnapshot(snapshotOf({}));
+        window.history.replaceState(null, "", "/?q=%20%20");
+        render(<Home />);
+
+        const nobody = await screen.findByRole("region", { name: "正在直播" });
+        expect(within(nobody).getByText("現在沒有人在播")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "接下來" })).getByText("還沒有排定的直播")).toBeInTheDocument();
+        expect(await screen.findByText("目前沒有符合的直播動態")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "改看所有 VTuber" })).not.toBeInTheDocument();
       });
 
       // A VTuber's page is no search and no group: with nothing to list there, 接下來 still says so, as it did.
@@ -2370,6 +2633,140 @@ describe("Home page", () => {
     // It has that margin and no other: a second one, of another side or of a variant or in a style, would add to the room or take from it.
     expect(box.className.split(/\s+/).filter((token) => token.includes("scroll-m"))).toEqual(["scroll-mt-[var(--tl-bar-room)]"]);
     expect(box.getAttribute("style") ?? "").not.toMatch(/scroll-m/);
+  });
+
+  // 「看更早的 …」 lands the box of the history once the month that it goes to is drawn in it. While the month is read the box holds one line that says so, and the page is that much
+  // shorter: a smooth scroll that set off then would stop at the foot of the short page, and not every engine carries it on when the month comes in.
+  describe("the landing of the box of the history", () => {
+    const JUNE_URL = archiveMonthUrl(archiveIndexUrl(SNAPSHOT_URL), "2026-06");
+    /**
+     * Watches the page's calls of `scrollIntoView` from now on. `landings` gives the elements that the landings among them were made on, in order: a landing is the smooth scroll that
+     * brings an element's top in, and the jump of a filter change is not smooth.
+     */
+    const watchScrolls = () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      const landings = () => scroll.mock.calls.flatMap((call, at) => (
+        isDeepStrictEqual(call, [{ behavior: "smooth", block: "start" }]) ? [scroll.mock.contexts[at] as Element] : []));
+      return { scroll, landings };
+    };
+    /**
+     * Holds every read of June's file from now on, until `answer` gives it June's file as `stubArchive` has it or `fail` gives it a 500. What is still held is let go when the test ends,
+     * whatever its end: the page keeps a request that is still out for the next test to share.
+     */
+    const holdJune = (fetchMock: ReturnType<typeof stubArchive>) => {
+      const served = fetchMock.getMockImplementation()!;
+      let answerWith!: (response: Response | Promise<Response>) => void;
+      const held = new Promise<Response>((resolve) => { answerWith = resolve; });
+      onTestFinished(() => answerWith(new Response("gone", { status: 503 })));
+      fetchMock.mockImplementation((input) => String(input) === JUNE_URL ? held : served(input));
+      return { answer: () => answerWith(served(JUNE_URL)), fail: () => answerWith(new Response("failed", { status: 500 })) };
+    };
+    const olderButton = () => screen.getByRole("button", { name: "看更早的 2026 年 6 月" });
+    /** Lets what the page has started run its course: a read that has been answered, and what the page does with it. */
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    it("waits for an earlier month that is still being read, and lands its box once the month is drawn", async () => {
+      const fetchMock = stubArchive();
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+      expect(landings()).toEqual([]);
+
+      await act(async () => june.answer());
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      expect(landings()).toHaveLength(1);
+      expect(landings()[0]).toContainElement(screen.getByText("六月封存直播"));
+    });
+
+    it("lands the box on the retry when the earlier month cannot be read", async () => {
+      const fetchMock = stubArchive();
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+      expect(landings()).toEqual([]);
+
+      // The retry is in the footer of the history, and the footer is in the box.
+      await act(async () => june.fail());
+      await waitFor(() => expect(screen.getByRole("button", { name: "重新載入這個月" })).toBeInTheDocument());
+      expect(landings()).toHaveLength(1);
+      expect(landings()[0]).toContainElement(screen.getByRole("button", { name: "重新載入這個月" }));
+    });
+
+    // Under Next's own router the address that the button pushes is drawn in a later render than anything else that the press sets, as on the site. A failure of the month on screen
+    // that is still there when the earlier month's address comes in would land the box at once, and a render that the press brings with the old address would drop the landing.
+    it("waits for an earlier month after the month on screen could not be read, and lands its box once that month is drawn", async () => {
+      applyUrlsLikeNext();
+      const fetchMock = stubArchive();
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input) => String(input).endsWith("/archive/2026-07.json") ? new Response("failed", { status: 500 }) : served(input));
+      render(<Home />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "重新載入這個月" })).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      // June is asked for once its address has come in.
+      await waitFor(() => expect(monthRequests(fetchMock, "2026-06")).toBe(1));
+      expect(landings()).toEqual([]);
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+
+      await act(async () => june.answer());
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      expect(landings()).toHaveLength(1);
+      expect(landings()[0]).toContainElement(screen.getByText("六月封存直播"));
+    });
+
+    // On 已完成 the navigator goes to a month without a landing, so the page can have June before 「看更早的 …」 goes to it.
+    it("lands at once on an earlier month that the page already has", async () => {
+      const fetchMock = stubArchive();
+      window.history.replaceState(null, "", "/?type=recent");
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const { scroll, landings } = watchScrolls();
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 6 月" }));
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 7 月" }));
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      scroll.mockClear();
+      // From here on a read of June's file never comes back, so a landing that waited for one would never come.
+      holdJune(fetchMock);
+
+      await userEvent.click(olderButton());
+      expect(landings()).toHaveLength(1);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(landings()[0]).toContainElement(screen.getByText("六月封存直播"));
+    });
+
+    it("does not land when the reader has moved on before the month came", async () => {
+      const fetchMock = stubArchive();
+      window.history.replaceState(null, "", "/?type=recent");
+      render(<Home />);
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      const june = holdJune(fetchMock);
+      const { landings } = watchScrolls();
+
+      await userEvent.click(olderButton());
+      expect(screen.getByText("正在讀取歷史紀錄…")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 7 月" }));
+      await waitFor(() => expect(screen.getByText("七月封存直播")).toBeInTheDocument());
+      await act(async () => june.answer());
+      await settle();
+      expect(landings()).toEqual([]);
+
+      // The landing was dropped when the reader moved on, and not kept for later: opening June now, from the navigator, is no 「看更早的 …」, and the box is not landed on.
+      await userEvent.click(screen.getByRole("button", { name: "2026 年 6 月" }));
+      await waitFor(() => expect(screen.getByText("六月封存直播")).toBeInTheDocument());
+      await settle();
+      expect(landings()).toEqual([]);
+    });
   });
 
   it("lists a milestone that is far ahead on a VTuber's page, and opens no month for it", async () => {

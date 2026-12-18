@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import Timeline from "@/app/components/Timeline";
+import Timeline, { CountSticker } from "@/app/components/Timeline";
 import { LooksContext } from "@/app/components/LooksContext";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
 import { NO_LOOKS, type ChannelPalettes } from "@/lib/channel-looks";
@@ -9,8 +9,9 @@ import { BRIGHT, live, milestone, NOW, PASTEL, recent, upcoming } from "./fixtur
 
 // The rail of the timeline (site redesign §7.5 and §7.6): a row for each item, with its time at the left, a bead on the line, and the card; a sticker for
 // each day. jsdom lays nothing out and reads no stylesheet, so these tests pin what the rail writes into the DOM: the words, the classes that say what a
-// sticker is, the colour that a bead is given, and the line between the beads with the places where it stops. What the classes make of it is in
-// look-css.test.ts.
+// sticker is, the colour that a bead is given, and the line between the beads with the places where it stops. What the bead's and the sticker's classes
+// make of it is in look-css.test.ts; the line between the beads is drawn by Tailwind's utilities, which these tests pin. They pin the count sticker after
+// a section's heading (§7.4) too: the unit that it says to a screen reader, and the number alone that it shows.
 
 /** The rail is drawn inside the page's context, which has the palettes that the build listed. */
 const inLooks = (ui: ReactElement, palettes: ChannelPalettes = {}) => render(<LooksContext.Provider value={{ ...NO_LOOKS, palettes }}>{ui}</LooksContext.Provider>);
@@ -231,6 +232,9 @@ describe("Timeline", () => {
     const { container } = render(<Timeline items={[live("c01", "2026-12-15T20:04:00+08:00"), live("c02", "2026-12-15T19:00:00+08:00")]} nowMs={NOW} mode="live" page="home" />);
 
     const bar = container.querySelector<HTMLElement>(BAR)!;
+    // The bar is laid over its column and takes no room in it, which is what lets it go past the row: the column is the box that its offsets are measured from.
+    expect(bar).toHaveClass("absolute");
+    expect(bar.parentElement).toHaveClass("relative");
     // The bar runs from the top of its row to the gap below it, which the rows are set apart by: the stretches of a group read as one line.
     expect(bar).toHaveClass("top-0", "-bottom-3");
     expect(container.firstElementChild).toHaveClass("gap-3");
@@ -305,5 +309,20 @@ describe("Timeline", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe("CountSticker", () => {
+  it("says the unit of its count to a screen reader, and shows the number alone", () => {
+    const { container } = render(<CountSticker count={2} page="home" />);
+    const sticker = container.firstElementChild!;
+
+    // A reader hears 「2場」 and not a bare 「2」: both counts are of streams, the live ones and the scheduled ones.
+    expect(sticker.textContent).toBe("2場");
+    // The unit is in a span of its own that only a screen reader gets, so what is shown is the number alone: the text that the sticker holds itself is the number.
+    expect(sticker.querySelector(".sr-only")).toHaveTextContent("場");
+    expect([...sticker.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent)).toEqual(["2"]);
+    // A search by text reads that own text, so the sticker is still found by its number.
+    expect(screen.getByText("2")).toBe(sticker);
   });
 });

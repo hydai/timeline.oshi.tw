@@ -615,7 +615,7 @@ describe("the button of the VTuber picker", () => {
     ];
     expect(controls.length).toBeGreaterThan(6);
     for (const control of controls) {
-      expect(control.className).toMatch(/\bh-11\b/);
+      expect(control.className).toMatch(/(?<![\w-])h-11(?![\w-])/);
       // The ring that `.tl-page :focus-visible` draws is the only one: no control asks for another, and none fades it in (`transition-colors` moves `outline-color` too).
       expect(control.className).not.toMatch(/focus-visible|focus-within|ring-|outline-|\btransition-(?:colors|all)\b/);
     }

@@ -111,6 +111,16 @@ describe("BigStreamCard", () => {
     expect(container.querySelector('img[src="https://example.test/t.jpg"]')).toBeNull();
   });
 
+  // The box is 16:9, so `object-cover` crops away the black bands over and under the picture of YouTube's 4:3 hqdefault.jpg, but the row at the box's edge still
+  // takes some of their black: a dark hairline along the top or the bottom. The picture is scaled as a small card's is (cards.test.tsx), and the box's overflow and
+  // its rounded corners cut what the scale adds. jsdom lays nothing out, so this pins the classes.
+  it("scales the thumbnail a little in its box, so that a letterboxed picture leaves no dark edge", () => {
+    const { container } = inLooks(<BigStreamCard item={upcoming("c01", IN_HALF_AN_HOUR, { thumbnail: "https://example.test/t.jpg" })} nowMs={NOW} />);
+    const picture = container.querySelector('img[src="https://example.test/t.jpg"]')!;
+    expect(picture).toHaveClass("scale-[1.03]", "object-cover");
+    expect(picture.parentElement).toHaveClass("overflow-hidden");
+  });
+
   it("tries the picture of another stream afresh when the card is handed one, after a picture that failed", () => {
     const first = upcoming("c01", IN_HALF_AN_HOUR, { thumbnail: "https://example.test/first.jpg" });
     const { container, rerender } = inLooks(<BigStreamCard item={first} nowMs={NOW} />);
@@ -224,7 +234,7 @@ describe("BigStreamCard", () => {
     const button = screen.getByRole("link", { name: "去看直播" });
 
     // The title: 15 px on two lines as it was, and from 640 px 18 px on three, with no margin of its own, since the text's gap does that. Its lines are balanced at every width, so that a
-    // character or two does not stand alone on its last line: the column is narrow from 640 px (real titles did so, in 3 of 60 cards across 640 to 1280 px), and a phone's is narrow too.
+    // character or two does not stand alone on its last line: the column is narrow from 640 px, and a phone's is narrow too.
     expect(title).toHaveClass("mx-1", "mt-2.5", "line-clamp-2", "text-balance", "text-[15px]", "leading-[1.45]");
     expect(title).toHaveClass("sm:mx-0", "sm:mt-0", "sm:line-clamp-3", "sm:text-[18px]", "sm:leading-[1.5]");
     // One class for every width: a variant of it for 640 px and up would leave a phone's title as it was.

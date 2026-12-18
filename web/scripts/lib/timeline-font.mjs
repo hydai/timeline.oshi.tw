@@ -8,6 +8,10 @@
 // A character that the subset misses is drawn by the next font of the page, glyph by glyph, so the subset may be a little short. A failure of
 // any kind never fails the build either: the timeline then keeps the fonts of the system, which it names after the subset in any case.
 //
+// A build without the network thus goes out in the fonts of the system, with one line in a long log to say so. The build ends with a look at what
+// came of it: scripts/verify-timeline-font.mjs reads the exported pages (`checkTimelineFont`) and says again, loudly, when they do not all preload
+// the subset. That does not fail the build either (site redesign §19).
+//
 // This file cannot import TypeScript and is not bundled, so the text of the timeline is read from the sources as they are.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -349,4 +353,47 @@ export async function runTimelineFont({ webDir, dataDir, env, fetchImpl = fetch,
     log(`timeline font: ${why}; the timeline falls back to the system fonts`);
     return { file: null };
   }
+}
+
+// ---- The check at the end of the build ----
+
+/** The href that a page preloads the subset by: the name that `runTimelineFont` gives the file, under /fonts/, as the manifest has it. */
+const SUBSET_HREF = /^\/fonts\/timeline-huninn-[0-9a-f]{10}\.woff2$/;
+
+/**
+ * The file of the subset that a page preloads: the `href` of its `<link>` that has `rel="preload"` and `as="font"` and names a file of the subset, in
+ * whatever order the link has its attributes. The scripts of the page are taken out first, as lib/static-shell.mjs does, so that the payload of the
+ * router, which holds the text of links, is not taken for a link of the page.
+ * @param {string} html The page, as the export wrote it.
+ * @returns {string | null} The href, as the page has it (`/fonts/…`), or null when the page preloads none.
+ */
+export function preloadedTimelineFont(html) {
+  const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
+  for (const [, startTag] of markup.matchAll(/<link\b([^>]*)>/g)) {
+    const attributes = new Map(Array.from(startTag.matchAll(/([^\s"'<>/=]+)\s*=\s*"([^"]*)"/g), ([, name, value]) => [name, value]));
+    const href = attributes.get("href");
+    if (attributes.get("rel") === "preload" && attributes.get("as") === "font" && href !== undefined && SUBSET_HREF.test(href)) return href;
+  }
+  return null;
+}
+
+/**
+ * Whether the pages of the timeline in an export all preload one file of the subset, and the export holds it. The pages are `index.html` and every
+ * `v/*.html` of `outDir`, read in that order, those of the VTubers by their names. What stands beside them in `v/`, the folders and the payloads of
+ * the router, is no page; nor are the recap's pages and the not-found page, which set no word in the subset. A page that is not there preloads none.
+ * @param {string} outDir The directory that `next build` exports to: `out/` of the web directory.
+ * @returns {{ file: string, pages: number } | { problem: string }} The file as the pages name it (`/fonts/…`) and the number of pages read, or the first
+ *   problem, as words for the log, with the paths as they are under the web directory (`out/…`). The problems come in this order: a page that
+ *   preloads no font, the first one in the order of the pages; pages that preload different fonts; the font's file missing from the export.
+ */
+export function checkTimelineFont(outDir) {
+  const pages = [join(outDir, "index.html"), ...filesUnder(join(outDir, "v"), false).filter((file) => file.endsWith(".html")).sort()];
+  const fonts = pages.map((page) => preloadedTimelineFont(isFile(page) ? readFileSync(page, "utf8") : ""));
+  const without = fonts.indexOf(null);
+  if (without !== -1) return { problem: `${join("out", relative(outDir, pages[without]))} preloads no timeline font` };
+  // The home page is always one of the pages, so there is a font to compare the others with.
+  const [font] = fonts;
+  if (fonts.some((other) => other !== font)) return { problem: "the pages preload different timeline fonts" };
+  if (!isFile(join(outDir, font))) return { problem: `${join("out", font)} is missing` };
+  return { file: font, pages: pages.length };
 }

@@ -1,7 +1,7 @@
 import "./next-navigation";
 import { useContext, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import { LooksContext, useChannelPalette } from "@/app/components/LooksContext";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
 import TimelinePage from "@/app/components/TimelinePage";
@@ -36,6 +36,8 @@ afterEach(() => {
 });
 
 const looks = (palettes: TimelineLooks["palettes"]): TimelineLooks => ({ names: {}, palettes, font: null });
+/** Lets the reads that the page started when it was drawn come back, and what it does with their answers, before the test goes on: its updates are then made in `act`, as React asks. */
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
 describe("useChannelPalette", () => {
   const within = (value: TimelineLooks) => ({
@@ -59,30 +61,34 @@ describe("useChannelPalette", () => {
 });
 
 describe("the page's context", () => {
-  it("gives what is drawn in the page the palettes that the build listed, and the neutral one to a VTuber it did not", () => {
+  it("gives what is drawn in the page the palettes that the build listed, and the neutral one to a VTuber it did not", async () => {
     render(<TimelinePage looks={looks({ c01: BRIGHT })} />);
+    await settle();
     expect(screen.getByTestId("probe")).toHaveTextContent(`${BRIGHT.base} ${NEUTRAL_PALETTE.base}`);
   });
 
-  it("gives every VTuber the neutral palette to a page that was handed no looks", () => {
+  it("gives every VTuber the neutral palette to a page that was handed no looks", async () => {
     render(<TimelinePage />);
+    await settle();
     expect(screen.getByTestId("probe")).toHaveTextContent(`${NEUTRAL_PALETTE.base} ${NEUTRAL_PALETTE.base}`);
   });
 
   // The archive month is asked for again when the names change, so the looks must be the object the page was handed, and not a copy made at each
   // render: a page that is drawn again, because the clock ticked or a snapshot came, must not make the month come twice.
-  it("gives the looks it was handed, as that same object, however often the page is drawn again", () => {
+  it("gives the looks it was handed, as that same object, however often the page is drawn again", async () => {
     seen.looks.length = 0;
     const handed = looks({ c01: BRIGHT });
     const view = render(<TimelinePage looks={handed} />);
     view.rerender(<TimelinePage looks={handed} />);
     view.rerender(<TimelinePage looks={handed} name="c01" />);
+    await settle();
     expect(seen.looks.length).toBeGreaterThanOrEqual(3);
     expect(seen.looks.every((value) => value === handed)).toBe(true);
 
     seen.looks.length = 0;
     const bare = render(<TimelinePage />);
     bare.rerender(<TimelinePage />);
+    await settle();
     expect(seen.looks.every((value) => value === NO_LOOKS)).toBe(true);
   });
 });

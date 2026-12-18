@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { paletteVars } from "@/app/components/recap/surfaces";
 import { SHEET_MEDIA } from "@/app/components/VTuberPicker";
 import { checkPalette, contrastRatio, DEFAULT_PALETTE, type Palette } from "@/lib/recap/palette";
+import { stripComments } from "../scripts/lib/timeline-font.mjs";
 import { BRIGHT, PASTEL, VIVID } from "./fixtures/timeline";
-import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf } from "./recap/css";
+import { allDeclarationsOf, customPropertiesOf, declarationsOf, GLOBALS_CSS, propertyOf, selectorsContaining } from "./recap/css";
 
 // What globals.css makes of a page's look (site redesign §5.2, §5.3 and §7.1): the tokens that the page's root sets for each of the four looks it
 // can be in, the rules that paint the page and its panels, and the ring of a focused control. jsdom reads no stylesheet, so these read it as text.
@@ -129,7 +130,11 @@ describe("the page's paper, in globals.css", () => {
   });
 
   it("keeps the gradient on the body of every page that has no timeline page in it", () => {
-    expect(allDeclarationsOf("body").join(" ")).toContain("linear-gradient(135deg");
+    // What the plain body ends up with is the gradient: a later rule for the plain body, which would put the paper under every page, would take it away.
+    expect(propertyOf("body", "background")).toMatch(/^linear-gradient\(135deg,/);
+    // The paper and the night are the background of the body of a timeline page, and no other rule that names the body sets one.
+    const others = selectorsContaining("body").filter((selector) => selector !== "body" && propertyOf(selector, "background") !== undefined);
+    expect(others).toEqual(["body:has(.tl-page)", "html.dark body:has(.tl-page)"]);
   });
 
   it("draws the focus ring in the look's colour", () => {
@@ -262,7 +267,7 @@ describe("the cards, in globals.css", () => {
     // Both rules, and the transition, are inside one query, which asks for a pointer that hovers and for a reader who has not asked for less motion.
     // A tap on a phone is no hover, and without the first a tapped card would stay lifted; Tailwind gates its own hover utilities, which the old card
     // had, in the same way. Nothing outside a query lifts a card.
-    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ condition: match[1]!, body: match[2]! }));
+    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ text: match[0], condition: match[1]!, body: match[2]! }));
     const lifting = queries.filter(({ body }) => body.includes(".tl-card-lift"));
     expect(lifting).toHaveLength(1);
     expect(lifting[0]!.condition).toMatch(/\(hover: hover\)/);
@@ -270,7 +275,9 @@ describe("the cards, in globals.css", () => {
     expect(lifting[0]!.condition).toMatch(/\band\b/);
     expect(lifting[0]!.body).toContain(".tl-card-lift:hover");
     expect(lifting[0]!.body).toContain(".tl-card-lift {");
-    expect(GLOBALS_CSS.replace(/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, "")).not.toContain(".tl-card-lift");
+    // What is outside it is the rest of the file, with that one query taken out. Taking out every query would take more: the pattern starts at the `@media` of the `@custom-variant dropdown` line
+    // and runs on to the next `{`, so a rule written between that line and `@theme inline {` would be read as part of a query, and be gone from what is left.
+    expect(GLOBALS_CSS.replace(lifting[0]!.text, "")).not.toContain(".tl-card-lift");
   });
 
   it("rings an avatar on a card in the VTuber's base, with a gap of white, or in dark of the card's own colour", () => {
@@ -649,11 +656,12 @@ describe("the pill button, in globals.css", () => {
     expect(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow")).toBe("inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent)");
     // The tint is inside the query of a pointer that hovers, as a Tailwind hover utility is: a tap on a phone is no hover and would leave the button tinted. It is a tint over
     // the card, and not another colour for the button, so that the button is the card's colour where there is no pointer, and over the paper as well as over a panel.
-    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ condition: match[1]!, body: match[2]! }));
+    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ text: match[0], condition: match[1]!, body: match[2]! }));
     const tinting = queries.filter(({ body }) => body.includes(".tl-pill-button"));
     expect(tinting).toHaveLength(1);
     expect(tinting[0]!.condition.trim()).toBe("(hover: hover)");
-    const outside = GLOBALS_CSS.replace(/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+    // Only that query is taken out, as in the card's lift above: every query would take the `@theme inline` block with it, and what is written in front of it.
+    const outside = GLOBALS_CSS.replace(tinting[0]!.text, "");
     expect(outside).not.toMatch(/\.tl-pill-button[^{]*:hover/);
     // Nothing fades: `transition-colors` would take the outline's colour with it, and the ring of a focused control would fade in.
     expect(propertyOf(".tl-pill-button", "transition")).toBeUndefined();
@@ -684,6 +692,12 @@ describe("the text of a note and of a button, in every look", () => {
     const below = channels(under!);
     return hexOf([rgba[1], rgba[2], rgba[3]].map((channel, at) => Number(channel) * alpha + below[at]! * (1 - alpha)));
   };
+  /** The page's ink laid over `under` at `percent`, as the page shows it: each channel that far of the way from the colour under it to the ink, rounded to a byte. */
+  const laid = (ink: string, under: string, percent: number) => hexOf(channels(under).map((value, at) => value + (channels(ink)[at]! - value) * (percent / 100)));
+  /** A component's code, without its comments. */
+  const codeOf = (file: string) => readFileSync(join(import.meta.dirname, "../app/components", file), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+  /** The percentages of the page's ink that a text lays over what is under it, where it writes `color-mix(in srgb, var(--tl-fg) N%, transparent)`, with a `_` for each space when it is a class. */
+  const tintsIn = (text: string) => [...text.matchAll(/color-mix\(in[ _]srgb,\s*var\(--tl-fg\)[ _](\d+)%,/g)].map((match) => Number(match[1]));
   const LOOKS: Array<{ name: string; selector: string; dark: boolean }> = [
     { name: "the house, in light", selector: HOUSE, dark: false },
     { name: "the house, in dark", selector: HOUSE_DARK, dark: true },
@@ -708,6 +722,30 @@ describe("the text of a note and of a button, in every look", () => {
         expect(contrastRatio(colour(tokens["--tl-muted"]!, palette, paper), paper), `${label}: quiet words on the paper`).toBeGreaterThanOrEqual(4.5);
         // The chosen month, and the other controls that the look fills.
         expect(contrastRatio(colour(tokens["--tl-solid-fg"]!, palette), colour(tokens["--tl-solid-bg"]!, palette)), `${label}: words on a filled control`).toBeGreaterThanOrEqual(7);
+      }
+    });
+
+    // Under a pointer that hovers, a control is its card with the page's ink laid over it: 8% of it on a month or a year of the archive navigator and on the share link's dismiss button, which write it as
+    // a class, and 6% on a pill button, which globals.css draws as an inset shadow. Each is read from where it is written, so that a tint that is made stronger is measured at its new strength.
+    it(`keeps the ink and the quiet colour legible on a card under a pointer that hovers, in ${name}`, () => {
+      const tokens = customPropertiesOf(selector);
+      const written: Record<string, number[]> = {
+        "a month or a year of the archive navigator": tintsIn(codeOf("ArchiveNavigator.tsx")),
+        "the share link's dismiss button": tintsIn(codeOf("useShareLink.tsx")),
+        "a pill button": tintsIn(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow") ?? ""),
+      };
+      for (const palette of [VIVID, BRIGHT, PASTEL]) {
+        const card = colour(tokens["--tl-card"]!, palette);
+        const ink = colour(tokens["--tl-fg"]!, palette);
+        for (const [where, percents] of Object.entries(written)) {
+          expect(percents, `${where}: its tint`).not.toEqual([]);
+          for (const percent of percents) {
+            const hovered = laid(ink, card, percent);
+            const label = `${name} on the palette of the ${palette.route} route, ${where} at ${percent}%`;
+            expect(contrastRatio(ink, hovered), `${label}: ink on the hovered card`).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(colour(tokens["--tl-muted"]!, palette, hovered), hovered), `${label}: quiet words on the hovered card`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
       }
     });
   }
@@ -741,9 +779,9 @@ describe("the old look of the site's boxes, in globals.css", () => {
   });
 });
 
-// The old look of the site was named in its classes: the slate text of `text-text-*`, the tokens of its theme (`var(--bg-*)`, `var(--border-*)`), the pink of its rings and fills,
-// `.glass` and `.popover-surface`. The redesign draws the timeline from the tokens of the look (`--tl-*`) and from classes that read them, so what the components of the page
-// say is written in the new names alone, and a component that still names the old look is a box that was not redrawn. The recap has its own look and its own folder
+// The old look of the site was named in its classes: the slate text of `text-text-*`, the tokens of its theme (`var(--bg-*)`, `var(--border-*)`, `var(--text-*)`), the pink of its rings and fills,
+// `.glass`, `.popover-surface` and the pill radius of `rounded-pill`. The redesign draws the timeline from the tokens of the look (`--tl-*`) and from classes that read them, so what the
+// components of the page say is written in the new names alone, and a component that still names the old look is a box that was not redrawn. The recap has its own look and its own folder
 // (`components/recap`), which is not read here.
 describe("the old look's names, in the timeline's components", () => {
   const FOLDER = join(import.meta.dirname, "../app/components");
@@ -751,9 +789,11 @@ describe("the old look's names, in the timeline's components", () => {
     ["a slate text colour (text-text-*)", /text-text-/],
     ["a surface token of the old theme (var(--bg-*))", /var\(--bg-/],
     ["a border token of the old theme (var(--border-*))", /var\(--border-/],
+    ["a text token of the old theme (var(--text-*))", /var\(--text-/],
     ["the old pink (accent-pink)", /accent-pink/],
-    ["the glass", /glass/],
+    ["the glass", /(?<![\w-])glass/],
     ["the floating panel's surface (popover-surface)", /popover-surface/],
+    ["the old pill radius (rounded-pill)", /(?<![\w-])rounded-pill(?![\w-])/],
   ];
   // What is left of it on purpose, by file: the fallback of an avatar, the initial on a gradient from the site's pink to its blue, which the recap's hub draws as well and which
   // the picture of a VTuber replaces wherever there is one. It is one string in one file, and the rest of that file is read like any other.
@@ -762,19 +802,42 @@ describe("the old look's names, in the timeline's components", () => {
     .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
     .map((entry) => entry.name)
     .sort();
-  /** The source of a component, with its comments blanked out and its lines where they were: a comment may talk about the old look, and a class may not name it. */
-  const code = (name: string) => readFileSync(join(FOLDER, name), "utf8")
-    .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ""));
+  /**
+   * The source of a component without its comments, which may talk about the old look where a class may not name it. A string is kept whole, so a `"src/*"` does not start a comment.
+   * A block comment goes with the newlines inside it, so the line numbers of what is left are not the file's: a finding quotes its line and does not number it.
+   */
+  const code = (name: string) => stripComments(readFileSync(join(FOLDER, name), "utf8"));
+  /** What of the old look a line names. */
+  const oldLookIn = (line: string) => OLD_LOOK.filter(([, pattern]) => pattern.test(line)).map(([what]) => what);
 
   it("reads the components of the page, the hook of the share link among them", () => {
-    expect(names.length).toBeGreaterThan(25);
+    // Every module that the page imports from this folder is read, the recap's own (`./recap/…`) apart: a file that the page is drawn with cannot be left out of the guard.
+    const imported = [...code("TimelinePage.tsx").matchAll(/\bfrom\s+["']\.\/([^"'/]+)["']/g)].map((match) => match[1]!);
+    // A pattern that finds none of them would let the line after it pass, so two of them, `Header` and `recipes`, are asked for by name.
+    expect(imported).toEqual(expect.arrayContaining(["Header", "recipes"]));
+    expect(imported.filter((specifier) => !names.includes(`${specifier}.tsx`) && !names.includes(`${specifier}.ts`))).toEqual([]);
+    // The pattern above names no module that is in a folder of this one, so the recap's folder is the only one that the page may import from: a module in another would be left out of the guard.
+    expect([...code("TimelinePage.tsx").matchAll(/\bfrom\s+["'](\.\/[^"'/]+\/[^"']*)["']/g)].map((match) => match[1]!).filter((specifier) => !specifier.startsWith("./recap/"))).toEqual([]);
     expect(names).toEqual(expect.arrayContaining(["TimelinePage.tsx", "ArchiveNavigator.tsx", "EmptyState.tsx", "useShareLink.tsx", "VTuberPicker.tsx", "NameCard.tsx"]));
+  });
+
+  it("names the old look where it is written, and not inside other words or after a string that holds `/*`", () => {
+    for (const text of ["glass", "glass-toolbar", "var(--text-primary)", "rounded-pill"]) expect(oldLookIn(text), text).not.toEqual([]);
+    for (const text of ["Hourglass", "hourglass", "rounded-pillow", "not-rounded-pill", "var(--tl-fg)"]) expect(oldLookIn(text), text).toEqual([]);
+    // The old theme's `-glass` names are its tokens, `--bg-surface-glass` and `--border-glass`, which the entries of the surface and of the border name already: the hyphen
+    // before the glass keeps it from naming one of them a second time.
+    expect(oldLookIn("var(--border-glass)")).toEqual(["a border token of the old theme (var(--border-*))"]);
+
+    // The `/*` in a string does not open a comment that runs on to the `*/` of the note below it, so the line between them is kept.
+    const [, second] = stripComments('const glob = "src/*";\nconst box = "glass";\n/** a note */\n').split("\n");
+    expect(second).toContain("glass");
+    expect(oldLookIn(second!)).not.toEqual([]);
   });
 
   it("finds none of the old look's names in any of them", () => {
     const found = names.flatMap((name) => {
       const source = code(name).replace(KEPT[name] ?? "", "");
-      return source.split("\n").flatMap((line, at) => OLD_LOOK.filter(([, pattern]) => pattern.test(line)).map(([what]) => `${name}:${at + 1}: ${what}`));
+      return source.split("\n").flatMap((line) => oldLookIn(line).map((what) => `${name}: ${what}: ${line.trim()}`));
     });
     expect(found).toEqual([]);
   });

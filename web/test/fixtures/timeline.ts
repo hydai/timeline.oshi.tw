@@ -32,13 +32,13 @@ function stream(id: string, start: string | undefined, fields: Partial<SnapshotS
 }
 
 /** A stream that is on air from `start`. `extra` overrides any field of the stream, and `actualStart: undefined` makes one with no known start. */
-export function live(id: string, start: string, extra: Partial<SnapshotStream> = {}): TimelineItem {
+export function live(id: string, start: string, extra: Partial<SnapshotStream> = {}): Extract<TimelineItem, { kind: "live" }> {
   const made = stream(id, start, { actualStart: start, ...extra });
   return { kind: "live", sortAt: ms(made.actualStart), stream: made, channel: channel(id) };
 }
 
 /** A stream announced for `start`, or one with no start at all when `start` is undefined. */
-export function upcoming(id: string, start: string | undefined, extra: Partial<SnapshotStream> = {}): TimelineItem {
+export function upcoming(id: string, start: string | undefined, extra: Partial<SnapshotStream> = {}): Extract<TimelineItem, { kind: "upcoming" }> {
   const made = stream(id, start, { ...(start === undefined ? {} : { scheduledStart: start }), ...extra });
   return { kind: "upcoming", sortAt: ms(made.scheduledStart), stream: made, channel: channel(id) };
 }

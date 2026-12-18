@@ -47,6 +47,17 @@ export function buildChannelStatuses(items: TimelineItem[], nowMs: number): Map<
   return statuses;
 }
 
+/**
+ * When a stream starts, in words: 「明天 22:00 開台」, the day as `formatDayHeading` writes it and then the Taipei clock. With `day: false` it is the clock
+ * alone, 「20:04 開台」, as the line of a stream that is on air tells it. This is the one place that writes 「開台」 after a time. A start that is missing, or
+ * is no time, has no words: null.
+ */
+export function startWords(startIso: string | undefined, nowMs: number, { day = true }: { day?: boolean } = {}): string | null {
+  if (!startIso || Number.isNaN(Date.parse(startIso))) return null;
+  const clock = `${formatClock(startIso)} 開台`;
+  return day ? `${formatDayHeading(taipeiDayKey(startIso), nowMs).title} ${clock}` : clock;
+}
+
 export function describeChannelStatus(
   status: ChannelStatus | undefined,
   nowMs: number,
@@ -55,6 +66,6 @@ export function describeChannelStatus(
   if (status.live) return { tone: "live", text: "直播中" };
   if (!status.nextStart) return null;
   if (Date.parse(status.nextStart) <= nowMs) return { tone: "upcoming", text: "即將開始" };
-  const { title } = formatDayHeading(taipeiDayKey(status.nextStart), nowMs);
-  return { tone: "upcoming", text: `${title} ${formatClock(status.nextStart)} 開台` };
+  const text = startWords(status.nextStart, nowMs);
+  return text === null ? null : { tone: "upcoming", text };
 }

@@ -37,19 +37,24 @@ function HeldName({ name }: { name: string }) {
  * gold. On the right is the column of the name: the name itself, which is the page's heading, with the channel's own title under it, then their group, then the
  * sticker of the status of their stream.
  *
+ * The month of the debut is in the archive's index, which is read beside the snapshot and may come after it. Until it has come, the place of its words is held at the
+ * foot of the frame (`debutPending`): a block in the colour of the page's lines, as high as the words that will stand there, which a screen reader skips. So the frame
+ * is not a line taller when the month is written. A VTuber who has no debut month loses the place when the index has answered, as the row of tiles under the card
+ * loses its third.
+ *
  * The name is 30 px, 38 from 640, and steps down to 24 and 30 when it is a long one, and further on a phone for the longest (nameSize). It is in the VTuber's ink
  * (`--tl-fg`, which is their light in dark), balanced, and at most two lines, which the longest name takes at 360 px. A word that cannot fit its line is broken
  * rather than left to run out of the column.
  * The clamp cuts at the bottom of the second line, which is 1.15 times the size of the type, and in Huninn the tail of a g or a j runs 0.011 em below that, and that of
  * a p, a q or a y 0.006 em. So the name has 0.06 em of room under its lines, inside the clamp, which its margin takes back so that nothing after the name moves. The
- * room is less than where the ink of a third line begins (0.13 em down, for a Chinese character), so a name that takes three lines is cut as it was, with none of the
- * third showing.
+ * room is less than where the ink of a third line begins (0.111 em down, for 「, the nearest in the subset), so a name that takes three lines is cut as it was, with
+ * none of the third showing.
  * The channel's title is left out when it says what the name does, as it does when no recap names the VTuber. The card is above the fold, so its picture is not
  * asked for late.
  *
  * The block, the stars and the dot of the sticker are decoration. The holo card is not a control: nothing on it takes a click.
  */
-export default function NameCard({ name, channelTitle, avatar, group, debutMonth, sticker }: {
+export default function NameCard({ name, channelTitle, avatar, group, debutMonth, debutPending, sticker }: {
   name: string;
   /** The channel's own name on its platform, which the page keeps when it shows the VTuber by the name of their recap. */
   channelTitle?: string;
@@ -57,6 +62,11 @@ export default function NameCard({ name, channelTitle, avatar, group, debutMonth
   group: string | null;
   /** The month of the debut, as "YYYY-MM", when the archive knows it. */
   debutMonth?: string;
+  /**
+   * True while the archive's index, which has the month of the debut, has not answered: the line's place is held, so that the frame is not a line taller when the
+   * month comes. It does nothing when `debutMonth` is given.
+   */
+  debutPending?: boolean;
   sticker: Sticker | null;
 }) {
   const title = channelTitle && channelTitle !== name ? channelTitle : null;
@@ -68,6 +78,9 @@ export default function NameCard({ name, channelTitle, avatar, group, debutMonth
           <PaletteAvatar src={avatar} name={name} lazy={false} className="h-32 w-28 rounded-xl" initialSize="text-[44px]" />
           {debutMonth && (
             <p className="tl-num pt-[5px] pr-[3px] text-right text-[11px] leading-none text-recap-ink">{debutMonth.replace("-", ".")} 出道</p>
+          )}
+          {!debutMonth && debutPending && (
+            <p aria-hidden="true" className="pt-[5px] pr-[3px]"><span className="ml-auto block h-[11px] w-16 rounded-[3px] bg-[var(--tl-line)]" /></p>
           )}
         </div>
       </div>

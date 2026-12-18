@@ -1,21 +1,21 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { parseSync } from "rolldown/utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TIMELINE_FONT_FAMILY, timelineFontFace } from "@/app/components/timelineFont";
 import {
-  collectTimelineText, runTimelineFont, stripComments, timelineNames, timelineSourceFiles,
+  checkTimelineFont, collectTimelineText, preloadedTimelineFont, runTimelineFont, stripComments, timelineNames, timelineSourceFiles,
 } from "../scripts/lib/timeline-font.mjs";
-import { GLOBALS_CSS, propertyOf } from "./recap/css";
+import { customPropertiesOf, GLOBALS_CSS, propertyOf } from "./recap/css";
 
-// The step before `next build` that cuts Huninn down to the timeline's own words (scripts/timeline-font.mjs), and the two small things that
-// the page takes from it: the @font-face and the rules of the type. Every name here is fictional, and Google Fonts is a fake: the repo is
-// public, and a test must not reach it.
+// The step before `next build` that cuts Huninn down to the timeline's own words (scripts/timeline-font.mjs), the step at the end of the build that
+// reads the exported pages for the font (scripts/verify-timeline-font.mjs), and the two small things that the page takes from the first: the
+// @font-face and the rules of the type. Every name here is fictional, and Google Fonts is a fake: the repo is public, and a test must not reach it.
 
 const execFileAsync = promisify(execFile);
 const SCRIPT = join(import.meta.dirname, "..", "scripts", "timeline-font.mjs");
@@ -402,6 +402,123 @@ describe("runTimelineFont", () => {
   });
 });
 
+// The step that cuts the font never fails the build: without the network, the timeline goes out in the fonts of the system, and the one line of the
+// log that says so is lost among the many of a build. So the build ends with a step that reads the exported pages and says so again, in its last
+// lines. The pages are written here the way the export writes them, in the `out/` of a web directory.
+describe("the check at the end of the build", () => {
+  const VERIFY_SCRIPT = join(import.meta.dirname, "..", "scripts", "verify-timeline-font.mjs");
+  const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+  const FONT_FILE = "out/fonts/timeline-huninn-0123456789.woff2";
+  const ANOTHER_FONT = "/fonts/timeline-huninn-abcdef0123.woff2";
+
+  /** The preload that a page makes of a font with `preload(file, { as: "font", type: "font/woff2", crossOrigin: "anonymous" })`, as the export writes it. */
+  const preloadOf = (href: string) => `<link rel="preload" href="${href}" as="font" crossorigin="" type="font/woff2"/>`;
+  /** A page as the export writes it: `links` in its head, and the payload of the router in a script. */
+  const pageWith = (links: string) =>
+    '<!DOCTYPE html><html lang="zh-Hant"><head><meta charSet="utf-8"/><title>a page</title>' +
+    `${links}</head><body><script>self.__next_f.push([1,"a"])</script></body></html>`;
+  const NO_FONT = pageWith("");
+
+  /** The `out/` of a build whose pages all preload the font, as the files of a web directory. */
+  const EXPORT: Record<string, string> = {
+    "out/index.html": pageWith(preloadOf(FONT)),
+    "out/v/a.html": pageWith(preloadOf(FONT)),
+    "out/v/b.html": pageWith(preloadOf(FONT)),
+    // What the export writes beside a page of a VTuber, and the pages that are not the timeline's, which set no word in the font: none is read.
+    "out/v/a.txt": "the payload of the router",
+    "out/v/a/__next._tree.txt": "the payload of the router",
+    "out/404.html": NO_FONT,
+    "out/recap.html": NO_FONT,
+    [FONT_FILE]: "a woff2 file",
+  };
+
+  /** A web directory with the `out/` of a build, and `changes` made to it: the new text of a file, or `null` for a file that the build did not write. */
+  function webDirOfExport(changes: Record<string, string | null> = {}): string {
+    const files = Object.entries({ ...EXPORT, ...changes }).filter((entry): entry is [string, string] => entry[1] !== null);
+    return webDirWith(Object.fromEntries(files));
+  }
+
+  /** The script, run as the build runs it, with the web directory as its working directory. */
+  const verify = (cwd: string) => execFileAsync(process.execPath, [VERIFY_SCRIPT], { cwd, encoding: "utf8" });
+
+  it("finds the font that a page preloads, in any order of the link's attributes", () => {
+    // The link as the export writes it, among the preloads of the other font and of a script; and the same link the other way round.
+    const nunito = preloadOf("/_next/static/media/0123abcd-s.p.woff2");
+    const script = '<link rel="preload" as="script" fetchPriority="low" href="/_next/static/chunks/0123abcd.js"/>';
+    expect(preloadedTimelineFont(pageWith(nunito + preloadOf(FONT) + script))).toBe(FONT);
+    expect(preloadedTimelineFont(pageWith(`<link type="font/woff2" crossorigin="anonymous" as="font" href="${FONT}" rel="preload"/>`))).toBe(FONT);
+  });
+
+  it("finds none where no font of the timeline is preloaded", () => {
+    const inScript = `<script>document.head.insertAdjacentHTML('beforeend','${preloadOf(FONT)}')</script>`;
+    for (const links of [
+      "",
+      // A link that is only in a script, such as the payload of the router, is no link of the page.
+      inScript,
+      preloadOf("/fonts/other.woff2"),
+      `<link rel="stylesheet" href="${FONT}" as="font"/>`,
+      `<link rel="preload" href="${FONT}" as="fetch" crossorigin=""/>`,
+    ]) {
+      expect(preloadedTimelineFont(pageWith(links)), links).toBeNull();
+    }
+  });
+
+  it("ends the build with the font that every page preloads", async () => {
+    const { stdout, stderr } = await verify(webDirOfExport());
+    // Three pages: the home page and the two of VTubers. The payloads beside them, the recap and the not-found page are not read.
+    expect(stdout.trimEnd().split("\n").at(-1)).toBe("timeline font: every page preloads /fonts/timeline-huninn-0123456789.woff2 (3 pages)");
+    expect(stderr).toBe("");
+  });
+
+  it.each([
+    ["index.html has no link", { "out/index.html": NO_FONT }, "out/index.html preloads no timeline font"],
+    ["v/a.html has no link", { "out/v/a.html": NO_FONT }, "out/v/a.html preloads no timeline font"],
+    ["v/b.html preloads another hash", { "out/v/b.html": pageWith(preloadOf(ANOTHER_FONT)) }, "the pages preload different timeline fonts"],
+    // A page with no font comes before pages that differ, even when it is read after one of them.
+    [
+      "v/a.html preloads another hash and v/b.html has no link",
+      { "out/v/a.html": pageWith(preloadOf(ANOTHER_FONT)), "out/v/b.html": NO_FONT },
+      "out/v/b.html preloads no timeline font",
+    ],
+    // Pages that differ come before a font file that is missing: the file is looked for once every page names the same one.
+    [
+      "the font file is missing and v/b.html preloads another hash",
+      { [FONT_FILE]: null, "out/v/b.html": pageWith(preloadOf(ANOTHER_FONT)) },
+      "the pages preload different timeline fonts",
+    ],
+    ["the font file is missing", { [FONT_FILE]: null }, `${FONT_FILE} is missing`],
+    ["index.html is not there", { "out/index.html": null }, "out/index.html preloads no timeline font"],
+  ])(
+    "says loudly, in the last lines, that the timeline ships without its font, and still exits 0 (%s)",
+    async (_what, changes, problem) => {
+      // The promise rejects when the script exits with anything but 0.
+      const { stdout, stderr } = await verify(webDirOfExport(changes));
+      expect(stderr.trimEnd().split("\n").slice(-3)).toEqual([
+        `!!! timeline font: NOT SHIPPED (${problem})`,
+        "!!! The timeline falls back to the system fonts; the build still exits 0.",
+        "!!! Build again with network access before you deploy.",
+      ]);
+      expect(stdout).not.toContain("every page preloads");
+    },
+  );
+
+  it("names the first page without the font: the home page, and then the pages of the VTubers in the order of their names", () => {
+    const firstProblem = (changes: Record<string, string | null>) => checkTimelineFont(join(webDirOfExport(changes), "out"));
+    expect(firstProblem({ "out/v/b.html": NO_FONT, "out/v/a.html": NO_FONT })).toEqual({ problem: "out/v/a.html preloads no timeline font" });
+    expect(firstProblem({ "out/v/a.html": NO_FONT, "out/index.html": NO_FONT })).toEqual({ problem: "out/index.html preloads no timeline font" });
+  });
+
+  // A page that cannot be read is a mistake of the build and not of the font, and no more a reason to stop the build. The root user reads any file,
+  // so a page cannot be made unreadable for it, and the test is skipped there.
+  it.skipIf(process.getuid?.() === 0)("still exits 0 when a page cannot be read, and says what went wrong", async () => {
+    const cwd = webDirOfExport();
+    chmodSync(join(cwd, "out", "v", "a.html"), 0o000);
+    const { stdout, stderr } = await verify(cwd);
+    expect(stderr).toMatch(/^timeline font check failed: .*EACCES/);
+    expect(stdout).not.toContain("every page preloads");
+  });
+});
+
 describe("timelineFontFace", () => {
   it("declares the family over the file, at 400, and shows the text in the fonts of the system until the file is there", () => {
     expect(TIMELINE_FONT_FAMILY).toBe("Timeline Huninn");
@@ -433,7 +550,8 @@ describe("the type of the timeline, in globals.css", () => {
   });
 
   it("sets what comes from the data in the font of the system, and lets it break wherever it must, since a title may have no space", () => {
-    expect(propertyOf(".tl-data", "font-family")).toBe(`-apple-system, ${SYSTEM}`);
+    expect(customPropertiesOf(":root")["--tl-system-font"]).toBe(`-apple-system, ${SYSTEM}`);
+    expect(propertyOf(".tl-data", "font-family")).toBe("var(--tl-system-font)");
     expect(propertyOf(".tl-data", "word-break")).toBe("normal");
     expect(propertyOf(".tl-data", "overflow-wrap")).toBe("anywhere");
   });
@@ -453,8 +571,44 @@ describe("the type of the timeline, in globals.css", () => {
   // recap's and the not-found page, has no such root and keeps the DM Sans of its body.
   it("sets the html and the body of a page that has the type in the fonts of the system, so that nothing outside the root has DM Sans to inherit", () => {
     for (const selector of ["html:has(.tl-type)", "body:has(.tl-type)"]) {
-      expect(propertyOf(selector, "font-family"), selector).toBe(`-apple-system, ${SYSTEM}`);
+      expect(propertyOf(selector, "font-family"), selector).toBe("var(--tl-system-font)");
     }
     expect(propertyOf("body", "font-family")).toBe("var(--font-primary)");
+  });
+});
+
+// A page of the timeline is not to be styled with DM Sans. WebKit fetches a web font as soon as an element is styled with it, drawn or not, and DM Sans cost Safari 37 KB on every first open of a timeline
+// page. DM Sans is the type of the recap and of the layout that every page shares, and Tailwind's `font-sans` is it, through `--font-sans`, `--font-primary` and `--font-dm-sans`. It is also written `DM Sans`, `DM_Sans`
+// and `dmSans`. So this reads what a timeline page is made of for each of those names: the files that `timelineSourceFiles` lists, the modules of the recap's components that those import (the timeline draws with them
+// too), and the two pages. The layout is not read: it names DM Sans on purpose, for the recap's pages, and the rule for <html> and <body> in globals.css, which the test above holds, keeps it off a page of the timeline.
+describe("no DM Sans on a timeline page", () => {
+  const DM_SANS = /(?<![\w-])(?:--)?font-sans(?![\w-])|--font-dm-sans|--font-primary|DM[ _]Sans|dmSans/;
+  const RECAP_COMPONENTS = join(WEB_DIR, "app", "components", "recap");
+  const IMPORT_SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])([^"']+)\1/g;
+
+  /** The modules of the recap's components that a file imports, as files, whether it names them from its own folder (`./recap/…`) or from the root (`@/app/components/recap/…`). */
+  function recapModulesImportedBy(file: string): string[] {
+    const specifiers = [...stripComments(readFileSync(file, "utf8")).matchAll(IMPORT_SPECIFIER)].map((match) => match[2]!);
+    return specifiers.flatMap((specifier) => {
+      const path = specifier.startsWith("@/") ? join(WEB_DIR, specifier.slice(2)) : specifier.startsWith(".") ? join(dirname(file), specifier) : null;
+      const resolved = path === null ? undefined : [".tsx", ".ts"].map((extension) => path + extension).find((candidate) => existsSync(candidate));
+      return resolved?.startsWith(RECAP_COMPONENTS + sep) ? [resolved] : [];
+    });
+  }
+
+  it("finds no DM Sans source in what a timeline page is made of", () => {
+    const listed = timelineSourceFiles(WEB_DIR);
+    const pages = [join(WEB_DIR, "app", "page.tsx"), join(WEB_DIR, "app", "v", "[slug]", "page.tsx")];
+    const scanned = [...new Set([...listed, ...listed.flatMap(recapModulesImportedBy), ...pages])].sort();
+
+    // The scan is never empty. NightBackground is a module of the recap that the page imports, and its class is set in DM Sans, so it is in the list only while the imports are found.
+    const names = scanned.map((file) => relative(WEB_DIR, file));
+    expect(names, "The files that the scan reads").toEqual(expect.arrayContaining(["app/components/TimelinePage.tsx", "app/components/recap/NightBackground.tsx"]));
+
+    const found = scanned.flatMap((file) => {
+      const match = DM_SANS.exec(stripComments(readFileSync(file, "utf8")));
+      return match === null ? [] : [[relative(WEB_DIR, file), match[0]]];
+    });
+    expect(found, "Names of DM Sans in what a timeline page is made of, as [file, name]").toEqual([]);
   });
 });

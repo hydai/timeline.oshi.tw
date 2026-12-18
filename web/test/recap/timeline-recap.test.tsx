@@ -591,6 +591,21 @@ describe("the faces on the banner", () => {
     // The pictures are above the fold, so they are asked for at once.
     expect(faces[2]!.querySelector("img")).not.toHaveAttribute("loading");
   });
+
+  // The page shows a VTuber by the name that their recap gives them (`showNames`), and the initial on a face is the first letter of the name that the page shows. A channel's
+  // own name can start with another letter than the recap's, and the face must not take that one.
+  it("draws the initial of a VTuber's recap name when they have no picture, not of their channel's name", async () => {
+    // A random of 0 takes the first of the year's VTubers each time, and the year lists c01 first.
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const snap = snapshotOf();
+    snap.channels.c01 = channel("c01", { name: "乙名字", avatar: null });
+    serveFaces(snap);
+    await open("/", { recapIndex: forHome(indexOfYear()), looks: { names: { c01: "甲名字" }, palettes: {}, font: null } });
+    const [first] = banner()!.querySelectorAll<HTMLElement>(".tl-banner-face");
+    expect(first!.querySelector("img")).toBeNull();
+    expect(first).toHaveTextContent("甲");
+    expect(first).not.toHaveTextContent("乙");
+  });
 });
 
 describe("the link on the page of a VTuber", () => {
@@ -792,14 +807,24 @@ describe("the live index", () => {
       expect(facePictures()).toEqual(["c01", "c02", "c03"].map(avatarOf));
       return live;
     }
+    /** What the faces lie in, which is as wide as the faces that there are (the layer that clips it is its parent). */
+    const stackOfFaces = () => banner()!.querySelector(".tl-banner-face")!.parentElement!;
 
     it("takes the face of a VTuber away who has withdrawn since the build, keeps the other two, and draws nobody in their place", async () => {
       const live = await openHolding(yearOfC02To06());
       const roomForThree = textColumnOf(banner()!).className;
+      // All three are drawn, and the stack is as wide as three faces.
+      expect(banner()!.querySelectorAll(".tl-banner-face")).toHaveLength(3);
+      expect(stackOfFaces()).toHaveClass("w-[138px]");
       await act(async () => { live.release(); });
       // The year is still published and lists everybody but c01. A draw made again would give c02, c03 and c04, so that three faces would be there.
       await waitFor(() => expect(facePictures()).toEqual(["c02", "c03"].map(avatarOf)));
-      expect(banner()!.querySelectorAll(".tl-banner-face")).toHaveLength(2);
+      const faces = [...banner()!.querySelectorAll<HTMLElement>(".tl-banner-face")];
+      expect(faces).toHaveLength(2);
+      // The two that are left take the first two places, and not the second and the third that they had, and the stack is as wide as two faces.
+      expect(faces[0]).toHaveClass("left-0 top-[18px] -rotate-12");
+      expect(faces[1]).toHaveClass("left-10 top-0 rotate-3");
+      expect(stackOfFaces()).toHaveClass("w-[102px]");
       // The copy's room follows the faces that are there.
       expect(textColumnOf(banner()!).className).toMatch(/\bpr-/);
       expect(textColumnOf(banner()!).className).not.toBe(roomForThree);
