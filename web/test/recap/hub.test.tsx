@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import RecapHub from "@/app/components/recap/RecapHub";
+import RecapHub from "@/app/components/RecapHub";
 import RecapHubPage, { generateMetadata } from "@/app/recap/page";
 import { channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";

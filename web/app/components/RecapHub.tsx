@@ -11,8 +11,8 @@ import type { RecapIndex } from "@/lib/recap/types";
 import { periodWords } from "@/lib/recap/views/context";
 import { fetchSnapshot, SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot } from "@/lib/types";
-import NightBackground from "./NightBackground";
-import { NoBreakUnits } from "./NoBreakUnits";
+import NightBackground from "./recap/NightBackground";
+import { NoBreakUnits } from "./recap/NoBreakUnits";
 
 // The words of a promotion talk to the reader (UI §12), which is why the entry point says 「你推」 where a card never says 「你」. A description
 // breaks between its phrases, after a 「，」 or a 「、」, and not inside one (spec §12: `break-keep`): at 320 to 390 px the month's broke inside
