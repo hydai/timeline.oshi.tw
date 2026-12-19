@@ -163,6 +163,18 @@ function channelMatchesGroup(
 }
 
 /**
+ * The companies in the one order that every list of them goes by, the home page's picker and the /recap hub alike: the company with the most
+ * VTubers first, and those of one size by name, with `localeCompare("zh-TW")`, which puts Han characters before Latin letters. `sizes` says how
+ * many VTubers each company has. 個人勢 is no company and has no place in this order: a caller puts it after the last company.
+ */
+export function orderGroups(sizes: ReadonlyMap<string, number>): string[] {
+  return [...sizes]
+    .sort(([leftName, leftSize], [rightName, rightSize]) =>
+      rightSize - leftSize || leftName.localeCompare(rightName, "zh-TW"))
+    .map(([name]) => name);
+}
+
+/**
  * Build faceted counts from the current timeline plus permanent archive summaries.
  * Each control applies every other active filter but excludes its own dimension, so
  * switching a type/channel/group never turns all alternative choices into zeroes.
@@ -232,12 +244,15 @@ export function buildTimelineFilterStats(
     memberCounts.set(group, (memberCounts.get(group) ?? 0) + 1);
     memberTotalCount += 1;
   }
-  // Ordered by full size, not by the search-narrowed count, so typing never reshuffles them.
-  const groups: GroupChoice[] = [...groupSizes.entries()]
-    .filter(([value]) => value !== UNGROUPED_FILTER_VALUE)
-    .sort(([leftName, leftSize], [rightName, rightSize]) =>
-      rightSize - leftSize || leftName.localeCompare(rightName, "zh-TW"))
-    .map(([value, size]) => ({ value, name: value, memberCount: memberCounts.get(value) ?? 0, size }));
+  // Ordered by full size, not by the search-narrowed count, so typing never reshuffles them. 個人勢 is no company, so it stays out of the
+  // order and comes last.
+  const companySizes = new Map([...groupSizes].filter(([value]) => value !== UNGROUPED_FILTER_VALUE));
+  const groups: GroupChoice[] = orderGroups(companySizes).map((value) => ({
+    value,
+    name: value,
+    memberCount: memberCounts.get(value) ?? 0,
+    size: companySizes.get(value) ?? 0,
+  }));
   groups.push({
     value: UNGROUPED_FILTER_VALUE,
     name: "個人勢",

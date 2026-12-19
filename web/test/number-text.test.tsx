@@ -106,4 +106,16 @@ describe("NumberText", () => {
     expect(hours.textContent).toBe("直播中 · 1 小時 33 分");
     expect(texts(hours, ".whitespace-pre")).toEqual(["中 ·", "1 小時", "33 分"]);
   });
+
+  it("holds a note of facts phrase by phrase with `phrases`, its numbers in Nunito", () => {
+    // The coverage note of the recap's hub, through the real `heldRuns` with its `phrases`: each fact is one `pre` span with its dot at the end of it, and the plain space
+    // after a dot, between two spans, is the one place where a line breaks. Without `phrases` the same text is held at its dots and its number pairs alone, so a line could
+    // end with 「YouTube」 and leave its date to the next one. The numbers inside a phrase are still in Nunito, and the words around them are as they were written.
+    const { container } = render(<NumberText text="算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起" phrases />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.textContent).toBe("算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起");
+    expect(texts(root, "span.whitespace-pre")).toEqual(["算到 11/30 ·", "YouTube 1/1 起 ·", "Twitch 10/1 起"]);
+    expect([...root.childNodes].map((node) => node.textContent)).toEqual(["算到 11/30 ·", " ", "YouTube 1/1 起 ·", " ", "Twitch 10/1 起"]);
+    expect(texts(root, ".tl-num")).toEqual(["11/30", "1/1", "10/1"]);
+  });
 });

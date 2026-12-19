@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import RecapHub from "@/app/components/recap/RecapHub";
+import RecapHub from "@/app/components/RecapHub";
 import { readRecapBuildData } from "@/lib/recap/build-data";
 import { genericRecapMetadata } from "@/lib/recap/metadata";
 
@@ -9,5 +9,6 @@ export function generateMetadata(): Metadata {
 }
 
 export default function RecapHubPage() {
-  return <RecapHub />;
+  const data = readRecapBuildData();
+  return <RecapHub palettes={data.listedPalettes()} font={data.timelineFont()} />;
 }

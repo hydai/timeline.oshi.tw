@@ -94,6 +94,14 @@ describe("NameCard", () => {
       card({ name: "測試用·名字" });
       expect(heading().querySelector(".whitespace-pre")).toBeNull();
     });
+
+    // The cards of the recaps' hub let a line break where a name changes script with no space (HeldName's `scriptBreaks`). The name card does not ask for it: its
+    // name is the one text it was.
+    it("has no place to break where a name changes script, which only the hub's cards ask for", () => {
+      card({ name: "測試用Test名字" });
+      expect(heading().querySelector("wbr")).toBeNull();
+      expect([...heading().childNodes].map((node) => node.textContent)).toEqual(["測試用Test名字"]);
+    });
   });
 
   describe("the holo card", () => {

@@ -356,6 +356,17 @@ describe("the rail and its stickers, in globals.css", () => {
     expect(GLOBALS_CSS.indexOf(".tl-sticker-solid {")).toBeGreaterThan(GLOBALS_CSS.indexOf(".tl-sticker {"));
   });
 
+  // A company's name heads its shelf on the recaps' hub as a sticker, and a shelf may be one column wide, which a long name is wider than: that sticker takes a second
+  // line. Its Chinese breaks between any two characters, and not only where the page's `keep-all` lets it, which is nowhere inside a run with no space: so the sticker's
+  // balance splits it evenly, where `overflow-wrap` broke 「蒼穹工坊」 as three characters over one. A day of the rail is a few characters, and its sticker keeps to one line.
+  it("lets a company's sticker take a second line, and the rail's keeps one", () => {
+    expect(propertyOf(".tl-sticker.tl-sticker-wrap", "white-space")).toBe("normal");
+    expect(propertyOf(".tl-sticker.tl-sticker-wrap", "word-break")).toBe("normal");
+    // The two classes are the more specific, and the rule stands after the sticker's own, so the order says so to whoever reads the file.
+    expect(GLOBALS_CSS.indexOf(".tl-sticker.tl-sticker-wrap {")).toBeGreaterThan(GLOBALS_CSS.indexOf(".tl-sticker {"));
+    expect(propertyOf(".tl-sticker", "white-space")).toBe("nowrap");
+  });
+
   it("keeps a sticker still: no animation and no transition", () => {
     for (const selector of [".tl-sticker", ".tl-sticker-solid", ".tl-bead"]) {
       expect(propertyOf(selector, "animation")).toBeUndefined();
@@ -817,8 +828,8 @@ describe("the old look's names, in the timeline's components", () => {
     ["the floating panel's surface (popover-surface)", /popover-surface/],
     ["the old pill radius (rounded-pill)", /(?<![\w-])rounded-pill(?![\w-])/],
   ];
-  // What is left of it on purpose, by file: the fallback of an avatar, the initial on a gradient from the site's pink to its blue, which the recap's hub draws as well and which
-  // the picture of a VTuber replaces wherever there is one. It is one string in one file, and the rest of that file is read like any other.
+  // What is left of it on purpose, by file: the fallback of an avatar, the initial on a gradient from the site's pink to its blue, which the picture of a VTuber replaces
+  // wherever there is one. It is one string in one file, and the rest of that file is read like any other.
   const KEPT: Record<string, string> = { "ChannelAvatar.tsx": "from-accent-pink-light" };
   const names = readdirSync(FOLDER, { withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))

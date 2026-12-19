@@ -25,12 +25,13 @@ function setNumbers(piece: string, offset: number, numberClass: string): ReactNo
  * What a line may not break inside, as [start, end) in order: the runs of `heldRuns`, each taken out to the edges of a number that it cuts. A pair's number is
  * digits and the groups after a comma, a point or a slash, and not after a colon, so that the pair of 「20:00 開台」 is the 「00 開」, which begins in the
  * middle of the clock time. Left so, the 「20:」 before it would be set apart from its 「00」; taken out, the run is 「20:00 開」, and the clock time is one
- * number in one run of Nunito, that no line breaks inside. Two runs that meet inside a number are one.
+ * number in one run of Nunito, that no line breaks inside. Two runs that meet inside a number are one. `phrases` is `heldRuns`'s own: the runs of a note that is held
+ * phrase by phrase are taken out to the edges of a number like any other.
  */
-function runsOf(text: string): Array<[number, number]> {
+function runsOf(text: string, phrases: boolean): Array<[number, number]> {
   const numbers = [...text.matchAll(NUMBER)].map((match): [number, number] => [match.index, match.index + match[0].length]);
   const merged: Array<[number, number]> = [];
-  for (const [held, heldEnd] of heldRuns(text)) {
+  for (const [held, heldEnd] of heldRuns(text, { phrases })) {
     const start = numbers.find(([from, to]) => from < held && held < to)?.[0] ?? held;
     const end = numbers.find(([from, to]) => from < heldEnd && heldEnd < to)?.[1] ?? heldEnd;
     const last = merged.at(-1);
@@ -48,14 +49,18 @@ function runsOf(text: string): Array<[number, number]> {
  * so that the text reads as it was written and holds no no-break space. It is `pre` and not `nowrap`, as in `NoBreakUnits`, which says why: WebKit
  * lays a nowrap span out as if it were narrower by the space inside it, so a line ran past its box.
  *
+ * With `phrases`, a note of facts joined by middle dots, 「算到 11/30 · YouTube 1/1 起 · Twitch 10/1 起」, is held phrase by phrase, as `NoBreakUnits` holds one with its
+ * own `phrases`: each phrase is one such span with its dot at the end of it, and a line breaks only at the plain space after a dot. A phrase does not wrap inside
+ * itself, so one wider than its line runs past it. Without `phrases` the runs are the ones above.
+ *
  * The text is one `span`, which has the `className` it is given, so that it is one item of a flex or a grid row, as a run of loose text and spans
  * would not be.
  */
-export default function NumberText({ text, big = false, className }: { text: string; big?: boolean; className?: string }) {
+export default function NumberText({ text, big = false, phrases = false, className }: { text: string; big?: boolean; phrases?: boolean; className?: string }) {
   const numberClass = big ? "tl-num-big" : "tl-num";
   const parts: ReactNode[] = [];
   let from = 0;
-  for (const [start, end] of runsOf(text)) {
+  for (const [start, end] of runsOf(text, phrases)) {
     if (start > from) parts.push(...setNumbers(text.slice(from, start), from, numberClass));
     parts.push(<span key={`held-${start}`} className="whitespace-pre">{setNumbers(text.slice(start, end), start, numberClass)}</span>);
     from = end;
