@@ -555,7 +555,7 @@ body {
    sets <html> in `--font-sans`, which is DM Sans, and the rule for <body> above sets it again. The timeline draws nothing with DM Sans, and the layout does not preload it for that reason. Chromium fetches
    the file of a web font when it has text to draw in it; WebKit fetches it as soon as an element is styled with it, with text or without, drawn or not, so Safari downloaded 37 KB of DM Sans on
    the first open of every page of the timeline. A page that has the root, which `:has()` finds as it does for the paper below, sets the two in the fonts of the system, as the data is, and what
-   is outside the root inherits that. The pages that have no such root, the recap's and the not-found page, keep DM Sans. */
+   is outside the root inherits that. The pages that have no such root, the recap's other pages and the not-found page, keep DM Sans. */
 html:has(.tl-type),
 body:has(.tl-type) {
   font-family: var(--tl-system-font);

@@ -9,5 +9,6 @@ export function generateMetadata(): Metadata {
 }
 
 export default function RecapHubPage() {
-  return <RecapHub />;
+  const data = readRecapBuildData();
+  return <RecapHub font={data.timelineFont()} />;
 }

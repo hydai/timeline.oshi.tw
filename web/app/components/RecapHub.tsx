@@ -1,18 +1,27 @@
 "use client";
 
-import { Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import { preload } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import ChannelAvatar from "@/app/components/ChannelAvatar";
+import type { ChannelPalettes } from "@/lib/channel-looks";
 import { SITE_COVERAGE, SITE_COVERAGE_PARTIAL, SITE_MONTH_COVERAGE } from "@/lib/recap/config";
 import { fetchRecapIndex, findPeriod, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
 import { defaultHubPeriod, hubChannels, hubPeriods, matchesHubQuery } from "@/lib/recap/entries";
 import { isPartialYear } from "@/lib/recap/format";
 import type { RecapIndex } from "@/lib/recap/types";
-import { periodWords } from "@/lib/recap/views/context";
+import { periodWords, type PeriodWords } from "@/lib/recap/views/context";
 import { fetchSnapshot, SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot } from "@/lib/types";
+import { NEUTRAL_PALETTE } from "./look";
+import NumberText from "./NumberText";
 import NightBackground from "./recap/NightBackground";
 import { NoBreakUnits } from "./recap/NoBreakUnits";
+import { Sparkle } from "./recap/Sparkle";
+import { paletteVars } from "./recap/surfaces";
+import { NOTE, PILL } from "./recipes";
+import ThemeToggle from "./ThemeToggle";
+import { timelineFontFace } from "./timelineFont";
 
 // The words of a promotion talk to the reader (UI §12), which is why the entry point says 「你推」 where a card never says 「你」. A description
 // breaks between its phrases, after a 「，」 or a 「、」, and not inside one (spec §12: `break-keep`): at 320 to 390 px the month's broke inside
@@ -21,71 +30,91 @@ const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最
 const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
 const NO_MATCH = "找不到符合的 VTuber";
 
-const EYEBROW = "text-[13px] font-semibold text-[#F9A8D4]";
-const HEADING = "text-[32px] leading-tight font-black text-balance text-[#F8FAFC]";
-const BAR = "block rounded-full bg-[rgba(255,255,255,0.10)]";
-const BUTTON = "min-h-12 rounded-[28px] px-8 text-[15px] font-semibold bg-[#DB2777] text-white shadow-[0_10px_30px_rgba(219,39,119,0.45)]";
 const CHIP = "min-h-11 rounded-[28px] border px-4 text-[14px] font-semibold";
 const CHIP_ON = "border-[#DB2777] bg-[#DB2777] text-white";
 const CHIP_OFF = "border-[rgba(255,255,255,0.18)] bg-[rgba(255,255,255,0.10)] text-[#F8FAFC]";
 
 /**
- * What every state of the hub stands in: the night, and the row with the site's wordmark and the way to how the numbers are counted
- * (UI §9.3). The page scrolls inside the night, as the other recap pages do, so the stars stay where they are. Every link here, and in
- * the grid, is a plain <a>, so that it loads a page of its own (plan decision 14).
+ * The top bar: the site's wordmark, which leads home, then the way to how the numbers are counted and the theme toggle. It is the hub's own, and not a form of
+ * the timeline's Header, whose wordmark is the home page's heading: here the title is the heading, and the wordmark is a link and no more. Every link of the hub
+ * is a plain <a>, so that it loads a page of its own (plan decision 14). Every control is 44 px high, and the ring of a focused one is the page's.
+ *
+ * A screen under 360 px has no room to spare. Measured in Chromium with the subset, the wordmark is 159.4 px at 22 px and 144.9 px at 20 px, and 「統計方式」 is
+ * 56 px: there the wordmark is 20 px, the pill has 12 px of room on each side and the row 6 px between its items, which is 284 of the 288 px that a page of 320 px
+ * leaves, so the three stay on one row. Tailwind's `max-[360px]:` is a width under 360 px.
  */
-function HubFrame({ children }: { children: ReactNode }) {
+function HubBar() {
   return (
-    <NightBackground className="fixed inset-0">
-      <div className="relative h-full overflow-y-auto overscroll-y-contain">
-        <main className="mx-auto w-full max-w-[520px] px-5 pb-16">
-          <header className="mt-3 flex h-11 items-center justify-between gap-4">
-            <a href="/" aria-label="timeline.oshi.tw 首頁" className="recap-gradient-text -my-3 inline-block py-3 text-xl font-black tracking-tight">
-              timeline.oshi.tw
-            </a>
-            <a href="/recap/about" className="-my-3 inline-block py-3 text-[14px] font-semibold text-[#E2E8F0] underline-offset-4 hover:underline">
-              統計方式
-            </a>
-          </header>
-          {children}
-        </main>
+    <header className="flex items-center gap-2 pt-4 max-[360px]:gap-1.5">
+      <div className="min-w-0 flex-1 text-[22px] max-[360px]:text-[20px] sm:text-[26px]">
+        <a href="/" aria-label="timeline.oshi.tw 首頁" className="inline-flex h-11 items-center">
+          {/* One item of the link's row, so that the address is laid out as one run of text. */}
+          <span>timeline<span className="text-[var(--tl-pink)]">.</span>oshi.tw</span>
+        </a>
       </div>
-    </NightBackground>
+      <a href="/recap/about" className="tl-pill-button flex-none px-4 max-[360px]:px-3">統計方式</a>
+      <ThemeToggle />
+    </header>
   );
 }
 
 /**
- * The page before the recaps are there (UI §5.1): the eyebrow, and two bars where the heading and the description will be, and 「載入中」
- * for the readers who cannot see them. Nothing spins or pulses. The exported page has it in its HTML.
+ * The title, as the cover of a recap writes it: the period, 「2026」 or 「2026 年 11 月」, in the site's pink over 「直播回顧」 and a gold star, the two lines one
+ * heading named as one sentence, 「2026 直播回顧」. The period's line is 22 px high and does not wrap, with its numbers in Nunito 900. A hub that has no period to
+ * name, while the recaps load, when they cannot be read and when none is published, keeps the line empty, so that 「直播回顧」 does not move when a period comes.
+ * While the recaps load the page has no heading yet (`heading` false), since the period is not known: the title is drawn for the eye alone, and the note under
+ * it says what is going on.
  */
-function HubSkeleton() {
+function HubTitle({ words, heading = true }: { words?: PeriodWords; heading?: boolean }) {
+  const lines = (
+    <>
+      {words ? (
+        <NumberText text={words.name} big className="block h-[22px] text-[18px] leading-[22px] tracking-[0.04em] whitespace-nowrap text-[var(--tl-pink)]" />
+      ) : (
+        <span aria-hidden="true" className="block h-[22px]" />
+      )}
+      <span className="mt-0.5 block text-[36px] leading-[1.15]">
+        直播回顧
+        <Sparkle size={18} color="gold" className="ml-2 inline-block align-top" />
+      </span>
+    </>
+  );
+  return heading
+    ? <h1 aria-label={words?.title} className="mt-[26px] text-balance">{lines}</h1>
+    : <div aria-hidden="true" className="mt-[26px] text-balance">{lines}</div>;
+}
+
+/** The page before the recaps are there: the title without a period, and 「載入中…」 in a note of the page. Nothing spins or pulses. The exported page has it in its HTML. */
+function HubLoading() {
   return (
-    <HubFrame>
-      <p className={`mt-8 ${EYEBROW}`}>直播回顧</p>
-      <span aria-hidden="true" className={`mt-3 h-9 w-64 max-w-full ${BAR}`} />
-      <span aria-hidden="true" className={`mt-4 h-4 w-full ${BAR}`} />
-      <p role="status" className="sr-only">載入中</p>
-    </HubFrame>
+    <>
+      <HubTitle heading={false} />
+      <div role="status" className={`${NOTE} mt-6 p-6`}>載入中…</div>
+    </>
   );
 }
 
 function HubFailed({ onRetry }: { onRetry: () => void }) {
   return (
-    <HubFrame>
-      <h1 className={`mt-8 ${HEADING}`}>直播回顧</h1>
-      <p role="alert" className="mt-4 text-[17px] leading-relaxed font-semibold text-[#F8FAFC]">回顧暫時讀不到，請稍後再試</p>
-      <button type="button" onClick={onRetry} className={`mt-6 ${BUTTON}`}>重試</button>
-    </HubFrame>
+    <>
+      <HubTitle />
+      <div className={`${NOTE} mt-6 p-6`}>
+        <p role="alert">回顧暫時讀不到，請稍後再試</p>
+        <button type="button" onClick={onRetry} className={`${PILL} mt-3`}>重試</button>
+      </div>
+    </>
   );
 }
 
 function HubEmpty() {
   return (
-    <HubFrame>
-      <h1 className={`mt-8 ${HEADING}`}>直播回顧</h1>
-      <p className="mt-4 text-[15px] leading-relaxed text-[#E2E8F0]">還沒有公開的回顧。</p>
-      <a href="/" className={`mt-6 inline-flex items-center justify-center ${BUTTON}`}>回到直播時間軸</a>
-    </HubFrame>
+    <>
+      <HubTitle />
+      <div className={`${NOTE} mt-6 p-6`}>
+        <p>還沒有公開的回顧。</p>
+        <a href="/" className={`${PILL} mt-3`}>回到直播時間軸</a>
+      </div>
+    </>
   );
 }
 
@@ -123,20 +152,18 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
   const shown = channels.filter((channel) => matchesHubQuery(channel, query));
 
   return (
-    <HubFrame>
-      <p className={`mt-8 ${EYEBROW}`}>直播回顧</p>
-      <h1 className={`mt-2 ${HEADING}`}><NoBreakUnits text={words.title} /></h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-balance break-keep text-[#E2E8F0]">
+    <>
+      <HubTitle words={words} />
+      <p className="mt-2.5 text-[15px] leading-[1.6] text-balance break-keep text-[var(--tl-muted)]">
         <NoBreakUnits text={words.isMonth ? MONTH_DESCRIPTION : YEAR_DESCRIPTION} />
       </p>
       {/* A note of facts joined by dots, so it is held phrase by phrase and balanced, as the notes of the cards are: a line breaks only after a dot. The pill of a
-          year that stops early is longer than the line of a 320 px page, where a plain line left its last word alone. The pill is inline-flex, which would make each
-          phrase a flex item of its own and drop the spaces between them, so its text is inside one span, which balances it. */}
+          year that stops early is longer than the line of a 320 px page, where a plain line left its last word alone. Its numbers are Nunito's, as the timeline
+          sets a number. The pill is inline-flex, which would make each phrase a flex item of its own and drop the spaces between them, so its text is one span,
+          which balances it. */}
       {coverage && (
-        <p className="mt-4 inline-flex min-h-8 items-center rounded-[28px] border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)] px-4 text-[13px] font-semibold text-[#CBD5E1]">
-          <span className="text-balance">
-            <NoBreakUnits text={coverage} phrases />
-          </span>
+        <p className="mt-3.5 inline-flex min-h-8 items-center rounded-full border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-card)] px-3.5 text-[13px] text-[var(--tl-muted)]">
+          <NumberText text={coverage} phrases className="text-balance" />
         </p>
       )}
 
@@ -185,7 +212,7 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
       <p role="status" className={shown.length === 0 ? "mt-10 text-center text-[15px] text-[#E2E8F0]" : "sr-only"}>
         {shown.length === 0 ? NO_MATCH : ""}
       </p>
-    </HubFrame>
+    </>
   );
 }
 
@@ -223,7 +250,7 @@ function HubLoader() {
     };
   }, [attempt]);
 
-  if (!settled) return <HubSkeleton />;
+  if (!settled) return <HubLoading />;
   if (settled.kind === "error") {
     return <HubFailed onRetry={() => { setSettled(null); setAttempt((count) => count + 1); }} />;
   }
@@ -232,14 +259,31 @@ function HubLoader() {
 }
 
 /**
- * The page of the hub, /recap (UI §9.3). The exported page holds only the skeleton: the recaps are published after the build, so the
- * hub reads them in the browser from the data host. `useSearchParams` reads the query in the browser too, so it sits inside a Suspense
- * boundary, as a static export needs.
+ * The page of the hub, /recap (UI §9.3): a page of the site in the house look, as the home page is, with the house's roles on its root. In dark the night stands
+ * fixed behind it, and the page scrolls over it as a document. The exported page holds the top bar, the title without a period and 「載入中…」: the recaps are
+ * published after the build, so the hub reads them in the browser from the data host. `useSearchParams` reads the query in the browser too, so it sits inside a
+ * Suspense boundary, as a static export needs.
+ *
+ * `font` is the Huninn subset that the build cut for the timeline's words, which hold the hub's. As TimelinePage does, the page preloads it and declares its face
+ * outside the boundary, so that the exported page has both, and `.tl-type` on the root sets the words in it. `palettes` are the colours that the build has for the
+ * VTubers, by channel, for the list, which is not drawn in them yet.
  */
-export default function RecapHub() {
+export default function RecapHub({ font = null }: { palettes?: ChannelPalettes; font?: string | null }) {
+  // A crossorigin preload, since a font is always fetched with CORS, even from the same origin.
+  if (font) preload(font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+  // The search and the periods do not stick to the top of the screen as the timeline's bar does, so what a key brings into view is kept only 8 px clear of the top.
   return (
-    <Suspense fallback={<HubSkeleton />}>
-      <HubLoader />
-    </Suspense>
+    <div className="tl-page tl-type" data-look="house" style={{ ...paletteVars(NEUTRAL_PALETTE), "--tl-bar-room": "8px" } as CSSProperties}>
+      <NightBackground className="pointer-events-none fixed inset-0 -z-10 hidden dark:block" />
+      {font && <style href="timeline-huninn" precedence="default">{timelineFontFace(font)}</style>}
+      <div className="mx-auto max-w-[760px] px-4">
+        <HubBar />
+        <main>
+          <Suspense fallback={<HubLoading />}>
+            <HubLoader />
+          </Suspense>
+        </main>
+      </div>
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RecapHub from "@/app/components/RecapHub";
+import { NEUTRAL_PALETTE } from "@/app/components/look";
 import RecapHubPage, { generateMetadata } from "@/app/recap/page";
 import { channelProfiles } from "@/lib/channel-aliases";
 import type { RecapBuildData } from "@/lib/recap/build-data";
@@ -18,12 +19,12 @@ import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText } from "./text-queries";
 
 // The /recap hub (UI §9.3): the page that finds a VTuber's recap by period. It reads the published index and the timeline's
-// snapshot in the browser, so the exported page holds only its skeleton. Fetch answers by URL, as test/recap/viewer.test.tsx does.
-// The VTubers are channels of the site's registry, because the hub only lists one that has a slug there, under fictional names
-// and handles. 汐月ミナ is in the index and not in the registry, so she is the one the hub has no page to link to.
+// snapshot in the browser, so the exported page holds only its frame, the bare title and 「載入中…」. Fetch answers by URL, as
+// test/recap/viewer.test.tsx does. The VTubers are channels of the site's registry, because the hub only lists one that has a slug
+// there, under fictional names and handles. 汐月ミナ is in the index and not in the registry, so she is the one the hub has no page to link to.
 
-// What the build read, for the tests of the page's metadata: the real thing reads web/.recap-data, which is whatever
-// the last build left there.
+// What the build read, which the page reads for its metadata and, as it renders, for the timeline's font. The real thing reads
+// web/.recap-data, which is whatever the last build left there, so every test starts from the fixtures' build (beforeEach).
 const build = vi.hoisted(() => ({ data: null as RecapBuildData | null }));
 vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/recap/build-data")>();
@@ -150,6 +151,7 @@ async function openHub(answers: Answers = published()) {
 
 beforeEach(() => {
   localStorage.clear();
+  build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
   // The default period depends on the date (UI §9.3). It is 1/10, so the year's recap is the first thing the hub shows.
   vi.useFakeTimers({ toFake: ["Date"], now: taipei("2027-01-10T12:00:00") });
   vi.spyOn(console, "error");
@@ -170,7 +172,6 @@ describe("the hub of a year", () => {
   it("opens on the year: its heading and description, its coverage, and the periods to pick from with the year picked", async () => {
     await openHub();
     expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
-    expect(screen.getByText("直播回顧", { selector: "p" })).toBeInTheDocument();
     expect(byWholeText(YEAR_DESCRIPTION)).toBeInTheDocument();
     expect(byWholeText(YEAR_PILL)).toBeInTheDocument();
     const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button");
@@ -183,18 +184,92 @@ describe("the hub of a year", () => {
     expect(fetchMock.mock.calls.map(([input]) => String(input)).sort()).toEqual([INDEX_URL, SNAPSHOT_URL].sort());
   });
 
-  it("has the site's wordmark, which leads home, and 「統計方式」, which leads to how the numbers are counted", async () => {
-    await openHub();
-    expect(screen.getByRole("link", { name: "timeline.oshi.tw 首頁" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
-    // Links of a line of text reach 44 px high with their padding, which a negative margin takes back (UI §13).
-    for (const name of ["timeline.oshi.tw 首頁", "統計方式"]) expect(screen.getByRole("link", { name })).toHaveClass("py-3", "-my-3");
+  it("is a page of the site in the house look, with the night behind it in dark", async () => {
+    const { container } = await openHub();
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveClass("tl-page", "tl-type");
+    expect(root).toHaveAttribute("data-look", "house");
+    // The roles of the page are the house's, so that what is painted in the base has a colour.
+    expect(root.style.getPropertyValue("--recap-base")).toBe(NEUTRAL_PALETTE.base);
+    // The search and the periods do not stick to the top of the screen, so a card that a key brings into view is kept only 8 px clear of it.
+    expect(root.style.getPropertyValue("--tl-bar-room")).toBe("8px");
+    // The night stands fixed behind the page, and only the dark theme shows it.
+    const night = root.querySelector(".recap-night")!;
+    expect(night).toHaveClass("pointer-events-none", "fixed", "inset-0", "-z-10", "hidden", "dark:block");
+    expect(night.querySelectorAll("[data-star]")).toHaveLength(9);
+    // The page scrolls as a document does, and not inside the night.
+    expect(container.querySelector(".overflow-y-auto")).toBeNull();
   });
 
-  it("is the night, with the stars", async () => {
-    const { container } = await openHub();
-    expect(container.querySelector(".recap-night")).not.toBeNull();
-    expect(container.querySelectorAll("[data-star]")).toHaveLength(9);
+  // The title is the page's heading, so the wordmark is a link and no more. Under 360 px the three would not fit one row as they are (HubBar has the measurements), so
+  // there the wordmark, the pill's room and the gaps of the row are smaller. jsdom lays out nothing, so what is pinned is the classes.
+  it("has the wordmark as a plain link home that is not the heading, 「統計方式」 as a pill, and the theme toggle", async () => {
+    await openHub();
+    const bar = screen.getByRole("banner");
+    const wordmark = within(bar).getByRole("link", { name: "timeline.oshi.tw 首頁" });
+    expect(wordmark).toHaveAttribute("href", "/");
+    expect(wordmark.textContent).toBe("timeline.oshi.tw");
+    expect(wordmark.closest("h1")).toBeNull();
+    // 44 px high to tap, as every control of the bar is.
+    expect(wordmark).toHaveClass("inline-flex", "h-11");
+    expect(wordmark.parentElement).toHaveClass("text-[22px]", "max-[360px]:text-[20px]", "sm:text-[26px]");
+    const about = within(bar).getByRole("link", { name: "統計方式" });
+    expect(about).toHaveAttribute("href", "/recap/about");
+    expect(about).toHaveClass("tl-pill-button", "px-4", "max-[360px]:px-3");
+    expect(bar).toHaveClass("gap-2", "max-[360px]:gap-1.5");
+    expect(within(bar).getByRole("button", { name: "切換深淺色模式" })).toBeInTheDocument();
+  });
+
+  it("preloads the timeline's font and declares it when the build gave it one", async () => {
+    stubFetch(published());
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    const fontPreloads = () => [...document.head.querySelectorAll('link[rel="preload"][as="font"]')];
+    const faces = () => [...document.querySelectorAll("style")].filter((style) => style.textContent?.includes("Timeline Huninn"));
+
+    // React keeps a preload link in the head after the render that made it, so the hub that has no font is the first, and no test before this one gives it one.
+    const withoutFont = render(<RecapHub />);
+    await heading();
+    expect(fontPreloads()).toEqual([]);
+    expect(faces()).toEqual([]);
+    withoutFont.unmount();
+
+    render(<RecapHub font={FONT} />);
+    // Both are there before the recaps are: they are asked for outside what waits for the address, so the exported page has them.
+    const [preload, ...others] = fontPreloads();
+    expect(others).toEqual([]);
+    expect(preload).toHaveAttribute("href", FONT);
+    expect(preload).toHaveAttribute("type", "font/woff2");
+    expect(preload).toHaveAttribute("crossorigin", "");
+    const [face, ...otherFaces] = faces();
+    expect(otherFaces).toEqual([]);
+    expect(face!.textContent).toContain('font-family:"Timeline Huninn"');
+    expect(face!.textContent).toContain(FONT);
+    expect(face!.textContent).toContain("font-display:fallback");
+    await heading();
+  });
+
+  // As the cover of a recap writes it: the period on a line of its own over 「直播回顧」, and the two lines one heading, named as one sentence.
+  it("titles the page with the period over 「直播回顧」, named as one heading", async () => {
+    await openHub();
+    const title = screen.getByRole("heading", { level: 1, name: "2026 直播回顧" });
+    expect(title).toHaveClass("text-balance");
+    const [period, words] = [...title.children];
+    expect(period).toHaveClass("h-[22px]", "whitespace-nowrap", "text-[var(--tl-pink)]");
+    expect([...period!.querySelectorAll(".tl-num-big")].map((number) => number.textContent)).toEqual(["2026"]);
+    expect(words!.textContent).toBe("直播回顧");
+    expect(title.querySelector("[data-sparkle]")).not.toBeNull();
+    // The title says 「直播回顧」, so no line over it says it again.
+    expect(screen.queryByText("直播回顧", { selector: "p" })).toBeNull();
+  });
+
+  it("says what the period covers under the title", async () => {
+    vi.setSystemTime(Date.parse("2026-12-14T04:00:00Z"));
+    await openHub(published({ [INDEX_URL]: json(hubIndex(partialYearIndex())) }));
+    expect(byWholeText(YEAR_DESCRIPTION)).toHaveClass("text-[15px]", "text-[var(--tl-muted)]", "text-balance", "break-keep");
+    const pill = byWholeText(PARTIAL_YEAR_PILL).closest("p")!;
+    expect(pill).toHaveClass("rounded-full", "border-[1.5px]", "bg-[var(--tl-card)]", "text-[13px]", "text-[var(--tl-muted)]");
+    // Its numbers are Nunito's, as the timeline sets a number.
+    expect([...pill.querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["11/30", "1/1", "10/1"]);
   });
 
   it("lists who has a recap of the year, company by company, the most VTubers first, then those with no company, and by name inside a company", async () => {
@@ -507,14 +582,24 @@ describe("when the snapshot cannot be read", () => {
 });
 
 describe("when there is nothing to show", () => {
+  /** The title of a hub that has no period to name: a heading of 「直播回顧」 alone, under the empty line of the period, which keeps its room so that the words do not move. */
+  const expectBareTitle = () => {
+    const title = screen.getByRole("heading", { level: 1, name: "直播回顧" });
+    expect(title.firstElementChild).toHaveClass("h-[22px]");
+    expect(title.firstElementChild).toBeEmptyDOMElement();
+  };
+
   it.each<[string, Answers]>([
     ["nothing is published yet, which the data host says with a 404", { [INDEX_URL]: status(404) }],
     ["the index lists no period", { [INDEX_URL]: json({ ...recapIndex(), periods: [] }) }],
   ])("says 「還沒有公開的回顧。」 and leads back to the timeline when %s", async (_why, answers) => {
     await openHub(published(answers));
-    expect(screen.getByRole("heading", { level: 1, name: "直播回顧" })).toBeInTheDocument();
+    expectBareTitle();
     expect(screen.getByText("還沒有公開的回顧。")).toBeInTheDocument();
+    // A note of the page, as the timeline's are.
+    expect(screen.getByText("還沒有公開的回顧。").closest(".tl-panel.tl-block")).not.toBeNull();
     expect(screen.getByRole("link", { name: "回到直播時間軸" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "回到直播時間軸" })).toHaveClass("tl-pill-button");
     expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -525,8 +610,11 @@ describe("when there is nothing to show", () => {
     const user = userEvent.setup();
     const failed = stubFetch(published({ [INDEX_URL]: status(500) }));
     render(<RecapHub />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
-    expect(screen.getByRole("heading", { level: 1, name: "直播回顧" })).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(NOT_READABLE);
+    // A note of the page, as the timeline's are.
+    expect(alert.closest(".tl-panel.tl-block")).not.toBeNull();
+    expectBareTitle();
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByText("還沒有公開的回顧。")).toBeNull();
     expect(requestsFor(failed, INDEX_URL)).toBe(1);
@@ -560,10 +648,11 @@ describe("when there is nothing to show", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
   });
 
-  it("has a retry button that is at least 44 px high", async () => {
+  // The page's pill is 44 px high at least (`.tl-pill-button` in globals.css).
+  it("has a retry button that is the page's pill, at least 44 px high", async () => {
     stubFetch(published({ [INDEX_URL]: status(500) }));
     render(<RecapHub />);
-    expect(await screen.findByRole("button", { name: "重試" })).toHaveClass("min-h-12");
+    expect(await screen.findByRole("button", { name: "重試" })).toHaveClass("tl-pill-button");
   });
 });
 
@@ -573,12 +662,14 @@ describe("where its lines break", () => {
   /** The pairs of a number and its unit that the text holds together: the spans that a line does not break in. */
   const held = (element: HTMLElement) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
-  it("balances the heading, and holds the numbers of a year's and of a month's to their units", async () => {
+  // The period's line does not wrap at all (`whitespace-nowrap`), so a year's 「2026」 has nothing to be held to; a month's numbers are held to their units all the same.
+  it("balances the heading, and holds the numbers of a month's to their units", async () => {
     const user = userEvent.setup();
     await openHub();
     const year = screen.getByRole("heading", { level: 1, name: "2026 直播回顧" });
     expect(year).toHaveClass("text-balance");
-    expect(held(year)).toEqual(["2026 直"]);
+    expect(year.firstElementChild).toHaveClass("whitespace-nowrap");
+    expect(held(year)).toEqual([]);
     await user.click(chip("11 月"));
     const month = screen.getByRole("heading", { level: 1, name: "2026 年 11 月直播回顧" });
     expect(month).toHaveClass("text-balance");
@@ -619,12 +710,13 @@ describe("where its lines break", () => {
     expect(month.querySelectorAll("wbr")).toHaveLength(0);
   });
 
-  // The pill is a note of facts joined by dots, held as the notes of the cover and of the share images are (NoBreakUnits `phrases`): each phrase is a span that
+  // The pill is a note of facts joined by dots, held as the notes of the cover and of the share images are (NumberText `phrases`): each phrase is a span that
   // does not wrap, with its dot at the end of it, and a line breaks only at the plain space after a dot, never inside a phrase. Held by its dots alone, such a note
-  // broke 「YouTube」 from its date. The pill of a year counted to 11/30 is 250 px of text and the line of a 320 px page, the pill's padding and border taken off, is
-  // 246: a plain line left 「起」 alone, and it now breaks as 「算到 11/30 · YouTube 1/1 起 ·」 over 「Twitch 10/1 起」 (measured in Chromium, WebKit and Firefox with
-  // DM Sans at 13 px). The pill is inline-flex, which makes each child element a flex item and drops the spaces between them, so its text is one flex item: the
-  // span that balances it. jsdom lays out no lines, so what is pinned is the markup.
+  // broke 「YouTube」 from its date. When the hub was the recap's night, in DM Sans at 13 px, the pill of a year counted to 11/30 was 250 px of text and the line of a
+  // 320 px page, the pill's padding and border taken off, 246: a plain line left 「起」 alone, and held so it broke as 「算到 11/30 · YouTube 1/1 起 ·」 over
+  // 「Twitch 10/1 起」 (measured in Chromium, WebKit and Firefox). The pill is now set in the timeline's type, with its numbers in Nunito, and where it breaks is
+  // checked in a browser in the release check. The pill is inline-flex, which makes each child element a flex item and drops the spaces between them, so its text
+  // is one flex item: the span that balances it. jsdom lays out no lines, so what is pinned is the markup.
   it.each<[whose: string, index: () => RecapIndex, month: string | null, pill: string, phrases: string[]]>([
     ["a partial year's", () => hubIndex(partialYearIndex()), null, PARTIAL_YEAR_PILL, ["算到 11/30 ·", "YouTube 1/1 起 ·", "Twitch 10/1 起"]],
     ["a whole year's", () => hubIndex(), null, YEAR_PILL, ["YouTube 全年 ·", "Twitch 10/1 起"]],
@@ -653,16 +745,22 @@ describe("where its lines break", () => {
 });
 
 describe("while it loads, and in the exported page", () => {
-  it("shows the night with where the heading will be, and 「載入中」 for those who cannot see it: no spinner, and no list yet", async () => {
+  // The period is not known until the recaps come, so the page has no heading yet: the title is drawn for the eye alone, 「直播回顧」 under the empty line of
+  // the period, which keeps its room so that the words do not move when the period comes. What is said is the note, which everybody can see.
+  it("shows the title and 「載入中…」 while it loads: no heading yet, nothing that moves", async () => {
     let release!: (response: Response) => void;
     stubFetch(published({ [INDEX_URL]: () => new Promise<Response>((resolve) => { release = resolve; }) }));
     const { container } = render(<RecapHub />);
-    expect(screen.getByRole("status")).toHaveTextContent("載入中");
-    expect(screen.getByText("載入中")).toHaveClass("sr-only");
-    expect(container.querySelector(".recap-night")).not.toBeNull();
-    expect(container.querySelector("[class*='animate-']")).toBeNull();
-    expect(container.querySelectorAll("[aria-hidden='true'].rounded-full")).toHaveLength(2);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("載入中…");
+    expect(status).toHaveClass("tl-panel", "tl-block");
+    expect(status).not.toHaveClass("sr-only");
     expect(screen.queryByRole("heading")).toBeNull();
+    const title = screen.getByText("直播回顧").closest("[aria-hidden='true']")!;
+    expect(title).not.toBeNull();
+    expect(title.firstElementChild).toHaveClass("h-[22px]");
+    expect(title.firstElementChild).toBeEmptyDOMElement();
+    expect(container.querySelector("[class*='animate-']")).toBeNull();
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
@@ -671,12 +769,13 @@ describe("while it loads, and in the exported page", () => {
     expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
     release(new Response(JSON.stringify(hubIndex())));
     await heading();
-    expect(screen.queryByText("載入中")).toBeNull();
+    expect(screen.queryByText("載入中…")).toBeNull();
   });
 
-  it("has that skeleton in the page's own HTML, before any script runs", () => {
+  it("has that page in its own HTML, before any script runs", () => {
     for (const html of [renderToString(<RecapHub />), renderToString(<RecapHubPage />)]) {
-      expect(html).toContain("載入中");
+      expect(html).toContain("載入中…");
+      expect(html).toContain("tl-page");
       expect(html).toContain("recap-night");
       expect(html).toContain("統計方式");
       expect(html).toContain("直播回顧");
@@ -709,9 +808,13 @@ describe("the page", () => {
     expect(generateMetadata().openGraph?.images).toEqual([expect.objectContaining({ url: "/recap/og/2027/generic.png" })]);
   });
 
-  it("is the hub", async () => {
+  it("is the hub, with the font that the build cut for the timeline", async () => {
+    // A file of its own: the head keeps the preload of the font that an earlier test gave the hub.
+    const FONT = "/fonts/timeline-huninn-9876543210.woff2";
+    build.data!.timelineFont = () => FONT;
     stubFetch(published());
     render(<RecapHubPage />);
     expect(await screen.findByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(document.head.querySelector(`link[rel="preload"][as="font"][href="${FONT}"]`)).not.toBeNull();
   });
 });
