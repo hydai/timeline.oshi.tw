@@ -122,6 +122,25 @@ const ringOf = (avatar: Element | null) => avatar!.parentElement!.style.getPrope
 const trigger = () => screen.getByRole("button", { name: /^VTuber 篩選/ });
 const dialog = () => screen.getByRole("dialog", { name: "選擇 VTuber 或團體" });
 const searchBox = () => screen.getByRole("combobox", { name: "搜尋 VTuber" });
+/** A chip of the panel's row of companies, by its name. */
+const chipOf = (name: string) => within(within(dialog()).getByRole("group", { name: "所屬團體" })).getByRole("button", { name });
+
+/** `scrollIntoView` watched: the spy, and for an element what each of the calls on it asked for. */
+function watchScroll() {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  return { scroll, askedOf: (element: Element) => scroll.mock.calls.filter((_, at) => scroll.mock.contexts[at] === element) };
+}
+
+/**
+ * What a browser answers to `:focus-visible`, which it decides from how the focus arrived: yes for Tab, no for a press. jsdom only guesses it from the last events, and its guess says yes to a press that follows a text field
+ * and no to a Tab that follows a chip, so a test says it.
+ */
+function focusVisibleIs(answer: boolean) {
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":focus-visible" ? answer : matches.call(this, selector);
+  });
+}
 
 describe("VTuberPicker", () => {
   it("keeps its panel closed until the trigger is pressed", async () => {
@@ -317,6 +336,16 @@ describe("VTuberPicker", () => {
     expect([...offer.querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["12"]);
   });
 
+  it("offers to look in every company with the page's pill", async () => {
+    renderPicker({ query: "fen", selectedGroup: "辰光企劃", vtubers: [], memberTotalCount: 12 });
+    await userEvent.click(trigger());
+
+    // The pill (`tl-pill-button`) has the card's colour, the line, the round and the 44 px in a rule that is in no layer: only its room and the room above it are asked for beside it.
+    const offer = screen.getByRole("button", { name: /在全部團體中搜尋/ });
+    expect(offer).toHaveClass("tl-pill-button", "px-5", "mt-3");
+    expect(offer.className).not.toMatch(/(?<![\w-])(?:bg|border|rounded|min-h|text-\[14px\])/);
+  });
+
   it("announces how many VTubers match the search", async () => {
     renderPicker({ query: "i", vtubers: [velora, fenu, kotone] });
     await userEvent.click(trigger());
@@ -336,6 +365,93 @@ describe("VTuberPicker", () => {
       "aria-activedescendant",
       screen.getByRole("option", { name: "全部 VTuber" }).id,
     );
+  });
+
+  // On a phone the chips are one row that scrolls, so the chip that is pressed may be out of sight: it is brought into view when the panel opens, and when a company is picked from the results, which is the
+  // one time that the chip pressed changes with nobody's finger on it. The list scrolls to its own rows with the same call, so the spy is read for the calls on the chip, and not for a single call.
+  it("brings the chosen company's chip into view when the panel opens, and after a company is picked from the results", async () => {
+    const { scroll, askedOf } = watchScroll();
+    const { props, rerender } = renderPicker({ selectedGroup: "辰光企劃" });
+    await userEvent.click(trigger());
+
+    expect(chipOf("辰光企劃")).toHaveAttribute("aria-pressed", "true");
+    expect(askedOf(chipOf("辰光企劃"))).toContainEqual([{ block: "nearest", inline: "nearest" }]);
+
+    // A search for a company's name lists the company, and the company that is picked there is the one that the row of chips then presses.
+    rerender(<VTuberPicker {...props} selectedGroup={null} query="辰光" />);
+    await userEvent.click(screen.getByRole("option", { name: "辰光企劃" }));
+    expect(props.onGroupSelect).toHaveBeenCalledWith("辰光企劃");
+    scroll.mockClear();
+    rerender(<VTuberPicker {...props} selectedGroup="辰光企劃" query="" />);
+
+    expect(chipOf("辰光企劃")).toHaveAttribute("aria-pressed", "true");
+    expect(askedOf(chipOf("辰光企劃"))).toContainEqual([{ block: "nearest", inline: "nearest" }]);
+  });
+
+  it("leaves the row of chips where it is when a chip is pressed by hand, which is under the finger already", async () => {
+    const { scroll, askedOf } = watchScroll();
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.click(chipOf("個人勢"));
+    rerender(<VTuberPicker {...props} selectedGroup={UNGROUPED_FILTER_VALUE} />);
+
+    expect(chipOf("個人勢")).toHaveAttribute("aria-pressed", "true");
+    expect(askedOf(chipOf("個人勢"))).toEqual([]);
+  });
+
+  // The browser's own scroll for a focus stops at the edge of what is visible, so a chip that Tab reaches can stand half under the fade at the end of the sheet's row, with its ring cut. The chip is brought into view as a pressed one
+  // is (the same call, which lands it inside the row's scroll padding and moves nothing that is in view already). The call is on the chip: the row is what scrolls, and the panel and the page are not asked to.
+  it("brings a chip that Tab focuses into the sheet's row as far as its scroll padding says, as a pressed chip is", async () => {
+    mockScreen({ small: true, touch: false });
+    focusVisibleIs(true);
+    const { scroll, askedOf } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.tab();
+    expect(chipOf("全部團體")).toHaveFocus();
+    expect(askedOf(chipOf("全部團體"))).toEqual([[{ block: "nearest", inline: "nearest" }]]);
+
+    await userEvent.tab();
+    expect(chipOf("辰光企劃")).toHaveFocus();
+    expect(askedOf(chipOf("辰光企劃"))).toEqual([[{ block: "nearest", inline: "nearest" }]]);
+
+    // Nothing but the chips was asked: not the row, not the panel, not the page.
+    expect(scroll.mock.contexts).toEqual([chipOf("全部團體"), chipOf("辰光企劃")]);
+  });
+
+  // A press is under the finger already, and a row that moves the chip from under it between the press and its release loses the click: Chromium and Firefox give a button the focus when it is pressed, and the click then goes
+  // to the row and presses nothing. The focus that a press takes is not the one that has the ring (`:focus-visible`, which a browser says for Tab and not for a press), so it is left alone, on the sheet as in a dropdown.
+  it("leaves the sheet's row where it is when a press gives a chip the focus", async () => {
+    mockScreen({ small: true, touch: false });
+    focusVisibleIs(false);
+    const { scroll, askedOf } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.click(chipOf("個人勢"));
+    expect(chipOf("個人勢")).toHaveFocus();
+    expect(askedOf(chipOf("個人勢"))).toEqual([]);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("asks for no scroll when Tab reaches a chip in a dropdown, where the chips wrap and nothing scrolls", async () => {
+    mockScreen({ small: false, touch: false });
+    focusVisibleIs(true);
+    const { scroll } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.tab();
+    expect(chipOf("全部團體")).toHaveFocus();
+    await userEvent.tab();
+    expect(chipOf("辰光企劃")).toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it("opens as a modal sheet on a small screen, and keeps focus inside it", async () => {
@@ -488,6 +604,20 @@ describe("VTuberPicker", () => {
     // Live first, and then by name as zh-TW sets it.
     expect(within(list).getAllByRole("option").map((option) => option.getAttribute("aria-label")))
       .toEqual(["全部 VTuber", "琴音", "霧Velora", "Fenu"]);
+  });
+
+  it("leaves 12 px under the search when no company is known", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+
+    // The wrapper is the box that the field's own box is in. With the row of chips under it, the row's padding is the room between them, so the wrapper keeps none at its foot.
+    const wrapper = () => searchBox().parentElement!.parentElement!;
+    expect(wrapper()).toHaveClass("px-4", "dropdown:px-3", "dropdown:pt-3");
+    expect(wrapper()).not.toHaveClass("pb-3");
+
+    rerender(<VTuberPicker {...props} groups={[]} />);
+    expect(within(dialog()).queryByRole("group", { name: "所屬團體" })).not.toBeInTheDocument();
+    expect(wrapper()).toHaveClass("px-4", "dropdown:px-3", "dropdown:pt-3", "pb-3");
   });
 
   it("lists a VTuber whose company is not offered after the companies, with no heading", async () => {
@@ -698,29 +828,112 @@ describe("the button of the VTuber picker", () => {
     renderPicker({ query: "琴", selectedGroup: "辰光企劃" });
     await userEvent.click(trigger());
 
-    // The button, the way to clear the filters, and what the panel holds: done, the search and its clear, and the chips.
+    // The button, the way to clear the filters, and what the panel holds besides the chips: done, the search and its clear.
+    const clearFilters = screen.getByRole("button", { name: "清除 VTuber 與團體篩選" });
     const controls = [
       trigger(),
-      screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }),
-      ...within(dialog()).getAllByRole("button"),
+      clearFilters,
+      within(dialog()).getByRole("button", { name: "完成" }),
+      within(dialog()).getByRole("button", { name: "清除搜尋" }),
       searchBox(),
     ];
-    expect(controls.length).toBeGreaterThan(6);
-    for (const control of controls) {
-      expect(control.className).toMatch(/(?<![\w-])h-11(?![\w-])/);
+    for (const control of controls) expect(control.className).toMatch(/(?<![\w-])h-11(?![\w-])/);
+    // A chip is 44 px on a phone and 34 px in a dropdown, 44 px again for a finger: the heights are `.picker-chip`'s (look-css.test.ts), and no utility is beside them.
+    const chips = within(within(dialog()).getByRole("group", { name: "所屬團體" })).getAllByRole("button");
+    expect(chips).toHaveLength(groups.length + 1);
+    for (const chip of chips) expect(chip).toHaveClass("picker-chip");
+
+    for (const control of [...controls, ...chips]) {
       // The ring that `.tl-page :focus-visible` draws is the only one: no control asks for another, and none fades it in (`transition-colors` moves `outline-color` too).
       expect(control.className).not.toMatch(/focus-visible|focus-within|ring-|outline-|\btransition-(?:colors|all)\b/);
     }
-    // The chips of the groups and the button that clears the filters move their text and their fill when a pointer is over them, and nothing else.
-    const moving = [screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }), ...["全部團體", ...groups.map((group) => group.name)].map((name) => screen.getByRole("button", { name }))];
-    for (const control of moving) expect(control).toHaveClass("transition-[color,background-color]");
+    // The button that clears the filters moves its text and its fill when a pointer is over it, and nothing else. A chip moves nothing: a pointer over it tints it at once.
+    expect(clearFilters).toHaveClass("transition-[color,background-color]");
+    for (const chip of chips) expect(chip.className).not.toMatch(/transition-/);
+  });
+
+  // The panel's look (picker redesign §5.1 to §5.6): the scrim, the header of the sheet, the search and the chips. What is drawn is `globals.css`'s, which look-css.test.ts pins; these hold the classes that are
+  // the layout of it, and that none of them asks for the look again, since a rule in no layer beats a utility on the same element.
+  it("draws the sheet's scrim in the ink of the look, not black", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // The scrim stands before the panel in the same box, and it is for the sheet only: a dropdown needs none.
+    const scrim = dialog().previousElementSibling!;
+    expect(scrim).toHaveClass("picker-scrim", "fixed", "inset-0", "z-40", "dropdown:hidden");
+    expect(scrim.className).not.toMatch(/bg-black/);
+    // It is no part of what a screen reader reads, and a press on it closes the sheet.
+    expect(scrim).toHaveAttribute("aria-hidden", "true");
+    await userEvent.click(scrim);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("titles the sheet at 20 px, with 「完成」 at 15 px", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const title = within(dialog()).getByText("篩選 VTuber");
+    expect(title).toHaveClass("text-[20px]");
+    expect(within(dialog()).getByRole("button", { name: "完成" })).toHaveClass("h-11", "text-[15px]");
+    // 14 px over it, 16 px at each side and 12 px under it, on the sheet only: a dropdown has no header.
+    expect(title.parentElement).toHaveClass("px-4", "pt-3.5", "pb-3", "dropdown:hidden");
+  });
+
+  it("sets the search in 16 px on the card's colour, with an 18 px magnifier, and leaves its focus to its border", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // 16 px is the least that iOS Safari lets a field be without zooming the page when it takes the focus. The focus is `.picker-search`'s (a border in the ring's colour, and no ring).
+    expect(searchBox()).toHaveClass("picker-search", "h-11", "rounded-[18px]", "border-[1.5px]", "bg-[var(--tl-card)]", "pl-[42px]", "text-base");
+    expect(searchBox()).not.toHaveClass("text-[15px]");
+    expect(searchBox()).not.toHaveClass("bg-[var(--tl-well)]");
+    expect(searchBox().parentElement!.querySelector("svg.lucide-search")).toHaveAttribute("width", "18");
+  });
+
+  // The list has 12 px of room at its sides and above its first row (10 px in a dropdown), and 12 px under its last, which the spec leaves out: without it the block that stands behind a row, 3 px out, and
+  // the ring of a row that the keys reach, 4 px out, are cut off at the end of the scroll.
+  it("leaves the list room all round, so that the last row's block and ring are not cut off at the end of the scroll", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const scroller = within(dialog()).getByRole("listbox", { name: "VTuber" }).parentElement!;
+    expect(scroller).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "px-3", "pt-3", "pb-3", "dropdown:pt-2.5");
+    expect(scroller.className.split(" ").filter((name) => /^p-/.test(name))).toEqual([]);
+  });
+
+  it("puts the chips in one row that scrolls on a phone and wraps in a dropdown", async () => {
+    renderPicker({ selectedGroup: "辰光企劃" });
+    await userEvent.click(trigger());
+
+    const row = within(dialog()).getByRole("group", { name: "所屬團體" });
+    expect(row).toHaveClass(
+      "picker-chips", "flex", "gap-2", "overflow-x-auto", "py-3", "pl-4",
+      "dropdown:flex-wrap", "dropdown:gap-1.5", "dropdown:overflow-x-visible", "dropdown:px-3", "dropdown:pt-2.5", "dropdown:pb-3",
+    );
+    // No padding at the right of the row on a phone: what follows its last chip is the spacer that the CSS puts there (a scrolling row may drop its end padding).
+    expect(row.className.split(" ").filter((name) => /^p[xr]?-/.test(name))).toEqual([]);
+
+    const chips = within(row).getAllByRole("button");
+    expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual(["全部團體", ...groups.map((group) => group.name)]);
+    for (const chip of chips) {
+      // `flex-none` keeps a chip its own width in a row that scrolls, and `max-w-full` with the label's ellipsis keeps a name that is wider than the sheet from widening the row.
+      expect(chip).toHaveClass("picker-chip", "inline-flex", "max-w-full", "flex-none", "items-center", "gap-1.5");
+      expect(chip.querySelector(".truncate")).toHaveTextContent(chip.getAttribute("aria-label")!);
+      expect(chip.querySelector(".picker-chip-count.tl-num")).not.toBeNull();
+    }
+
+    // The line under the search and the chips is the foot of the block that holds both, and it runs the width of the panel.
+    const block = row.parentElement!;
+    expect(block).toHaveClass("border-b-[1.5px]", "border-[var(--tl-line)]");
+    expect(searchBox().parentElement!.parentElement!.parentElement).toBe(block);
   });
 
   it("opens its panel as a card with a block behind it, and the sheet and the dropdown share the card's look", async () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    expect(dialog()).toHaveClass("tl-panel", "tl-pop", "tl-sheet");
+    // `picker-panel` is what lays the card on the page's paper: the rule for it is `.tl-panel.picker-panel` (globals.css), which applies only while the dialog has both classes.
+    expect(dialog()).toHaveClass("tl-panel", "tl-pop", "tl-sheet", "picker-panel");
     // The panel's rules are in no layer: nothing of colour, border, radius or shadow is asked for next to them, and the glass is gone.
     expect(dialog().className).not.toMatch(/\b(?:bg|border|rounded|shadow)-|popover-surface/);
   });

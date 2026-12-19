@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Building2, CalendarClock, Check, ChevronDown, Search, Users, X } from "lucide-react";
 import {
   UNGROUPED_FILTER_VALUE,
@@ -13,6 +13,7 @@ import type { LiveFace } from "@/lib/sections";
 import ChannelAvatar from "./ChannelAvatar";
 import { useChannelPalette } from "./LooksContext";
 import NumberText from "./NumberText";
+import { PILL } from "./recipes";
 import { usePopover } from "./usePopover";
 
 export interface VTuberPickerProps {
@@ -82,6 +83,9 @@ const nameDetail = (name: string | null | undefined) => (name ? <span className=
 
 /** A mouse can aim and type; a touch screen should not get a keyboard it did not ask for. */
 const finePointer = () => typeof window.matchMedia !== "function" || window.matchMedia("(pointer: fine)").matches;
+
+/** A chip of the sheet's row, brought into the row's view as far as the row's scroll padding says (`.picker-chips`: 16 px from the start and 48 px from the end), which keeps it clear of the fade and its ring whole. A chip that is inside already stays. */
+const bringChipIntoView = (chip: Element) => chip.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 const byName = (left: VTuberChoice, right: VTuberChoice) => left.name.localeCompare(right.name, "zh-TW");
 
@@ -164,16 +168,13 @@ function GroupChip({ id, label, count, active, onSelect }: {
       aria-describedby={`${id}-count`}
       aria-pressed={active}
       onClick={onSelect}
-      className={[
-        // The fill and the text move under a pointer, and the ring that the page draws does not: `transition-colors` would fade it in.
-        "inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border px-4 text-[13.5px] transition-[color,background-color]",
-        active
-          ? "border-[var(--tl-solid-bg)] bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]"
-          : "border-[var(--tl-line)] text-[var(--tl-fg)] hover:bg-[var(--tl-well)]",
-      ].join(" ")}
+      // The look is `.picker-chip`'s in globals.css (its size, its colours, the fill of a pressed chip, a pointer's tint): a rule in no layer, which a utility here would lose to. It has no transition, so that the
+      // ring that the page draws round a focused chip is not faded in. The classes are layout: a chip keeps its own width in a row that scrolls (`flex-none`), and a name wider than the sheet is cut with
+      // an ellipsis and does not widen the row (`max-w-full`, `truncate`).
+      className="picker-chip inline-flex max-w-full flex-none items-center gap-1.5"
     >
       <span className="truncate">{label}</span>
-      <span id={`${id}-count`} className="tl-num text-[11px] opacity-70">
+      <span id={`${id}-count`} className="picker-chip-count tl-num">
         {count}<span className="sr-only">位</span>
       </span>
     </button>
@@ -294,6 +295,7 @@ export default function VTuberPicker({
   const panelId = `${baseId}-panel`;
   const listId = `${baseId}-list`;
   const inputRef = useRef<HTMLInputElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
 
   // The input keeps its own text so an IME composition is never cut short by a re-render.
   const [draft, setDraft] = useState(query);
@@ -323,6 +325,8 @@ export default function VTuberPicker({
   const [activeIndex, setActiveIndex] = useState(0);
   const active = options.length > 0 ? Math.min(activeIndex, options.length - 1) : -1;
   const scrollOnOpen = useRef<string | null>(null);
+  // Set when the chip that is pressed is to be brought into view: when the panel opens, and when a company is picked from the results. A chip that is pressed by hand is under the finger already.
+  const revealChip = useRef(false);
   const moveTo = (index: number) => {
     setActiveIndex(index);
     document.getElementById(optionId(options[index]!))?.scrollIntoView({ block: "nearest" });
@@ -340,11 +344,27 @@ export default function VTuberPicker({
     scrollOnOpen.current = null;
   }, [open, panelRef]);
 
+  // The row of chips scrolls sideways on the sheet, so the chip that is pressed may be past its edge: it is brought in as far as the row's scroll padding says, which keeps it clear of the fade at the right.
+  // The effect runs when the panel has opened and when the chip that is pressed has changed, and acts only if one of the two cases above has asked for it.
+  useEffect(() => {
+    if (!open || !revealChip.current) return;
+    revealChip.current = false;
+    const pressed = chipsRef.current?.querySelector('[aria-pressed="true"]');
+    if (pressed) bringChipIntoView(pressed);
+  }, [open, selectedGroup]);
+  // A chip that the keys focus is brought into view the same way. The browser's own scroll for a focus stops at the edge of what is visible, and leaves a chip half under the fade, with its ring cut. It is for the sheet, where the
+  // row scrolls, and for the focus that has the ring (`:focus-visible`, which Tab gives and a press does not): a press is under the finger already, and a row that moved the chip from under it between the press and its release
+  // would lose the click.
+  const revealFocusedChip = (event: FocusEvent) => {
+    if (sheet && event.target.matches(":focus-visible")) bringChipIntoView(event.target);
+  };
+
   const choose = (option: Option) => {
     if (option.type === "group") {
       // Drop the search first so Back does not land on it after the company.
       setDraft("");
       search("");
+      revealChip.current = true;
       onGroupSelect(option.group.value);
       return;
     }
@@ -406,6 +426,7 @@ export default function VTuberPicker({
       const index = searching ? 0 : Math.max(0, options.findIndex(isSelected));
       setActiveIndex(index);
       scrollOnOpen.current = options[index] ? optionId(options[index]) : null;
+      revealChip.current = true;
     }
     setOpen(!open);
   };
@@ -501,8 +522,8 @@ export default function VTuberPicker({
 
       {open && (
         <>
-          {/* The sheet's backdrop; as a dropdown the panel needs none. */}
-          <div className="fixed inset-0 z-40 bg-black/40 dropdown:hidden" aria-hidden onClick={() => close(true)} />
+          {/* The sheet's scrim; as a dropdown the panel needs none. Its colour is `.picker-scrim`'s: the ink of the look, and no black. */}
+          <div className="picker-scrim fixed inset-0 z-40 dropdown:hidden" aria-hidden onClick={() => close(true)} />
           <div
             ref={panelRef}
             id={panelId}
@@ -520,64 +541,76 @@ export default function VTuberPicker({
               "dropdown:h-auto dropdown:max-h-[560px] dropdown:w-[460px] dropdown:pb-0",
             ].join(" ")}
           >
-            <div className="flex flex-none items-center justify-between px-4 pt-3 dropdown:hidden">
-              <span className="text-[17px] text-[var(--tl-fg)]">篩選 VTuber</span>
+            <div className="flex flex-none items-center justify-between px-4 pt-3.5 pb-3 dropdown:hidden">
+              <span className="text-[20px] text-[var(--tl-fg)]">篩選 VTuber</span>
               <button
                 type="button"
                 onClick={() => close(true)}
-                className="h-11 rounded-full bg-[var(--tl-solid-bg)] px-5 text-[14px] text-[var(--tl-solid-fg)]"
+                className="h-11 rounded-full bg-[var(--tl-solid-bg)] px-5 text-[15px] text-[var(--tl-solid-fg)]"
               >
                 完成
               </button>
             </div>
 
-            <div className="flex-none border-b border-[var(--tl-line)] p-3 pb-2.5">
-              {/* The search is one box with its icon and its clear button laid over it, so that the ring of a focused field is drawn round the whole of it. */}
-              <div className="relative">
-                <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--tl-muted)]" aria-hidden />
-                <input
-                  ref={inputRef}
-                  role="combobox"
-                  aria-label="搜尋 VTuber"
-                  aria-expanded="true"
-                  aria-controls={listId}
-                  aria-autocomplete="list"
-                  aria-activedescendant={active >= 0 ? optionId(options[active]!) : undefined}
-                  type="text"
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="名字、@handle 或團體"
-                  value={draft}
-                  onChange={(event) => {
-                    // Searched even mid-composition: Android keyboards compose plain letters
-                    // too, and a search that waited would not narrow until a word was done.
-                    setDraft(event.target.value);
-                    search(event.target.value);
-                  }}
-                  onCompositionStart={() => {
-                    composing.current = true;
-                  }}
-                  onCompositionEnd={() => {
-                    composing.current = false;
-                  }}
-                  onKeyDown={onInputKeyDown}
-                  className="h-11 w-full min-w-0 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] pl-10 pr-11 text-[15px] text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
-                />
-                {draft && (
-                  <button
-                    type="button"
-                    aria-label="清除搜尋"
-                    onClick={clearSearch}
-                    className="absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-[18px] text-[var(--tl-muted)] hover:text-[var(--tl-fg)]"
-                  >
-                    <X size={14} strokeWidth={2.4} aria-hidden />
-                  </button>
-                )}
+            {/* The search and the chips are one block, with the line of the look under it across the whole of the panel. */}
+            <div className="flex-none border-b-[1.5px] border-[var(--tl-line)]">
+              {/* The room of the search: 16 px at each side on the sheet, which has its header above it, and 12 px round it in a dropdown, which has none. With no chips under it, it keeps the 12 px that their row would give it. */}
+              <div className={`px-4 dropdown:px-3 dropdown:pt-3 ${groups.length > 0 ? "" : "pb-3"}`}>
+                {/* The search is one box with its icon and its clear button laid over it. */}
+                <div className="relative">
+                  <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--tl-muted)]" aria-hidden />
+                  <input
+                    ref={inputRef}
+                    role="combobox"
+                    aria-label="搜尋 VTuber"
+                    aria-expanded="true"
+                    aria-controls={listId}
+                    aria-autocomplete="list"
+                    aria-activedescendant={active >= 0 ? optionId(options[active]!) : undefined}
+                    type="text"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="名字、@handle 或團體"
+                    value={draft}
+                    onChange={(event) => {
+                      // Searched even mid-composition: Android keyboards compose plain letters
+                      // too, and a search that waited would not narrow until a word was done.
+                      setDraft(event.target.value);
+                      search(event.target.value);
+                    }}
+                    onCompositionStart={() => {
+                      composing.current = true;
+                    }}
+                    onCompositionEnd={() => {
+                      composing.current = false;
+                    }}
+                    onKeyDown={onInputKeyDown}
+                    // 16 px is what iOS Safari lets a field be without zooming the page when it takes the focus. Its colour and its line are utilities, since no rule of globals.css beats them but its focus,
+                    // which is `.picker-search`'s: a border in the ring's colour, and no ring.
+                    className="picker-search h-11 w-full min-w-0 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-card)] pl-[42px] pr-11 text-base text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
+                  />
+                  {draft && (
+                    <button
+                      type="button"
+                      aria-label="清除搜尋"
+                      onClick={clearSearch}
+                      className="absolute right-0 top-0 grid h-11 w-11 place-items-center rounded-[18px] text-[var(--tl-muted)] hover:text-[var(--tl-fg)]"
+                    >
+                      <X size={14} strokeWidth={2.4} aria-hidden />
+                    </button>
+                  )}
+                </div>
               </div>
               {/* With no company offered there is nothing to narrow by, so no chips: not even 「全部團體」 alone. */}
               {groups.length > 0 && (
-                <div role="group" aria-label="所屬團體" className="mt-2.5 flex flex-wrap gap-1.5">
+                <div
+                  ref={chipsRef}
+                  role="group"
+                  aria-label="所屬團體"
+                  onFocus={revealFocusedChip}
+                  className="picker-chips flex gap-2 overflow-x-auto py-3 pl-4 dropdown:flex-wrap dropdown:gap-1.5 dropdown:overflow-x-visible dropdown:px-3 dropdown:pt-2.5 dropdown:pb-3"
+                >
                   <GroupChip
                     id={`${baseId}-chip-all`}
                     label="全部團體"
@@ -607,18 +640,15 @@ export default function VTuberPicker({
                 : ""}
             </p>
 
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+            {/* 12 px of room at each side and above the first row, 10 px in a dropdown, and 12 px under the last: the spec has none there, but the block that stands behind a row, and the ring of a row that the keys reach, would be cut at the end of the scroll. */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-3 dropdown:pt-2.5">
               {searching && options.length === 0 && (
                 <div className="px-4 pb-6 pt-5 text-center">
                   <p className="text-[15px] text-[var(--tl-fg)]">找不到「{query}」</p>
                   {selectedGroup && memberTotalCount > 0 ? (
                     <>
                       <p className="mt-1 text-[12px] text-[var(--tl-muted)]">{groupName}沒有符合的成員。</p>
-                      <button
-                        type="button"
-                        onClick={() => pickGroup(null)}
-                        className="mt-3 min-h-11 rounded-full border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] px-5 py-2 text-[14px] text-[var(--tl-fg)]"
-                      >
+                      <button type="button" onClick={() => pickGroup(null)} className={`${PILL} mt-3`}>
                         <NumberText text={`在全部團體中搜尋（${memberTotalCount} 位符合）`} />
                       </button>
                     </>

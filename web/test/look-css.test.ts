@@ -527,8 +527,10 @@ describe("the room of the sticky filter bar, in globals.css", () => {
   });
 
   it("keeps no padding on the root, and gives what a key focuses outside the bar the bar's room over it and 8 px under it", () => {
-    // A padding on the root would be in the way of the bar's own controls, which stand in the padded zone: the focus that comes back to one of them would scroll the page away from under the bar.
-    expect(GLOBALS_CSS).not.toMatch(/scroll-padding/);
+    // A padding on the root would be in the way of the bar's own controls, which stand in the padded zone: the focus that comes back to one of them would scroll the page away from under the bar. The one scroll
+    // padding of the stylesheet is the picker's row of chips, a box that scrolls sideways by itself and keeps a chip that is brought into view clear of its fade: nothing that the page scrolls has one.
+    const padded = [...GLOBALS_CSS.matchAll(/([^{}]+)\{[^{}]*scroll-padding[^{}]*\}/g)].map(([, head]) => head!.replace(/\s+/g, " ").trim());
+    expect(padded).toEqual([".picker-chips"]);
     expect(declarationsOf(".tl-page :focus-visible:not(.tl-bar *)")).toBe(`scroll-margin-top: var(--tl-bar-room); scroll-margin-bottom: ${UNDER}px;`);
     // That rule is the one margin of the stylesheet; the marker of a filter change and the box of the history have theirs as classes, in TimelinePage.
     expect(GLOBALS_CSS.match(/scroll-margin[\w-]*:/g)).toEqual(["scroll-margin-top:", "scroll-margin-bottom:"]);
@@ -709,6 +711,144 @@ describe("the pill button, in globals.css", () => {
   });
 });
 
+// The picker's panel (picker redesign §5.1 to §5.6): its scrim, its paper, the focus of its search and its chips. What the components say of them is layout, in classes (controls.test.tsx), since a rule in no layer beats
+// a utility on the same element, and these are the rules. A rule in a query is read on its own, as the helpers of this file read it, so the query that holds it is read by the helper below.
+const DROPDOWN_MEDIA = /@custom-variant\s+dropdown\s*\(@media\s+([^;]*)\)\s*;/.exec(GLOBALS_CSS)?.[1]?.trim();
+const PRESSED_CHIP = '.picker-chip[aria-pressed="true"]';
+const PRESSED_COUNT = `${PRESSED_CHIP} .picker-chip-count`;
+
+/** The conditions of the `@media` blocks that hold a rule for exactly `selector`, in the order of the file: none for a rule that no query holds. */
+function queriesHolding(selector: string): string[] {
+  const named = new RegExp(`(?:^|[{};\\s])${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`);
+  return [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)]
+    .filter(([, , body]) => named.test(body!))
+    .map(([, condition]) => condition!.replace(/\s+/g, " ").trim());
+}
+
+describe("the picker's panel, in globals.css", () => {
+  const channelsOf = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+  // The scrim is for the sheet only, and it is the ink of the look and not black, so that the paper behind it is dimmed and not turned grey. A dropdown has none.
+  it("covers the page behind the sheet in the look's ink, lighter in light than in dark", () => {
+    expect(declarationsOf(".picker-scrim")).toBe("background: rgba(42, 34, 51, 0.42);");
+    expect(declarationsOf("html.dark .picker-scrim")).toBe("background: rgba(4, 2, 12, 0.62);");
+    const parts = (selector: string) => /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(propertyOf(selector, "background") ?? "")!.slice(1).map(Number);
+    // The light one is the house's ink, `--tl-fg`, which is what makes it the ink of the look, and it covers less than the dark one does.
+    expect(parts(".picker-scrim").slice(0, 3)).toEqual(channelsOf(customPropertiesOf(HOUSE)["--tl-fg"]!));
+    expect(parts(".picker-scrim")[3]!).toBeLessThan(parts("html.dark .picker-scrim")[3]!);
+    // The dark rule names `html.dark` before the class, which makes it the more specific of the two, so that it wins from wherever it stands in the file.
+    expect(GLOBALS_CSS).toContain("html.dark .picker-scrim {");
+  });
+
+  // The panel's own rule gives it the card's colour in one `background`, at one class. The picker's is the more specific of the two (two classes), so it wins from wherever it stands, and it is the paper.
+  it("lays the picker's panel on the page's paper and dots", () => {
+    const panel = ".tl-panel.picker-panel";
+    expect(propertyOf(panel, "background-color")).toBe("var(--tl-bg)");
+    expect(propertyOf(panel, "background-image")).toBe(propertyOf(".tl-page", "background-image"));
+    expect(propertyOf(panel, "background-size")).toBe(propertyOf(".tl-page", "background-size"));
+    // The border, the radius and the block are the panel's own, and this rule leaves them.
+    expect(declarationsOf(panel).split(";").filter((declaration) => declaration.trim() !== "")).toHaveLength(3);
+  });
+
+  // A search that has the focus is drawn with its border in the ring's colour and no ring to be seen: on a desktop it has the focus at once, and a ring round it would always be there. The two rules are `.tl-page`,
+  // the field's class and a pseudo-class (0,3,0), which is over the page's ring (0,2,0); the border's utility is in a layer, which a rule in none beats. The ring is made transparent and not taken away with `none`:
+  // where the forced colours of Windows are on, the colour of the border is overridden and says nothing of the focus, and a transparent outline is drawn there in the system's colour.
+  it("marks a focused search with its border in the ring's colour, and no ring", () => {
+    expect(declarationsOf(".tl-page .picker-search:focus")).toBe("border-color: var(--tl-focus);");
+    expect(declarationsOf(".tl-page .picker-search:focus-visible")).toBe("outline: 2px solid transparent;");
+  });
+
+  it("draws a chip as a white pill with the look's line, filled when pressed, 34 px in a dropdown and 44 px for a finger", () => {
+    const [base, dropdown, coarse, ...more] = allDeclarationsOf(".picker-chip");
+    expect(base).toBe(
+      "height: 44px; padding: 0 14px; border: 1.5px solid var(--tl-line); border-radius: 999px; background-color: var(--tl-card); color: var(--tl-fg); font-size: 14px;",
+    );
+    // The pressed chip is the look's filled control, border and all.
+    expect(declarationsOf(PRESSED_CHIP)).toBe("border-color: var(--tl-solid-bg); background-color: var(--tl-solid-bg); color: var(--tl-solid-fg);");
+
+    // The sizes are one rule each, in the query that says when: 34 px where the panel is a dropdown, and 44 px again there for a finger. The `dropdown:` variant's query is the one that the file's
+    // first lines write, and a rule of the dropdown is written with it word for word.
+    expect(DROPDOWN_MEDIA).toBe("(min-width: 640px) and (min-height: 560px)");
+    expect(dropdown).toBe("height: 34px; padding: 0 12px; font-size: 13.5px;");
+    expect(coarse).toBe("height: 44px;");
+    expect(more).toEqual([]);
+    expect(queriesHolding(".picker-chip")).toEqual([DROPDOWN_MEDIA, `${DROPDOWN_MEDIA} and (pointer: coarse)`]);
+    // A chip is no more than a pill: it asks for no transition, so that a ring of focus is not faded in by one, and the page's ring is the one it has.
+    expect(allDeclarationsOf(".picker-chip").join(" ")).not.toMatch(/transition|outline/);
+  });
+
+  // Under a pointer that hovers (a tap is no hover) a chip takes the pill button's tint, ink at 6% over its colour, as an inset shadow, with no transition. What is under the tint is the chip's own
+  // colour, the card's or the fill of a chosen one, where the filled control's ink is the tint's own colour and no change is to be seen.
+  it("tints a chip under a pointer that hovers, as the page's pill is, and has no fade", () => {
+    expect(propertyOf(".picker-chip:hover", "box-shadow")).toBe("inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent)");
+    expect(propertyOf(".picker-chip:hover", "box-shadow")).toBe(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow"));
+    expect(declarationsOf(".picker-chip:hover")).not.toMatch(/transition/);
+    // The one rule for a hover on a chip is inside the query of a pointer that hovers: a tap on a phone would leave the chip tinted.
+    expect(GLOBALS_CSS.match(/\.picker-chip[^{]*:hover/g)).toHaveLength(1);
+    expect(queriesHolding(".picker-chip:hover")).toEqual(["(hover: hover)"]);
+  });
+
+  // The count is Nunito's (`tl-num`, which the component says) and one pixel under the name: 13 px on a phone and 12.5 px in a dropdown, from `1em`, which is the chip's own size there. It is quiet on the
+  // card, and on a chosen chip it is the filled control's words at 72%. Those words are on the filled control's own colour there, and the count of a chip is small text, which needs 4.5:1 on it, in each of
+  // the four looks and for the palette of every route: the share is read from the rule and laid over the fill as the page shows it. If a palette is short of 4.5:1, the share is raised, and not the test lowered.
+  it("sets the chip's count 1 px under its name, quiet, and legible on a pressed chip", () => {
+    expect(declarationsOf(".picker-chip-count")).toBe("color: var(--tl-muted); font-size: calc(1em - 1px);");
+    expect(declarationsOf(PRESSED_COUNT)).toBe("color: color-mix(in srgb, var(--tl-solid-fg) 72%, transparent);");
+
+    const share = Number(/color-mix\(in srgb, var\(--tl-solid-fg\) (\d+)%, transparent\)/.exec(propertyOf(PRESSED_COUNT, "color") ?? "")?.[1]);
+    expect(share).toBeGreaterThan(0);
+    /** What a token of a look is in a palette: the role of `var(--recap-ink)`, or a hex colour as it is written. */
+    const colourIn = (palette: Palette, value: string) => {
+      const role = /^var\(--recap-([a-z]+)\)$/.exec(value)?.[1];
+      return role ? palette[role as keyof Palette] as string : value;
+    };
+    for (const [name, selector] of [["the house, in light", HOUSE], ["the house, in dark", HOUSE_DARK], ["a VTuber, in light", VTUBER], ["a VTuber, in dark", VTUBER_DARK]] as const) {
+      const tokens = customPropertiesOf(selector);
+      for (const palette of [VIVID, BRIGHT, PASTEL]) {
+        const fill = colourIn(palette, tokens["--tl-solid-bg"]!);
+        const words = colourIn(palette, tokens["--tl-solid-fg"]!);
+        expect(fill, `${name} fill`).toMatch(/^#[0-9A-F]{6}$/i);
+        // Each channel is `share` percent of the way from the fill to the words, rounded to a byte.
+        const count = `#${channelsOf(fill).map((value, at) => Math.round(value + (channelsOf(words)[at]! - value) * (share / 100)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+        expect(contrastRatio(count, fill), `${name} on the palette of the ${palette.route} route: the count of a pressed chip`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  // The sheet's row of chips is the one that scrolls, and it fades at the right, where there is more to see. The fade is on whatever the row's position, so the last chip has to stand clear of it at the end
+  // of the scroll: 16 px from the fade, as the first chip is 16 px from the left edge. After the last chip comes a spacer of 40 px, and the row's own gap of 8 px is before it, which makes the 48 px that are
+  // the 16 px and the fade's 32. A dropdown wraps, where a spacer could take a line to itself and a fade would cut a chip: both are for the sheet's query.
+  it("fades the end of the chips' row on a phone, and leaves the last chip clear of the fade", () => {
+    expect(queriesHolding(".picker-chips")).toEqual([SHEET_MEDIA]);
+    expect(queriesHolding(".picker-chips::after")).toEqual([SHEET_MEDIA]);
+    expect(declarationsOf(".picker-chips")).toBe(
+      "mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); scroll-padding-inline: 16px 48px; scrollbar-width: none;",
+    );
+    expect(declarationsOf(".picker-chips::after")).toBe('content: ""; flex: none; width: 40px;');
+
+    // The numbers hold together: a chip that a script brings into view lands 16 px from the left edge and 48 px from the right, where the fade ends, and the last chip at the end of the scroll stands there too.
+    const fade = Number(/calc\(100% - (\d+)px\)/.exec(propertyOf(".picker-chips", "mask-image") ?? "")?.[1]);
+    const [start, end] = (propertyOf(".picker-chips", "scroll-padding-inline") ?? "").split(" ").map((length) => Number.parseFloat(length));
+    const spacer = Number.parseFloat(propertyOf(".picker-chips::after", "width") ?? "");
+    const GAP = 8; // `gap-2` of the row, which controls.test.tsx holds.
+    expect(end).toBe(start! + fade);
+    expect(spacer + GAP).toBe(end);
+  });
+
+  // A desktop window that is narrower than 640 px, or shorter than 560 px, is a sheet, and draws the classic scrollbar under a row that scrolls: a track 15 px high of grey, under white chips. The fade already says that the row goes
+  // on, and a chip is still reached with a shift-wheel, a trackpad, Tab (which scrolls the chip that it focuses into view) and the search, so the sheet hides the bar. `scrollbar-width` is the standard property; the
+  // `::-webkit-scrollbar` rule is for Chrome before 121 and Safari before 18.2, which do not read it. A dropdown wraps its chips and has no bar to hide: both rules are for the sheet's query and for no other.
+  it("hides the scrollbar of the chips' row where it scrolls, which is the sheet, and in no other layout", () => {
+    expect(propertyOf(".picker-chips", "scrollbar-width")).toBe("none");
+    expect(declarationsOf(".picker-chips::-webkit-scrollbar")).toBe("display: none;");
+    expect(queriesHolding(".picker-chips")).toEqual([SHEET_MEDIA]);
+    expect(queriesHolding(".picker-chips::-webkit-scrollbar")).toEqual([SHEET_MEDIA]);
+    // The one rule that the file has for each selector is the one that the query holds, so neither is written for any other layout: the dropdown, where the chips wrap, has neither.
+    expect(allDeclarationsOf(".picker-chips")).toHaveLength(1);
+    expect(allDeclarationsOf(".picker-chips::-webkit-scrollbar")).toHaveLength(1);
+  });
+});
+
 // The text of the notes and the buttons, which is the page's ink or its quiet colour on a card, on a well, on the paper, or on a filled control, in each of the four looks and
 // for the palette of every route. The palette checks measure a palette's own colours on its own light, soft and ink; this measures the colours that the look makes of them
 // where the notes and the buttons put them. `--tl-muted` on `--tl-card` is the one that a note is read in, and on the paper the one that the words under history are.
@@ -759,13 +899,14 @@ describe("the text of a note and of a button, in every look", () => {
     });
 
     // Under a pointer that hovers, a control is its card with the page's ink laid over it: 8% of it on a month or a year of the archive navigator and on the share link's dismiss button, which write it as
-    // a class, and 6% on a pill button, which globals.css draws as an inset shadow. Each is read from where it is written, so that a tint that is made stronger is measured at its new strength.
+    // a class, and 6% on a pill button and on a chip of the picker, which globals.css draws as an inset shadow. Each is read from where it is written, so that a tint that is made stronger is measured at its new strength.
     it(`keeps the ink and the quiet colour legible on a card under a pointer that hovers, in ${name}`, () => {
       const tokens = customPropertiesOf(selector);
       const written: Record<string, number[]> = {
         "a month or a year of the archive navigator": tintsIn(codeOf("ArchiveNavigator.tsx")),
         "the share link's dismiss button": tintsIn(codeOf("useShareLink.tsx")),
         "a pill button": tintsIn(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow") ?? ""),
+        "a chip of the picker": tintsIn(propertyOf(".picker-chip:hover", "box-shadow") ?? ""),
       };
       for (const palette of [VIVID, BRIGHT, PASTEL]) {
         const card = colour(tokens["--tl-card"]!, palette);

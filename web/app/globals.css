@@ -783,6 +783,118 @@ html.dark .tl-page {
   }
 }
 
+/* The rest of the picker's panel (picker redesign §5.1 to §5.6): its scrim, its paper, the focus of its search and its chips. These rules are in no layer, so they beat a colour, a border, a size or a radius
+   utility on the same element: VTuberPicker puts only layout in the classes beside them. */
+
+/* The scrim behind the sheet (§5.1): the ink of the look at 42%, which dims the paper behind it where black at 40% turned it grey, and in dark a deeper night than the page's at 62%. It is the one pair of
+   colours that the panel has of its own, and it is for the sheet only (`dropdown:hidden`). The dark rule names `html.dark` before the class, which makes it the more specific of the two, so that it wins
+   from wherever it stands in the file. */
+.picker-scrim {
+  background: rgba(42, 34, 51, 0.42);
+}
+
+html.dark .picker-scrim {
+  background: rgba(4, 2, 12, 0.62);
+}
+
+/* The panel's paper (§5.2): the page's own, its colour and its dots, 3 px across every 18 px as on `.tl-page`, in place of the card's colour that `.tl-panel` gives it. The panel's rule sets `background` as a
+   whole at one class, and this one has two, so it wins from wherever it stands in the file. In dark the paper is the colour of the night with white dots at 7%: the sky behind the page is not drawn into the panel. */
+.tl-panel.picker-panel {
+  background-color: var(--tl-bg);
+  background-image: radial-gradient(circle, var(--tl-dots) 1.5px, transparent 1.6px);
+  background-size: 18px 18px;
+}
+
+/* A search that has the focus (§5.4) is drawn with its border in the ring's colour, and no ring to be seen: on a desktop it takes the focus as the panel opens, and a ring round it would always be there. The border is
+   the field's own, which the component sets with utilities and a rule in no layer wins over. Both rules are `.tl-page`, the field's class and a pseudo-class (0,3,0), which is over the page's ring (0,2,0). The ring is
+   made transparent and not taken away with `none`: where the forced colours of Windows are on, the colour of the border is overridden and says nothing of the focus, and a transparent outline is drawn there in the
+   system's colour. */
+.tl-page .picker-search:focus {
+  border-color: var(--tl-focus);
+}
+
+.tl-page .picker-search:focus-visible {
+  outline: 2px solid transparent;
+}
+
+/* A chip of the row of companies (§5.5): a pill in the colour of a card with the line of the look round it, 44 px high with its name at 14 px, and the look's filled control when it is pressed. The sizes
+   are rules of their own, one for each case in the query that says when, since the order in which Tailwind sorts a width variant and `pointer-coarse:` is not one to rely on for a height: 34 px where the panel
+   is a dropdown (the query is the `dropdown:` variant's, word for word), and 44 px again there for a finger, which is what a tablet on its side has (`pointer: coarse`). A chip has no transition, so that the ring
+   that the page draws round a focused one is not faded in by it. */
+.picker-chip {
+  height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--tl-line);
+  border-radius: 999px;
+  background-color: var(--tl-card);
+  color: var(--tl-fg);
+  font-size: 14px;
+}
+
+.picker-chip[aria-pressed="true"] {
+  border-color: var(--tl-solid-bg);
+  background-color: var(--tl-solid-bg);
+  color: var(--tl-solid-fg);
+}
+
+@media (min-width: 640px) and (min-height: 560px) {
+  .picker-chip {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+}
+
+@media (min-width: 640px) and (min-height: 560px) and (pointer: coarse) {
+  .picker-chip {
+    height: 44px;
+  }
+}
+
+/* Under a pointer that hovers (§5.5, which names no hover for a chip: the page's pill button gives it) a chip takes the page's ink at 6% over its colour. A tap on a phone is no hover and would leave the chip
+   tinted. The tint is an inset shadow, which is drawn over the background and under the words, and nothing fades. On a chip that is pressed the tint is the colour of its own fill, and no change is to be seen. */
+@media (hover: hover) {
+  .picker-chip:hover {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent);
+  }
+}
+
+/* The number of VTubers in a chip (§5.5) is Nunito's (`tl-num`, which the component says) and a pixel smaller than the name, from `1em`, which is the chip's own size there: 13 px on a phone and 12.5 px
+   in a dropdown. It is quiet on the card, and on a pressed chip it is the filled control's words at 72%, which the fill still holds at 4.5:1 in every look (look-css.test.ts measures it). */
+.picker-chip-count {
+  color: var(--tl-muted);
+  font-size: calc(1em - 1px);
+}
+
+.picker-chip[aria-pressed="true"] .picker-chip-count {
+  color: color-mix(in srgb, var(--tl-solid-fg) 72%, transparent);
+}
+
+/* On the sheet the chips are one row that scrolls sideways (§5.5), and it fades where there is more to see: the last 32 px at the right, whatever the scroll. So that the last chip stands clear of the fade at
+   the end of the scroll, as the first one stands 16 px from the left edge, the row has no padding at its right, and what follows its last chip is a spacer of 40 px with the row's gap of 8 px before it: 48 px, which
+   is the 16 px and the fade's 32. A browser may drop the end padding of a scrolling flex row, which is why it is a spacer. A chip that a script brings into view lands as far from the edges as the row's scroll
+   padding says, 16 px from the left and 48 px from the right. A desktop window that is narrower than 640 px is a sheet too, and draws a classic scrollbar under a row that scrolls: a track 15 px high of grey, under
+   white chips. The fade already says that the row goes on, and a chip is still reached with a shift-wheel, a trackpad, Tab (which scrolls the chip that it focuses into view) and the search, so the sheet hides the bar.
+   `scrollbar-width` is the standard property, and the `::-webkit-scrollbar` rule is for Chrome before 121 and Safari before 18.2, which do not read it. A dropdown wraps its chips, where a spacer could take a line to
+   itself, a fade would cut a chip, and there is no bar to hide, so all of these are for the sheet's query, which is VTuberPicker's SHEET_MEDIA word for word. */
+@media (max-width: 639.98px), (max-height: 559.98px) {
+  .picker-chips {
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    scroll-padding-inline: 16px 48px;
+    scrollbar-width: none;
+  }
+
+  .picker-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .picker-chips::after {
+    content: "";
+    flex: none;
+    width: 40px;
+  }
+}
+
 /* A face on the button of the picker (site redesign §7.3): a VTuber who is on air, ringed 2 px in their base, which the face carries on itself as `--recap-base`, as a bead does.
    The ring is a border and takes room, so a face of 22 px of picture is 26 px across, and the faces lie over each other by 8 px, each over the one before it. */
 .tl-face {
