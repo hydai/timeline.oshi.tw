@@ -1,13 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { preload } from "react-dom";
+import { Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import ChannelAvatar from "@/app/components/ChannelAvatar";
 import type { ChannelPalettes } from "@/lib/channel-looks";
 import { SITE_COVERAGE, SITE_COVERAGE_PARTIAL, SITE_MONTH_COVERAGE } from "@/lib/recap/config";
 import { fetchRecapIndex, findPeriod, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { defaultHubPeriod, hubChannels, hubPeriods, matchesHubQuery } from "@/lib/recap/entries";
+import { defaultHubPeriod, hubChannels, hubPeriods, matchesHubQuery, type HubPeriod } from "@/lib/recap/entries";
 import { isPartialYear } from "@/lib/recap/format";
 import type { RecapIndex } from "@/lib/recap/types";
 import { periodWords, type PeriodWords } from "@/lib/recap/views/context";
@@ -29,10 +30,6 @@ import { timelineFontFace } from "./timelineFont";
 const YEAR_DESCRIPTION = "找到你推，看看這一年播了幾個小時、最常幾點開台、最長連續開了幾天。";
 const MONTH_DESCRIPTION = "找到你推，看看這個月播了幾個小時、最長連續開了幾天。";
 const NO_MATCH = "找不到符合的 VTuber";
-
-const CHIP = "min-h-11 rounded-[28px] border px-4 text-[14px] font-semibold";
-const CHIP_ON = "border-[#DB2777] bg-[#DB2777] text-white";
-const CHIP_OFF = "border-[rgba(255,255,255,0.18)] bg-[rgba(255,255,255,0.10)] text-[#F8FAFC]";
 
 /**
  * The top bar: the site's wordmark, which leads home, then the way to how the numbers are counted and the theme toggle. It is the hub's own, and not a form of
@@ -118,6 +115,80 @@ function HubEmpty() {
   );
 }
 
+/**
+ * The search and the periods in one panel, as the home page's filter bar has its picker and its types in one (CommandBar): `.tl-panel.tl-bar`, with 6 px of room round a row. It does
+ * not stick to the top of the screen, as that one does: the periods only grow in number, a new month every month, so a bar that stuck would grow taller down the screen and sit over
+ * the cards for good. The row has no `md:flex-nowrap`, which CommandBar's has. On a phone the search has a row to itself and the periods share the one under it; from 768 px the periods
+ * sit beside the search while they fit, and drop to a row of their own under it when they do not.
+ *
+ * The page gives a focused control 8 px of room when a key scrolls it into view (`.tl-page :focus-visible:not(.tl-bar *)`, with `--tl-bar-room` 8 px on this page), and leaves out what
+ * is in a `.tl-bar`, since the home page's bar sticks and is always in view. This panel has the look of a bar and does not stick, so the search and each period take that room themselves,
+ * as `scroll-my-2`: without it Shift+Tab stopped with one of them 0.4 px from the top of the screen and its ring cut off (measured), where a card stops 7.6 px from it.
+ *
+ * The search is the field of the home page's picker, a well 44 px high with a magnifier in it, and the box of the two is the `role="search"`. Its name is its own (`aria-label`), and no line
+ * of words stands over it. Its words are 16 px, not the picker's 15, since iOS Safari zooms into a field that is focused under 16 px.
+ *
+ * The periods are the timeline's types (TimelineTypeFilter): a well of buttons 38 px high, each made 44 px to tap by its `::after`, which reaches 3 px above and below it, so that the 6 px
+ * between two rows of a wrapping well is what the reach of the buttons leaves, and the 44 px of the two rows touch and do not overlap. On a phone the well spans the panel and its buttons
+ * share their row; from 768 px a button is as wide as its label and the well as wide as its buttons. A button has no `min-w-*`: a row takes as many buttons as fit by their labels, which
+ * then share it, and a minimum width would stand in for the label's in packing the rows. With `min-w-11` a well of five buttons that wrapped put all five in one row, over each other
+ * (measured). A label that names its year is wide, 「2026 年 12 月」 is 90.8 px, so three fit a row from 360 px, and two or three at 320.
+ */
+function HubFilters({ periods, chosenId, query, onQuery, onPick }: {
+  periods: HubPeriod[];
+  chosenId: string;
+  query: string;
+  onQuery: (query: string) => void;
+  onPick: (periodId: string) => void;
+}) {
+  return (
+    <div className="tl-panel tl-bar mt-[22px] p-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div role="search" className="relative w-full md:w-auto md:min-w-0 md:flex-[1_1_260px]">
+          <Search size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--tl-muted)]" aria-hidden />
+          <input
+            type="text"
+            aria-label="找 VTuber"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="名字、@handle 或團體"
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+            className="h-11 w-full min-w-0 scroll-my-2 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] pr-4 pl-10 text-base text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
+          />
+        </div>
+        <div role="group" aria-label="期間" className="flex w-full flex-wrap gap-x-0.5 gap-y-1.5 rounded-[16px] bg-[var(--tl-well)] p-[3px] md:w-auto md:flex-[0_1_auto]">
+          {periods.map((period) => {
+            const picked = period.id === chosenId;
+            return (
+              <button
+                key={period.id}
+                type="button"
+                aria-pressed={picked}
+                onClick={() => onPick(period.id)}
+                className={[
+                  "relative flex h-[38px] flex-1 scroll-my-2 items-center justify-center rounded-[13px] px-1 text-[14px] whitespace-nowrap",
+                  // The rest of the 44 px: 3 px above the button and 3 px below it, which are the well's own.
+                  "after:absolute after:inset-x-0 after:-inset-y-[3px]",
+                  "md:flex-none md:px-[18px]",
+                  // The text and the fill move, and the ring does not: `transition-colors` would fade its colour in from the label's own.
+                  "transition-[color,background-color]",
+                  picked
+                    ? "bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]"
+                    : "text-[var(--tl-fg)] hover:bg-[color-mix(in_srgb,var(--tl-fg)_8%,transparent)]",
+                ].join(" ")}
+              >
+                <NumberText text={period.label} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface ReadyProps {
   index: RecapIndex;
   snapshot: Snapshot | null;
@@ -133,7 +204,6 @@ interface ReadyProps {
  */
 function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
   const router = useRouter();
-  const searchId = useId();
   const [query, setQuery] = useState("");
   const periods = useMemo(() => hubPeriods(index), [index]);
   const chosen = periods.find((candidate) => candidate.id === requested)
@@ -167,34 +237,13 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
         </p>
       )}
 
-      <div role="group" aria-label="期間" className="mt-8 flex flex-wrap gap-2">
-        {periods.map((candidate) => (
-          <button
-            key={candidate.id}
-            type="button"
-            aria-pressed={candidate.id === chosen.id}
-            onClick={() => router.replace(`/recap?period=${candidate.id}`)}
-            className={`${CHIP} ${candidate.id === chosen.id ? CHIP_ON : CHIP_OFF}`}
-          >
-            {candidate.label}
-          </button>
-        ))}
-      </div>
-
-      <div role="search" className="mt-6">
-        <label htmlFor={searchId} className="block text-[13px] font-semibold text-[#CBD5E1]">找 VTuber</label>
-        <input
-          id={searchId}
-          type="text"
-          enterKeyHint="search"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="名字、@handle 或團體"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="mt-2 h-12 w-full rounded-[16px] border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.06)] px-4 text-base text-[#F8FAFC] placeholder:text-[#CBD5E1]"
-        />
-      </div>
+      <HubFilters
+        periods={periods}
+        chosenId={chosen.id}
+        query={query}
+        onQuery={setQuery}
+        onPick={(periodId) => router.replace(`/recap?period=${periodId}`)}
+      />
 
       {shown.length > 0 && (
         <ul className="mt-6 grid grid-cols-3 gap-x-3 gap-y-5">

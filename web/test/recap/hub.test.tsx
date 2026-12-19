@@ -272,6 +272,39 @@ describe("the hub of a year", () => {
     expect([...pill.querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["11/30", "1/1", "10/1"]);
   });
 
+  // The search and the periods are one panel, as the home page's filter bar has its picker and its types in one (`.tl-panel.tl-bar`). It does not stick to the top of the screen as that
+  // one does: the periods only grow in number, a new month every month, so a bar that stuck would grow taller down the screen and sit over the cards for good.
+  it("puts the search and the periods in one panel that does not stick", async () => {
+    await openHub();
+    const panel = screen.getByRole("search").closest(".tl-panel") as HTMLElement;
+    expect(panel).toHaveClass("tl-bar", "mt-[22px]", "p-1.5");
+    expect(panel).not.toHaveClass("sticky");
+    expect(within(panel).getByRole("group", { name: "期間" })).toBeInTheDocument();
+    // The page gives a focused control 8 px of room when a key scrolls it into view, and leaves out what is in a `.tl-bar`, since the home page's bar sticks and is always in view. This
+    // panel does not stick, so the search and each period have the room themselves: without it Shift+Tab stopped with one of them 0.4 px from the top of the screen (measured).
+    for (const control of [screen.getByRole("textbox", { name: "找 VTuber" }), ...within(panel).getAllByRole("button")]) {
+      expect(control).toHaveClass("scroll-my-2");
+    }
+  });
+
+  // On a phone the search has a row of its own and the periods share the row under it. From 768 px the search takes what the periods leave, and the periods sit beside it while they fit. The
+  // row has no `md:flex-nowrap`, which the home page's has: with the periods of 2027 there are too many to fit beside the search, and they have to drop under it (the test of fifteen
+  // periods, under 「choosing a period」). jsdom lays out nothing, so what is pinned is the classes.
+  it("puts the search beside the periods on a wide screen, and the periods under it when they do not fit", async () => {
+    await openHub();
+    const search = screen.getByRole("search");
+    expect(search).toHaveClass("relative", "w-full", "md:w-auto", "md:min-w-0", "md:flex-[1_1_260px]");
+    const row = search.parentElement as HTMLElement;
+    expect(row).toHaveClass("flex", "flex-wrap", "items-center", "gap-1.5");
+    expect(row).not.toHaveClass("md:flex-nowrap");
+    // The panel's one child, with the search first in the document, so that Tab goes from the field to the periods.
+    expect(row.parentElement).toHaveClass("tl-panel");
+    expect(row.parentElement!.children).toHaveLength(1);
+    expect(row.children[0]).toBe(search);
+    expect(row.children[1]).toBe(screen.getByRole("group", { name: "期間" }));
+    expect(row.children).toHaveLength(2);
+  });
+
   it("lists who has a recap of the year, company by company, the most VTubers first, then those with no company, and by name inside a company", async () => {
     await openHub();
     expect(gridNames()).toEqual(YEAR_GRID);
@@ -474,22 +507,90 @@ describe("choosing a period", () => {
     expect(screen.queryByText(/YouTube/)).toBeNull();
   });
 
-  it("has chips that are buttons at least 44 px high", async () => {
+  // The periods are the timeline's types in the house look: buttons in a well, each 38 px high and made 44 px to tap by its `::after`, which reaches 3 px above and below it, so that the 6 px
+  // between two rows of a wrapping well is what the reach of the buttons leaves, and the two rows' 44 px touch and do not overlap. On a phone the buttons share their row and the well spans the
+  // panel; from 768 px each button is as wide as its label, with 18 px on each side, and the well is as wide as its buttons.
+  it("has the periods as buttons in a well, 44 px to tap, the picked one filled", async () => {
     await openHub();
-    for (const button of within(screen.getByRole("group", { name: "期間" })).getAllByRole("button")) {
+    const group = screen.getByRole("group", { name: "期間" });
+    expect(group).toHaveClass(
+      "flex", "flex-wrap", "gap-x-0.5", "gap-y-1.5", "rounded-[16px]", "bg-[var(--tl-well)]", "p-[3px]", "w-full", "md:w-auto", "md:flex-[0_1_auto]",
+    );
+    const buttons = within(group).getAllByRole("button");
+    for (const button of buttons) {
       expect(button).toHaveAttribute("type", "button");
-      expect(button).toHaveClass("min-h-11");
+      expect(button).toHaveClass(
+        "relative", "h-[38px]", "flex-1", "px-1", "text-[14px]", "whitespace-nowrap",
+        "after:absolute", "after:inset-x-0", "after:-inset-y-[3px]", "md:flex-none", "md:px-[18px]",
+      );
+      // A button has no minimum width. On a phone a row takes as many buttons as fit by their labels, which then share the row; a minimum width would stand in for the label's in
+      // packing the rows, and with `min-w-11` a well of five buttons that wrapped put all five in one row, over each other (measured). The label of a period that names its year,
+      // 「2026 年 12 月」, is 90.8 px wide, so three of them fit a row from 360 px and two or three at 320.
+      expect(button.className).not.toMatch(/min-w-/);
     }
+    // The picked one is filled with the page's solid colour, and the others are the page's text on the well.
+    const [picked, ...others] = buttons;
+    expect(picked).toHaveAttribute("aria-pressed", "true");
+    expect(picked).toHaveClass("bg-[var(--tl-solid-bg)]", "text-[var(--tl-solid-fg)]");
+    for (const other of others) {
+      expect(other).toHaveAttribute("aria-pressed", "false");
+      expect(other).toHaveClass("text-[var(--tl-fg)]");
+      expect(other).not.toHaveClass("bg-[var(--tl-solid-bg)]");
+    }
+    // Their numbers are Nunito's, as the timeline sets a number.
+    expect([...chip("2026 年度").querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["2026"]);
+    expect([...chip("12 月").querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["12"]);
+  });
+
+  // From February 2027 the months name their year, and one more period comes every month: at the end of 2027 there are fifteen. The well lists them newest first and wraps them, and on a
+  // wide screen they are too many to sit beside the search, so they go under it.
+  it("lists every period, newest first, in a well that wraps", async () => {
+    const index = hubIndex();
+    // The index is latest first, so the months of 2027 are put in front of the year, from November back to January, as copies of a month of 2026.
+    const december = index.periods[1]!;
+    for (let month = 1; month <= 11; month += 1) {
+      const id = `2027-${String(month).padStart(2, "0")}`;
+      const last = new Date(Date.UTC(2027, month, 0)).toISOString().slice(0, 10);
+      index.periods.unshift({ ...december, id, from: `${id}-01`, to: last });
+    }
+    vi.setSystemTime(taipei("2027-12-10T12:00:00"));
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    const group = screen.getByRole("group", { name: "期間" });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons).toHaveLength(15);
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "2027 年 11 月", "2027 年 10 月", "2027 年 9 月", "2027 年 8 月", "2027 年 7 月", "2027 年 6 月", "2027 年 5 月", "2027 年 4 月", "2027 年 3 月", "2027 年 2 月", "2027 年 1 月",
+      "2026 年度", "2026 年 12 月", "2026 年 11 月", "2026 年 10 月",
+    ]);
+    // The latest month is the one the hub is on, and it is the first.
+    expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", ...Array<string>(14).fill("false")]);
+    expect(screen.getByRole("heading", { level: 1, name: "2027 年 11 月直播回顧" })).toBeInTheDocument();
+    // The well wraps, with 6 px between its rows, and the panel's row lets it drop under the search.
+    expect(group).toHaveClass("flex-wrap", "gap-y-1.5");
+    expect(screen.getByRole("search").parentElement).toHaveClass("flex-wrap");
   });
 });
 
 describe("searching", () => {
   const search = () => screen.getByRole("textbox", { name: "找 VTuber" });
 
-  it("has a field labelled 「找 VTuber」 that asks for a name, a @handle or a group", async () => {
-    await openHub();
+  // The field is the home page's picker field: a well, 44 px high, with a magnifier in it. Its name is its own (`aria-label`), and no line of words stands over it any more, so the page
+  // says 「找 VTuber」 to a screen reader and not to the eye. Its words are 16 px, and not the picker's 15: iOS Safari zooms into a field that is focused under 16 px.
+  it("has a field named 「找 VTuber」, with no words over it", async () => {
+    const { container } = await openHub();
+    expect(search()).toHaveAttribute("aria-label", "找 VTuber");
+    expect(screen.queryByText("找 VTuber")).toBeNull();
+    expect(container.querySelector("label")).toBeNull();
     expect(search()).toHaveAttribute("placeholder", "名字、@handle 或團體");
-    expect(screen.getByRole("search")).toContainElement(search());
+    expect(search()).toHaveAttribute("type", "text");
+    expect(search()).toHaveAttribute("enterkeyhint", "search");
+    expect(search()).toHaveAttribute("autocomplete", "off");
+    expect(search()).toHaveAttribute("spellcheck", "false");
+    expect(search()).toHaveClass("h-11", "w-full", "min-w-0", "rounded-[18px]", "border-[1.5px]", "bg-[var(--tl-well)]", "pl-10", "text-base");
+    expect(search()).not.toHaveClass("text-[15px]");
+    const box = screen.getByRole("search");
+    expect(box).toContainElement(search());
+    expect(box.querySelector("svg[aria-hidden]")).not.toBeNull();
   });
 
   it.each<[string, string, string[]]>([
