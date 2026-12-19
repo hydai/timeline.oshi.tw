@@ -2,15 +2,17 @@ import "../next-navigation";
 import { renderToString } from "react-dom/server";
 import { useRouter } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RecapHub from "@/app/components/RecapHub";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
+import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
 import RecapHubPage, { generateMetadata } from "@/app/recap/page";
 import { channelProfiles } from "@/lib/channel-aliases";
+import type { ChannelPalettes } from "@/lib/channel-looks";
 import type { RecapBuildData } from "@/lib/recap/build-data";
-import { RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { DEFAULT_PALETTE } from "@/lib/recap/palette";
+import { findPeriod, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE, type Palette } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
@@ -58,6 +60,11 @@ const CERUNA = idOf("galaxy");
 const ZELMARI = idOf("vaswawa");
 const MERIN = idOf("otowaminach");
 const HISORA = idOf("otodama_hibiku");
+// A channel of the registry that the snapshot below does not list.
+const NOVA = idOf("mslin00");
+
+/** A palette that the build has for somebody, made up: the default pink's with a green base, so that a card in it is told from a card in the default. */
+const MINT: Palette = { ...DEFAULT_PALETTE, base: "#2E8B6F" };
 
 // How the recaps name them. The three of 辰光企劃 start with a Latin letter, so that they sort the same whatever the collation.
 const WHO = {
@@ -137,14 +144,24 @@ const published = (overrides: Answers = {}): Answers => ({
 
 const openAt = (url: string) => window.history.replaceState(null, "", url);
 const heading = () => screen.findByRole("heading", { level: 1 });
-const gridNames = () => within(screen.getByRole("list")).getAllByRole("link").map((link) => link.textContent);
-const gridLink = (name: string) => within(screen.getByRole("list")).getByRole("link", { name });
+/** The names on the cards that an element holds, in order. */
+const namesIn = (element: HTMLElement) => within(element).getAllByRole("link").map((link) => link.textContent);
+/** The names on the cards of every list of the page, list after list. */
+const gridNames = () => screen.getAllByRole("list").flatMap((list) => namesIn(list));
+/** The card that is named so, wherever it is on the page. */
+const gridLink = (name: string) => screen.getByRole("link", { name });
+/** The headings of the shelves, which are the companies, in order. */
+const shelves = () => screen.queryAllByRole("heading", { level: 2 }).map((title) => title.textContent);
+/** The shelf that the heading of this name heads. */
+const shelfOf = (name: string) => screen.getByRole("heading", { level: 2, name }).closest("section") as HTMLElement;
+/** The classes of an element that have this in their name, such as its spans or its columns. */
+const classesWith = (element: Element, part: string) => [...element.classList].filter((name) => name.includes(part));
 const chip = (name: string, pressed?: boolean) => screen.getByRole("button", { name, pressed });
 
-/** The hub, once its recaps have loaded. */
-async function openHub(answers: Answers = published()) {
+/** The hub, once its recaps have loaded, with the palettes that the build has for the VTubers (none unless it is given some). */
+async function openHub(answers: Answers = published(), palettes?: ChannelPalettes) {
   const fetchMock = stubFetch(answers);
-  const view = render(<RecapHub />);
+  const view = render(<RecapHub palettes={palettes} />);
   await heading();
   return { ...view, fetchMock };
 }
@@ -308,7 +325,159 @@ describe("the hub of a year", () => {
   it("lists who has a recap of the year, company by company, the most VTubers first, then those with no company, and by name inside a company", async () => {
     await openHub();
     expect(gridNames()).toEqual(YEAR_GRID);
-    expect(screen.getByRole("list")).toHaveClass("grid-cols-3");
+  });
+
+  // Each company is a shelf of its own under its name, which is an `h2`, so that a screen reader can go from one company to the next by the headings.
+  it("lists each company under its name, the most VTubers first, then 個人勢", async () => {
+    await openHub();
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢"]);
+    expect(gridNames()).toEqual(YEAR_GRID);
+    expect(namesIn(shelfOf("辰光企劃"))).toEqual(["Fomira", "Pia", "Sevari"]);
+    expect(namesIn(shelfOf("個人勢"))).toEqual([NAME_22, "Merin"]);
+  });
+
+  // A shelf is as many of the page's columns wide as it has VTubers, up to a row: three on a phone, five from 640 px. The shelves go on the page's grid in their
+  // order, and one that does not fit what is left of a row starts the next row, leaving the rest of it empty. No shelf is moved up to fill a gap, so the order that is
+  // seen is the order that a key and a screen reader go through. Each shelf takes two rows of the page's grid, its heading's and its cards', as a subgrid, so that the
+  // headings of a row sit on one line at its foot and the cards under them start on one line, however many lines a company's name takes. The page's rows are 14 px
+  // apart, which is the room between a heading and its cards, and a heading has 16 px over it: 30 px between a row of cards and the next heading, and between the panel
+  // and the first heading. jsdom lays out nothing, so what is pinned is the classes.
+  it("packs a small company beside the next one where it fits", async () => {
+    const { container } = await openHub();
+    const sections = [...container.querySelectorAll("section")];
+    expect(sections).toHaveLength(4);
+    const page = sections[0]!.parentElement!;
+    expect(page).toHaveClass("grid", "grid-cols-3", "gap-x-3.5", "gap-y-3.5", "pt-3.5", "pb-12", "sm:grid-cols-5");
+    expect([...page.children]).toEqual(sections);
+    for (const section of sections) expect(section).toHaveClass("row-span-2", "grid", "grid-rows-subgrid");
+    expect(sections.map((section) => classesWith(section, "col-span"))).toEqual([["col-span-3"], ["col-span-1"], ["col-span-1"], ["col-span-2"]]);
+    // The cards of a shelf are a grid of as many columns as the shelf spans, 14 px apart as the page's are, so that they stand on the page's columns.
+    const lists = sections.map((section) => within(section).getByRole("list"));
+    expect(lists.map((list) => classesWith(list, "grid-cols"))).toEqual([["grid-cols-3"], ["grid-cols-1"], ["grid-cols-1"], ["grid-cols-2"]]);
+    for (const list of lists) expect(list).toHaveClass("row-start-2", "grid", "gap-x-3.5", "gap-y-5");
+    for (const section of sections) expect(within(section).getByRole("heading", { level: 2 })).toHaveClass("self-end", "mt-4");
+  });
+
+  // A shelf of more VTubers than a phone's row of three takes the whole row there, and its cards wrap inside it. From 640 px a row is five, and a shelf of four or
+  // more takes as many columns as it has VTubers, up to the five.
+  it("takes up to a row of five from 640 px", async () => {
+    /** The shelf of 辰光企劃 when the snapshot has these VTubers in it as well. */
+    const shelfWith = async (...joining: string[]) => {
+      const moved = snapshot();
+      for (const id of joining) moved.channels[id]!.group = "辰光企劃";
+      const view = await openHub(published({ [SNAPSHOT_URL]: json(moved) }));
+      return { view, shelf: shelfOf("辰光企劃") };
+    };
+
+    const four = await shelfWith(MERIN);
+    expect(namesIn(four.shelf)).toHaveLength(4);
+    expect(classesWith(four.shelf, "col-span")).toEqual(["col-span-3", "sm:col-span-4"]);
+    expect(classesWith(within(four.shelf).getByRole("list"), "grid-cols")).toEqual(["grid-cols-3", "sm:grid-cols-4"]);
+
+    four.view.unmount();
+    localStorage.clear();
+    const six = await shelfWith(MERIN, HISORA, CERUNA);
+    expect(namesIn(six.shelf)).toHaveLength(6);
+    expect(classesWith(six.shelf, "col-span")).toEqual(["col-span-3", "sm:col-span-5"]);
+    expect(classesWith(within(six.shelf).getByRole("list"), "grid-cols")).toEqual(["grid-cols-3", "sm:grid-cols-5"]);
+  });
+
+  // The company's name is the rail's sticker, which may take a second line here (`.tl-sticker-wrap`, in globals.css). On a shelf of one column a Chinese name breaks
+  // between any two of its characters, so that it is balanced, a Latin one between its words, and a word that has no room even so breaks anywhere rather than run into
+  // the next shelf. The sticker and a line after it are a row, and the line runs on to the end of the shelf. The line is decoration, and it gives all its room up to the
+  // name when the name needs it: with 12 px of its own (`min-w-3`) it left the sticker 40.67 px for its words at 320 px, where a Latin name broke inside a word.
+  it("draws the company as a sticker that may take two lines, and a rule to the end of its shelf", async () => {
+    await openHub();
+    const titles = screen.getAllByRole("heading", { level: 2 });
+    expect(titles).toHaveLength(4);
+    for (const title of titles) {
+      expect(title).toHaveClass("flex", "items-center", "gap-2.5");
+      const [sticker, rule, ...others] = [...title.children];
+      expect(others).toEqual([]);
+      expect(sticker).toHaveClass("tl-sticker", "tl-sticker-wrap", "min-w-0", "text-balance", "wrap-anywhere");
+      expect(rule).toHaveAttribute("aria-hidden", "true");
+      expect(rule).toHaveClass("h-[1.5px]", "min-w-0", "flex-1", "bg-[var(--tl-line)]");
+      expect(rule).not.toHaveClass("min-w-3");
+      expect(rule).toBeEmptyDOMElement();
+    }
+  });
+
+  // Under 350 px a shelf of one VTuber is a single narrow column. The 10 px gap before the line stays when the line has shrunk to nothing, which left a name of two Latin words too
+  // little room for its first, so that it broke inside the word. There the heading has no gap and no line, and the sticker has their room, so that the name wraps at its space. A
+  // shelf of two or more keeps both. jsdom lays out nothing, so what is pinned is the classes.
+  it("drops the gap and the line of the heading of a shelf of one VTuber under 350 px, and of no other shelf", async () => {
+    await openHub();
+    for (const name of ["蒼穹工坊", "麟閣"]) {
+      expect(namesIn(shelfOf(name))).toHaveLength(1);
+      const title = within(shelfOf(name)).getByRole("heading", { level: 2 });
+      expect(title).toHaveClass("max-[350px]:gap-0");
+      expect(title.lastElementChild).toHaveClass("max-[350px]:hidden");
+    }
+    for (const [name, count] of [["個人勢", 2], ["辰光企劃", 3]] as const) {
+      expect(namesIn(shelfOf(name))).toHaveLength(count);
+      const title = within(shelfOf(name)).getByRole("heading", { level: 2 });
+      expect(title).not.toHaveClass("max-[350px]:gap-0");
+      expect(title.lastElementChild).not.toHaveClass("max-[350px]:hidden");
+    }
+  });
+
+  // A card is a recap's cover made small, in the VTuber's own colours: the frame of the cover's gradient round the picture and the name, and a plate of their base
+  // behind it, 5 px to the right and down. The link's box takes the plate in, so that the page's ring round a focused card goes round all of it, and the link has the card's
+  // corners: the ring is an outline, which follows the border radius, so it is round as the card is and not square. A cell of a shelf is a row of flex that the link fills, the
+  // frame fills the link, and the name takes what the picture leaves of the frame, so the cards of a row are as tall as the tallest of them. The link is no wider than its cell
+  // (`min-w-0`): a flex item is as wide as the widest run in it, and at 320 px the part of NAME_22 that is held to its 「 /」, 75.84 px, made a card 10 px wider than
+  // its column, which took the room between two cards from 14 px down to 4.
+  it("draws each one as a small cover card in their own colours", async () => {
+    await openHub(published(), { [FOMIRA]: MINT });
+    const card = gridLink("Fomira");
+    expect(card.style.getPropertyValue("--recap-base")).toBe("#2E8B6F");
+    expect(card).toHaveClass("group", "relative", "flex", "min-w-0", "flex-1", "flex-col", "rounded-[14px]", "pr-[5px]", "pb-[5px]");
+    expect(card.parentElement).toHaveClass("flex");
+    // The plate comes first, so that the frame is drawn over it.
+    const [plate, frame, ...others] = [...card.children];
+    expect(others).toEqual([]);
+    expect(plate).toHaveAttribute("aria-hidden", "true");
+    expect(plate).toHaveClass("absolute", "inset-[5px_0_0_5px]", "rounded-[14px]", "bg-recap-base");
+    expect(frame).toHaveClass("flex", "flex-1", "flex-col", "rounded-[14px]", "p-[5px]", HOLOGRAPHIC_FRAME);
+    expect(frame!.querySelector("[data-testid='palette-avatar']")).toHaveClass("aspect-[214/252]", "rounded-[9px]");
+  });
+
+  it("draws each one's picture, the snapshot's where it has one and the registry's where it has none", async () => {
+    await openHub();
+    const picture = (name: string) => gridLink(name).querySelector("img")!;
+    expect(picture("Fomira")).toHaveAttribute("src", "https://yt3.ggpht.com/fomira-test=s800");
+    expect(picture("Sevari")).toHaveAttribute("src", channelProfiles[SEVARI]!.avatar!);
+    // The shelves run far down the page, so a picture is asked for when it comes near the screen.
+    expect(picture("Fomira")).toHaveAttribute("loading", "lazy");
+  });
+
+  // YouTube's pictures fail often enough that a card needs something in the place of one: the initial of the name, in the VTuber's colours (PaletteAvatar).
+  it("shows the initial when the picture does not load", async () => {
+    await openHub();
+    const avatar = gridLink("Fomira").querySelector("[data-testid='palette-avatar']")!;
+    fireEvent.error(avatar.querySelector("img")!);
+    expect(avatar.querySelector("img")).toBeNull();
+    expect(avatar.textContent).toBe("F");
+  });
+
+  // A VTuber who is published after the build has no palette from it, and their card is in the recap's default pink, which is what their own recap shows them in
+  // without one. It is not the site's grey, the timeline's colour for a VTuber who has none: a card in it would be the page's and not a recap's.
+  it("gives a VTuber the build has no palette for the recap's default pink", async () => {
+    await openHub(published(), { [FOMIRA]: MINT });
+    expect(gridLink("Pia").style.getPropertyValue("--recap-base")).toBe(DEFAULT_PALETTE.base);
+  });
+
+  // A VTuber whom a snapshot that was read does not list, such as one who has left the timeline and whose recap stays, has no company that the hub can name, and is
+  // not 個人勢 either, which would say that they have none. They are headed 「其他」, after everybody else. It names no company, so a search for it finds nobody.
+  it("heads those the snapshot does not list 「其他」, last", async () => {
+    const user = userEvent.setup();
+    const index = hubIndex();
+    findPeriod(index, "2026")!.channels.push({ id: NOVA, displayName: "Nova" });
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢", "其他"]);
+    expect(namesIn(shelfOf("其他"))).toEqual(["Nova"]);
+    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "其他");
+    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
   });
 
   it("does not list somebody who has a recap but no slug on this site, and has no link for her", async () => {
@@ -322,22 +491,6 @@ describe("the hub of a year", () => {
     expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
     expect(gridLink("Sevari")).toHaveAttribute("href", "/recap/2026/sakuromoonlit");
     expect(gridLink(NAME_22)).toHaveAttribute("href", "/recap/2026/otodama_hibiku");
-  });
-
-  it("draws each one's avatar at 64 px, the snapshot's where it has one and the registry's where it has none", async () => {
-    await openHub();
-    const avatar = (name: string) => gridLink(name).querySelector("img")!;
-    expect(avatar("Fomira")).toHaveAttribute("src", "https://yt3.ggpht.com/fomira-test=s800");
-    expect(avatar("Sevari")).toHaveAttribute("src", channelProfiles[SEVARI]!.avatar!);
-    expect(gridLink("Fomira").querySelector("[style*='width: 64px']")).not.toBeNull();
-  });
-
-  it("shows a name of 22 characters whole, wrapped inside its cell", async () => {
-    await openHub();
-    const name = within(gridLink(NAME_22)).getByText(NAME_22);
-    expect(name).toHaveClass("break-words");
-    expect(name).not.toHaveClass("truncate");
-    expect(gridNames()).toContain(NAME_22);
   });
 
   it("has links that are plain anchors, so that each is a page load (plan decision 14)", async () => {
@@ -640,6 +793,43 @@ describe("searching", () => {
     expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
     expect(screen.queryByRole("list")).toBeNull();
   });
+
+  // A search keeps the companies in their order and leaves out each one that it finds nobody in, and the shelves that are left are packed from the start again.
+  it("drops a company that a search leaves empty and keeps the others in their places", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    // The snapshot gives a handle, which starts with a @, to everybody of a company and to nobody of 個人勢.
+    await user.type(search(), "@");
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣"]);
+    await user.clear(search());
+    await user.type(search(), "sevari");
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(classesWith(shelfOf("辰光企劃"), "col-span")).toEqual(["col-span-1"]);
+    await user.clear(search());
+    await user.type(search(), "辰光");
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(gridNames()).toEqual(["Fomira", "Pia", "Sevari"]);
+  });
+
+  // A search that finds nobody says so in a note of the page, as the timeline's notes are. The status is in the page all along, empty and for a screen reader alone
+  // while there are cards, so that a screen reader that is told of a change in it hears the words when they come.
+  it("says 「找不到符合的 VTuber」 in a note", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    const status = screen.getByRole("status");
+    expect(status).toHaveClass("sr-only");
+    expect(status).not.toHaveClass("tl-panel");
+    expect(status).toBeEmptyDOMElement();
+    await user.type(search(), "zzz");
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(NO_MATCH);
+    expect(status).toHaveClass("tl-panel", "tl-block");
+    expect(status).not.toHaveClass("sr-only");
+    expect(screen.queryByRole("list")).toBeNull();
+    await user.clear(search());
+    expect(status).toHaveClass("sr-only");
+    expect(status).toBeEmptyDOMElement();
+  });
 });
 
 describe("when the snapshot cannot be read", () => {
@@ -657,6 +847,18 @@ describe("when the snapshot cannot be read", () => {
     expect(gridLink("Fomira").querySelector("img")).toHaveAttribute("src", channelProfiles[FOMIRA]!.avatar!);
     expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Without a snapshot nobody's company is known, so there are no shelves to head: the hub is one list, by name. The list takes the second row of the shelves' grid
+  // all the same, under an empty first one, so that the 14 px between the rows keeps its cards off the filter panel, about as far as a first heading is kept.
+  it("is one list with no heading when the snapshot cannot be read", async () => {
+    await openHub(published({ [SNAPSHOT_URL]: status(500) }));
+    expect(shelves()).toEqual([]);
+    expect(screen.getAllByRole("list")).toHaveLength(1);
+    expect(screen.getByRole("list")).toHaveClass("row-start-2");
+    const names = gridNames() as string[];
+    expect(names).toHaveLength(YEAR_GRID.length);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "zh-Hant")));
   });
 
   it("still finds a VTuber by the name of the channel in the registry", async () => {
@@ -838,10 +1040,57 @@ describe("where its lines break", () => {
     expect([...text.childNodes].map((node) => node.textContent)).toEqual(phrases.flatMap((phrase, at) => (at === 0 ? [phrase] : [" ", phrase])));
   });
 
-  it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {
+  // The name on a card is 13 px and takes up to three lines, which the longest name that is published takes on a phone: a longer one is cut there, and its title
+  // has it whole. It is balanced, a word that has no room on its line breaks anywhere rather than run out of the card, and the 「 / 」 between its parts stays at the
+  // end of a line (HeldName), so that no line starts with it. The part that is held to the mark does not break: on a phone under 351 px NAME_22's is wider than its
+  // line, and the clamp cuts it at the name's edge, mark and all, while the card keeps to its column. A pointer over the card underlines the name. It is held by a
+  // `whitespace-pre` span and no no-break space, so the link is still named by the name as it is written.
+  it("writes a name in up to three lines, whole in its title, a separator kept at the end of its line", async () => {
     await openHub();
-    for (const name of ["Fomira", "鏡海 Ceruna", NAME_22]) {
-      expect(within(gridLink(name)).getByText(name)).toHaveClass("text-balance", "break-words");
+    const card = gridLink(NAME_22);
+    const name = within(card).getByTitle(NAME_22);
+    expect(name).toHaveClass(
+      "line-clamp-3", "min-h-[34px]", "flex-1", "text-[13px]", "leading-[1.3]", "text-balance", "wrap-anywhere", "text-recap-ink", "group-hover:underline",
+    );
+    expect(name.textContent).toBe(NAME_22);
+    expect(held(name)).toEqual(["愛海ヒソラ /"]);
+  });
+
+  // The page keeps the Chinese and the Japanese of its words whole (`keep-all`, on `.tl-type`), which sees no place to break inside a run that has no space. Such a name
+  // was one run, which `overflow-wrap` broke wherever its line ran out, a letter or a character from its end. Where a name changes script with no space, from Han or kana
+  // to Latin letters or back, a line may now break: a `<wbr>`, which adds no character, so that the link is still named by the name as it is written. A name that is one
+  // run, with no space and no change of script, takes `word-break: normal`, under which its Chinese or its Japanese breaks between any two characters, so that
+  // `text-balance` splits it evenly. A name with a space breaks at its spaces, as it did, and a part that HeldName holds to its mark has no place to break added in it,
+  // though it may change script, since it does not break at all.
+  it("lets a name break where it changes script with no space, and a name of one script between any two of its characters", async () => {
+    const index = hubIndex();
+    const year = findPeriod(index, "2026")!;
+    const rename = (id: string, displayName: string) => { year.channels.find((listed) => listed.id === id)!.displayName = displayName; };
+    rename(FOMIRA, "碧Fomira");
+    rename(PIA, "翠Pia / Lune");
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    /** The name on the card that is named so, which also finds the card by the name, whole. */
+    const nameOn = (name: string) => within(gridLink(name)).getByTitle(name);
+    /** What a name is made of, in order: its text, and a 「|」 for each place that a line may break at. */
+    const pieces = (element: Element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent));
+
+    const mixed = nameOn("碧Fomira");
+    expect(pieces(mixed)).toEqual(["碧", "|", "Fomira"]);
+    expect(mixed.textContent).toBe("碧Fomira");
+    expect(mixed).not.toHaveClass("[word-break:normal]");
+
+    const oneScript = nameOn("桃里桃桃");
+    expect(oneScript).toHaveClass("[word-break:normal]");
+    expect(oneScript.querySelector("wbr")).toBeNull();
+
+    const spaced = nameOn("鏡海 Ceruna");
+    expect(spaced).not.toHaveClass("[word-break:normal]");
+    expect(spaced.querySelector("wbr")).toBeNull();
+
+    for (const [name, part] of [[NAME_22, "愛海ヒソラ /"], ["翠Pia / Lune", "翠Pia /"]] as const) {
+      const kept = nameOn(name).querySelector("span.whitespace-pre")!;
+      expect(kept.textContent).toBe(part);
+      expect(kept.querySelector("wbr")).toBeNull();
     }
   });
 });
@@ -918,5 +1167,13 @@ describe("the page", () => {
     render(<RecapHubPage />);
     expect(await screen.findByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
     expect(document.head.querySelector(`link[rel="preload"][as="font"][href="${FONT}"]`)).not.toBeNull();
+  });
+
+  it("is the hub in the colours the build has", async () => {
+    build.data!.listedPalettes = () => ({ [FOMIRA]: MINT });
+    stubFetch(published());
+    render(<RecapHubPage />);
+    await screen.findByRole("heading", { level: 1, name: "2026 直播回顧" });
+    expect(gridLink("Fomira").style.getPropertyValue("--recap-base")).toBe("#2E8B6F");
   });
 });

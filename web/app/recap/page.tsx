@@ -10,5 +10,5 @@ export function generateMetadata(): Metadata {
 
 export default function RecapHubPage() {
   const data = readRecapBuildData();
-  return <RecapHub font={data.timelineFont()} />;
+  return <RecapHub palettes={data.listedPalettes()} font={data.timelineFont()} />;
 }

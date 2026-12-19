@@ -4,11 +4,10 @@ import { Suspense, useEffect, useMemo, useState, type CSSProperties } from "reac
 import { preload } from "react-dom";
 import { Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import ChannelAvatar from "@/app/components/ChannelAvatar";
 import type { ChannelPalettes } from "@/lib/channel-looks";
 import { SITE_COVERAGE, SITE_COVERAGE_PARTIAL, SITE_MONTH_COVERAGE } from "@/lib/recap/config";
 import { fetchRecapIndex, findPeriod, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { defaultHubPeriod, hubChannels, hubPeriods, matchesHubQuery, type HubPeriod } from "@/lib/recap/entries";
+import { defaultHubPeriod, hubChannels, hubPeriods, hubSections, matchesHubQuery, type HubPeriod } from "@/lib/recap/entries";
 import { isPartialYear } from "@/lib/recap/format";
 import type { RecapIndex } from "@/lib/recap/types";
 import { periodWords, type PeriodWords } from "@/lib/recap/views/context";
@@ -20,6 +19,7 @@ import NightBackground from "./recap/NightBackground";
 import { NoBreakUnits } from "./recap/NoBreakUnits";
 import { Sparkle } from "./recap/Sparkle";
 import { paletteVars } from "./recap/surfaces";
+import RecapHubShelves from "./RecapHubShelves";
 import { NOTE, PILL } from "./recipes";
 import ThemeToggle from "./ThemeToggle";
 import { timelineFontFace } from "./timelineFont";
@@ -195,6 +195,7 @@ interface ReadyProps {
   nowMs: number;
   /** `?period=`, which names a period that may not be one. */
   requested: string | null;
+  palettes: ChannelPalettes;
 }
 
 /**
@@ -202,7 +203,7 @@ interface ReadyProps {
  * period is the one `?period=` names, else the default one, so that 「關閉」 on a recap comes back to the same period (plan decision 16).
  * The index has at least one period.
  */
-function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
+function HubReady({ index, snapshot, nowMs, requested, palettes }: ReadyProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const periods = useMemo(() => hubPeriods(index), [index]);
@@ -247,20 +248,10 @@ function HubReady({ index, snapshot, nowMs, requested }: ReadyProps) {
         onPick={(periodId) => router.replace(`/recap?period=${periodId}`, { scroll: false })}
       />
 
-      {shown.length > 0 && (
-        <ul className="mt-6 grid grid-cols-3 gap-x-3 gap-y-5">
-          {shown.map((channel) => (
-            <li key={channel.channelId}>
-              <a href={channel.href} className="flex flex-col items-center gap-2 rounded-[16px] px-1 py-2 text-center">
-                <ChannelAvatar src={channel.avatar} name={channel.displayName} size={64} />
-                <span className="text-[14px] leading-snug font-semibold break-words text-balance text-[#F8FAFC]">{channel.displayName}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* Always in the page, so that a screen reader that is told of a change in it hears the words when they come. */}
-      <p role="status" className={shown.length === 0 ? "mt-10 text-center text-[15px] text-[#E2E8F0]" : "sr-only"}>
+      {shown.length > 0 && <RecapHubShelves sections={hubSections(shown, snapshot !== null)} palettes={palettes} />}
+      {/* Always in the page, so that a screen reader that is told of a change in it hears the words when they come. When nobody is shown it is a note of the
+          page, as the timeline's are, and while there are cards it is empty and for a screen reader alone. */}
+      <p role="status" className={shown.length === 0 ? `${NOTE} mt-6 p-6` : "sr-only"}>
         {shown.length === 0 ? NO_MATCH : ""}
       </p>
     </>
@@ -285,7 +276,7 @@ async function load(force: boolean): Promise<Settled> {
   return { kind: "ready", index, snapshot, nowMs: Date.now() };
 }
 
-function HubLoader() {
+function HubLoader({ palettes }: { palettes: ChannelPalettes }) {
   const requested = useSearchParams().get("period");
   const [attempt, setAttempt] = useState(0);
   const [settled, setSettled] = useState<Settled | null>(null);
@@ -306,7 +297,7 @@ function HubLoader() {
     return <HubFailed onRetry={() => { setSettled(null); setAttempt((count) => count + 1); }} />;
   }
   if (settled.index.periods.length === 0) return <HubEmpty />;
-  return <HubReady index={settled.index} snapshot={settled.snapshot} nowMs={settled.nowMs} requested={requested} />;
+  return <HubReady index={settled.index} snapshot={settled.snapshot} nowMs={settled.nowMs} requested={requested} palettes={palettes} />;
 }
 
 /**
@@ -317,9 +308,9 @@ function HubLoader() {
  *
  * `font` is the Huninn subset that the build cut for the timeline's words, which hold the hub's. As TimelinePage does, the page preloads it and declares its face
  * outside the boundary, so that the exported page has both, and `.tl-type` on the root sets the words in it. `palettes` are the colours that the build has for the
- * VTubers, by channel, for the list, which is not drawn in them yet.
+ * VTubers, by channel, which each one's card is drawn in; a VTuber that it has none for, one published after the build, has the recap's default pink.
  */
-export default function RecapHub({ font = null }: { palettes?: ChannelPalettes; font?: string | null }) {
+export default function RecapHub({ palettes = {}, font = null }: { palettes?: ChannelPalettes; font?: string | null }) {
   // A crossorigin preload, since a font is always fetched with CORS, even from the same origin.
   if (font) preload(font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   // The search and the periods do not stick to the top of the screen as the timeline's bar does, so what a key brings into view is kept only 8 px clear of the top.
@@ -331,7 +322,7 @@ export default function RecapHub({ font = null }: { palettes?: ChannelPalettes; 
         <HubBar />
         <main>
           <Suspense fallback={<HubLoading />}>
-            <HubLoader />
+            <HubLoader palettes={palettes} />
           </Suspense>
         </main>
       </div>

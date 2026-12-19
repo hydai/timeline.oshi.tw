@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from "react";
 import { Clock } from "lucide-react";
 import type { Sticker } from "@/lib/live-time";
 import NumberText from "./NumberText";
@@ -21,14 +22,31 @@ function nameSize(name: string): string {
 }
 
 /**
+ * A change of script with no space at it: a Han character or a kana on the one side and a Latin letter on the other, either way round, as in 「碧Fomira」. The
+ * page keeps its Chinese and its Japanese whole (`keep-all`, on `.tl-type`), which sees no place to break there, so a name that runs from one script into the
+ * other with no space is one run, and only `overflow-wrap` breaks it, wherever its line runs out.
+ */
+export const SCRIPT_CHANGE = /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])(?=\p{Script=Latin})|(?<=\p{Script=Latin})(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/u;
+
+/** The text with a `<wbr>` at each change of script that has no space at it (SCRIPT_CHANGE). A `<wbr>` holds no character, so the text is what it was. */
+function breakAtScripts(text: string): ReactNode[] {
+  return text.split(SCRIPT_CHANGE).flatMap((piece, at) => (at === 0 ? [piece] : [<wbr key={at} />, piece]));
+}
+
+/**
  * The name, with the 「 · 」 or the 「 / 」 that stands between its parts held to the part before it, so that a line ends with the mark and the next begins with a
  * part. Left alone, a line breaks at the space before the mark and the next begins with the mark, 「· 第二段」. The mark and the space before it are in a
  * `whitespace-pre` span, as a number is held to its unit.
+ *
+ * With `scriptBreaks`, a line may also break where the rest of the name changes script with no space (SCRIPT_CHANGE): 「碧Fomira」 before its 「F」, where
+ * `overflow-wrap` would break the run wherever its line ran out. A held part has no such place, since it does not break at all. The cards of the recaps' hub ask
+ * for it, whose names are 13 px in a third of a phone; the name card here does not, and its name is as it was.
  */
-function HeldName({ name }: { name: string }) {
-  return name.split(/(\S+ [·・/])(?= )/).map((piece, index) => index % 2 === 1
-    ? <span key={index} className="whitespace-pre">{piece}</span>
-    : piece);
+export function HeldName({ name, scriptBreaks = false }: { name: string; scriptBreaks?: boolean }) {
+  return name.split(/(\S+ [·・/])(?= )/).map((piece, index) => {
+    if (index % 2 === 1) return <span key={index} className="whitespace-pre">{piece}</span>;
+    return scriptBreaks ? <Fragment key={index}>{breakAtScripts(piece)}</Fragment> : piece;
+  });
 }
 
 /**
