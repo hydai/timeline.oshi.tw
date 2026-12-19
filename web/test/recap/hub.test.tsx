@@ -78,8 +78,9 @@ const LISTS: Record<string, Who[]> = {
   "2026-11": ["mina", "fomira", "sevari", "ceruna"],
   "2026-10": ["mina"],
 };
-// A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
-const YEAR_GRID = ["Fomira", "Pia", "Sevari", "鏡海 Ceruna", "桃里桃桃", NAME_22, "Merin"];
+// The companies go by how many VTubers the snapshot has in them: 辰光企劃 has three, and 蒼穹工坊 and 麟閣 one each, which go by name (zh-TW). Those with no
+// company come after them. A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
+const YEAR_GRID = ["Fomira", "Pia", "Sevari", "桃里桃桃", "鏡海 Ceruna", NAME_22, "Merin"];
 
 /** The fixtures' index (or the one it is given) with the VTubers of `LISTS` in each of its periods. */
 function hubIndex(index: RecapIndex = recapIndex()): RecapIndex {
@@ -91,7 +92,7 @@ const channel = (name: string, group: string | null, handle: string | null, avat
   name, handle, avatar, group, nationality: "TW", youtube_subs: null, twvtuber_id: null,
 });
 
-/** The timeline's snapshot, with the three groups in an order of their own, and Sevari's avatar missing. */
+/** The timeline's snapshot, with the three groups listed in an order of their own that the hub does not read, and Sevari's avatar missing. */
 function snapshot(): Snapshot {
   return {
     version: "1.0.0", generated_at: "2027-01-10T00:00:00Z", heavy_refreshed_at: "2027-01-10T00:00:00Z",
@@ -196,7 +197,7 @@ describe("the hub of a year", () => {
     expect(container.querySelectorAll("[data-star]")).toHaveLength(9);
   });
 
-  it("lists who has a recap of the year, group by group in the order of the snapshot, then those with no group, and by name inside a group", async () => {
+  it("lists who has a recap of the year, company by company, the most VTubers first, then those with no company, and by name inside a company", async () => {
     await openHub();
     expect(gridNames()).toEqual(YEAR_GRID);
     expect(screen.getByRole("list")).toHaveClass("grid-cols-3");

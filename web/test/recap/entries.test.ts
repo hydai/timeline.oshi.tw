@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { channelProfiles } from "@/lib/channel-aliases";
 import {
-  bannerChannelIds, bannerDismissKey, channelRecapLink, defaultHubPeriod, entryWindowEnd, homeBanner, hubChannels, hubPeriods, matchesHubQuery,
-  pickBannerFaces, withChannelOnly, withYearChannels, type HubChannel,
+  bannerChannelIds, bannerDismissKey, channelRecapLink, defaultHubPeriod, entryWindowEnd, homeBanner, hubChannels, hubPeriods, hubSections,
+  matchesHubQuery, pickBannerFaces, withChannelOnly, withYearChannels, type HubChannel, type HubSection,
 } from "@/lib/recap/entries";
 import type { RecapIndex, RecapPeriod } from "@/lib/recap/types";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
@@ -20,6 +20,8 @@ const PIA = idOf("rei");
 const CERUNA = idOf("galaxy");
 const ZELMARI = idOf("vaswawa");
 const MERIN = idOf("otowaminach");
+// A channel of the registry that no snapshot of these tests lists: the VTuber whom a snapshot that was read does not know.
+const NOVA = idOf("mslin00");
 
 const taipei = (iso: string) => Date.parse(`${iso}+08:00`);
 
@@ -126,41 +128,91 @@ function periodOf(listed: { id: string; displayName: string }[], periodId = "202
   return { ...recapIndex().periods.find((period) => period.id === periodId)!, channels: listed };
 }
 
-describe("hubChannels", () => {
-  const listed = [
-    { id: MINA_ID, displayName: "汐月ミナ" },
-    { id: MERIN, displayName: "Aino" },
-    { id: FOMIRA, displayName: "碧Fomira" },
-    { id: ZELMARI, displayName: "桃里桃桃" },
-    { id: SEVARI, displayName: "Sevari" },
-    { id: CERUNA, displayName: "鏡海 Ceruna" },
-    { id: PIA, displayName: "pia" },
-  ];
-  // The groups come in an order of their own, which is neither the alphabet nor the order the channels are listed in.
-  const snapshot = snapshotOf({
-    [MERIN]: channel("霞島千景 / MerinKayo", null, "@merinkayo"),
-    [FOMIRA]: channel("碧Fomira Channel", "辰光企劃", "@fomira", "https://yt3.ggpht.com/fomira-fresh=s800"),
-    [ZELMARI]: channel("桃里桃桃 Zelmari", "蒼穹工坊"),
-    [SEVARI]: channel("紫Sevari Channel", "辰光企劃", "@sevari"),
-    [CERUNA]: channel("鏡海 Ceruna", "麟閣"),
-    [PIA]: channel("翠Pia Channel", "辰光企劃", "@pia"),
-  }, ["蒼穹工坊", "辰光企劃", "麟閣"]);
+// Who a period lists and what the snapshot knows of them, for the tests of the hub's list and of its sections. 汐月ミナ is not in the registry, so the
+// hub has no page for her; 辰光企劃 has three VTubers in the snapshot, 蒼穹工坊 and 麟閣 one each, and Aino has no company.
+const listed = [
+  { id: MINA_ID, displayName: "汐月ミナ" },
+  { id: MERIN, displayName: "Aino" },
+  { id: FOMIRA, displayName: "碧Fomira" },
+  { id: ZELMARI, displayName: "桃里桃桃" },
+  { id: SEVARI, displayName: "Sevari" },
+  { id: CERUNA, displayName: "鏡海 Ceruna" },
+  { id: PIA, displayName: "pia" },
+];
+// The snapshot's list of groups is in an order of its own, by code point, which is neither the alphabet nor by size. The hub does not read it: it
+// counts the VTubers that the snapshot has in each company.
+const snapshot = snapshotOf({
+  [MERIN]: channel("霞島千景 / MerinKayo", null, "@merinkayo"),
+  [FOMIRA]: channel("碧Fomira Channel", "辰光企劃", "@fomira", "https://yt3.ggpht.com/fomira-fresh=s800"),
+  [ZELMARI]: channel("桃里桃桃 Zelmari", "蒼穹工坊"),
+  [SEVARI]: channel("紫Sevari Channel", "辰光企劃", "@sevari"),
+  [CERUNA]: channel("鏡海 Ceruna", "麟閣"),
+  [PIA]: channel("翠Pia Channel", "辰光企劃", "@pia"),
+}, ["蒼穹工坊", "辰光企劃", "麟閣"]);
 
+describe("hubChannels", () => {
   it("lists only the channels that have a slug", () => {
     const channels = hubChannels(periodOf(listed), snapshot);
     expect(channels).toHaveLength(6);
     expect(channels.map((entry) => entry.channelId)).not.toContain(MINA_ID);
   });
 
-  it("goes group by group in the order of the snapshot's groups, the VTubers with no group last, and by name inside a group", () => {
-    // Names are compared with localeCompare("zh-Hant"), in which Han characters come before Latin letters and the letters go by the
-    // alphabet, whatever their case: 「pia」 comes before 「Sevari」, which a plain code point order would not do.
+  it("goes company by company, the most VTubers in the snapshot first, then 個人勢, and by name inside each", () => {
+    // 辰光企劃 has three VTubers and goes first; 蒼穹工坊 and 麟閣 have one each, so they go by name (zh-TW). Names inside a company are compared
+    // with localeCompare("zh-Hant"), in which Han characters come before Latin letters and the letters go by the alphabet, whatever their case:
+    // 「pia」 comes before 「Sevari」, which a plain code point order would not do.
     expect(hubChannels(periodOf(listed), snapshot).map((entry) => entry.displayName)).toEqual([
-      "桃里桃桃", "碧Fomira", "pia", "Sevari", "鏡海 Ceruna", "Aino",
+      "碧Fomira", "pia", "Sevari", "桃里桃桃", "鏡海 Ceruna", "Aino",
     ]);
     expect(hubChannels(periodOf(listed), snapshot).map((entry) => entry.group)).toEqual([
-      "蒼穹工坊", "辰光企劃", "辰光企劃", "辰光企劃", "麟閣", "個人勢",
+      "辰光企劃", "辰光企劃", "辰光企劃", "蒼穹工坊", "麟閣", "個人勢",
     ]);
+  });
+
+  it("orders the companies by how many VTubers the snapshot has, not by how many the period lists", () => {
+    // 麟閣 has three VTubers in this snapshot and 辰光企劃 two, while the period lists two of 辰光企劃 and one of 麟閣: counted by the period,
+    // 辰光企劃 would come first.
+    const reversed = snapshotOf({
+      [CERUNA]: channel("鏡海 Ceruna", "麟閣"),
+      [ZELMARI]: channel("桃里桃桃 Zelmari", "麟閣"),
+      [MERIN]: channel("霞島千景 / MerinKayo", "麟閣"),
+      [FOMIRA]: channel("碧Fomira Channel", "辰光企劃"),
+      [SEVARI]: channel("紫Sevari Channel", "辰光企劃"),
+    }, ["辰光企劃", "麟閣"]);
+    const period = periodOf([
+      { id: FOMIRA, displayName: "碧Fomira" }, { id: SEVARI, displayName: "Sevari" }, { id: CERUNA, displayName: "鏡海 Ceruna" },
+    ]);
+    expect(hubChannels(period, reversed).map((entry) => entry.displayName)).toEqual(["鏡海 Ceruna", "碧Fomira", "Sevari"]);
+  });
+
+  it("counts and files a VTuber by the name of their company without the spaces round it, and takes a group of spaces alone for 個人勢", () => {
+    // 麟閣 has one VTuber whose group is written plain and one whose group has a space on each side, 蒼穹工坊 one. Counted as written, the padded name would be a company of its own,
+    // 麟閣 and 蒼穹工坊 would have one VTuber each, and 蒼穹工坊 would go first by name. Counted trimmed, 麟閣 has two and goes first.
+    const padded = snapshotOf({
+      [SEVARI]: channel("紫Sevari Channel", "麟閣"),
+      [PIA]: channel("翠Pia Channel", " 麟閣 "),
+      [ZELMARI]: channel("桃里桃桃 Zelmari", "蒼穹工坊"),
+      [MERIN]: channel("霞島千景 / MerinKayo", "   "),
+    }, ["蒼穹工坊", "麟閣"]);
+    const period = periodOf([
+      { id: SEVARI, displayName: "Sevari" }, { id: PIA, displayName: "pia" }, { id: ZELMARI, displayName: "桃里桃桃" }, { id: MERIN, displayName: "Aino" },
+    ]);
+    const channels = hubChannels(period, padded);
+    expect(channels.map((entry) => entry.displayName)).toEqual(["pia", "Sevari", "桃里桃桃", "Aino"]);
+    // The padded VTuber is filed under 麟閣, and so is on its shelf; a group of spaces alone names no company, so that VTuber has none.
+    expect(channels.map((entry) => entry.group)).toEqual(["麟閣", "麟閣", "蒼穹工坊", "個人勢"]);
+    expect(hubSections(channels, true).map(({ heading, channels: shelf }) => [heading, shelf.map((entry) => entry.displayName)])).toEqual([
+      ["麟閣", ["pia", "Sevari"]], ["蒼穹工坊", ["桃里桃桃"]], ["個人勢", ["Aino"]],
+    ]);
+  });
+
+  it("puts those that the snapshot does not list after 個人勢", () => {
+    const channels = hubChannels(periodOf([...listed, { id: NOVA, displayName: "Nova" }]), snapshot);
+    expect(channels.map((entry) => entry.displayName)).toEqual(["碧Fomira", "pia", "Sevari", "桃里桃桃", "鏡海 Ceruna", "Aino", "Nova"]);
+    expect(channels.at(-1)!.group).toBe("");
+    // They are not ranked by name among 個人勢: a name that sorts ahead of Aino's still comes after it.
+    const early = hubChannels(periodOf([...listed, { id: NOVA, displayName: "Abel" }]), snapshot);
+    expect(early.map((entry) => entry.displayName).slice(-2)).toEqual(["Aino", "Abel"]);
   });
 
   it("links to the main slug's page: the year's, or the month's with ?month=", () => {
@@ -200,7 +252,7 @@ describe("hubChannels", () => {
       { id: SEVARI, displayName: "Sevari" }, { id: PIA, displayName: "pia" }, { id: CERUNA, displayName: "Ceruna" }, { id: FOMIRA, displayName: "Fomira" },
       { id: MINA_ID, displayName: "汐月ミナ" },
     ]), null);
-    // Without the groups 「Ceruna」 is not behind the VTubers of the group that comes first in the snapshot.
+    // With no companies to go by, 「Ceruna」 is not behind the VTubers of the company that would have gone first.
     expect(channels.map((entry) => entry.displayName)).toEqual(["Ceruna", "Fomira", "pia", "Sevari"]);
     expect(channels.every((entry) => entry.group === "" && entry.handle === null)).toBe(true);
     const fomira = channels.find((entry) => entry.channelId === FOMIRA)!;
@@ -214,6 +266,44 @@ describe("hubChannels", () => {
 
   it("lists nobody for a period that lists nobody", () => {
     expect(hubChannels(periodOf([]), snapshot)).toEqual([]);
+  });
+});
+
+describe("hubSections", () => {
+  /** What a reader takes in of the sections: each heading, and the names under it. */
+  const seen = (sections: HubSection[]) => sections.map(({ heading, channels }) => [heading, channels.map((entry) => entry.displayName)]);
+
+  it("splits the list where the company changes, under the company's name", () => {
+    expect(seen(hubSections(hubChannels(periodOf(listed), snapshot), true))).toEqual([
+      ["辰光企劃", ["碧Fomira", "pia", "Sevari"]],
+      ["蒼穹工坊", ["桃里桃桃"]],
+      ["麟閣", ["鏡海 Ceruna"]],
+      ["個人勢", ["Aino"]],
+    ]);
+  });
+
+  it("heads those that the snapshot does not list 「其他」", () => {
+    const sections = hubSections(hubChannels(periodOf([...listed, { id: NOVA, displayName: "Nova" }]), snapshot), true);
+    expect(seen(sections).at(-1)).toEqual(["其他", ["Nova"]]);
+    expect(sections.map(({ heading }) => heading)).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢", "其他"]);
+  });
+
+  it("is one section with no heading without a snapshot", () => {
+    const sections = hubSections(hubChannels(periodOf(listed), null), false);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]!.heading).toBeNull();
+    // By name alone, the Han ones first (localeCompare("zh-Hant")).
+    expect(sections[0]!.channels.map((entry) => entry.displayName)).toEqual(["桃里桃桃", "碧Fomira", "鏡海 Ceruna", "Aino", "pia", "Sevari"]);
+  });
+
+  it("keeps the companies where they were when a search leaves some out", () => {
+    const channels = hubChannels(periodOf(listed), snapshot).filter((entry) => entry.group !== "蒼穹工坊");
+    expect(hubSections(channels, true).map(({ heading }) => heading)).toEqual(["辰光企劃", "麟閣", "個人勢"]);
+  });
+
+  it("has no section for nobody", () => {
+    expect(hubSections([], true)).toEqual([]);
+    expect(hubSections([], false)).toEqual([]);
   });
 });
 
