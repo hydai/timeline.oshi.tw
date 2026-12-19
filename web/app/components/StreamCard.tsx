@@ -32,17 +32,35 @@ function timeLabel(kind: Kind, s: SnapshotStream, nowMs: number, undated: boolea
 }
 
 /**
- * The sticker on the thumbnail of a stream that is on air: its VTuber's base, with its text on it (the colour of text on the base), and a dot that
- * pulses where motion is welcome. The text is the smallest that the page sets, as the least size says. It is no tilt: a sticker on a thumbnail stays put.
- * It is in the top-left corner of the box that holds it, whatever its size, and the big card of a VTuber's page draws it on its own thumbnail as well.
+ * What the LIVE of a stream that is on air looks like, wherever it stands: its VTuber's base, with its text on it (the colour of text on the base), and a dot that
+ * pulses where motion is welcome. The text is the smallest that the page sets, as the least size says. It is no tilt: it stays put.
  */
-export function LiveSticker() {
+const LIVE_TAG = "tl-num-big inline-flex items-center gap-1 rounded-full bg-recap-base px-[7px] py-0.5 text-[11px] leading-[1.2] tracking-[0.5px] text-recap-on-base";
+
+/** The LIVE and its dot, with the classes of the place that it stands in after its look (`LIVE_TAG`): the one place that writes them, so that the two LIVEs below are the same sticker. */
+function LiveLabel({ place }: { place: string }) {
   return (
-    <span className="tl-num-big absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-recap-base px-[7px] py-0.5 text-[11px] leading-[1.2] tracking-[0.5px] text-recap-on-base sm:left-[7px] sm:top-[7px] sm:px-2">
+    <span className={`${LIVE_TAG} ${place}`}>
       <span aria-hidden="true" className="h-[5px] w-[5px] flex-none rounded-full bg-recap-on-base motion-safe:animate-pulse" />
       LIVE
     </span>
   );
+}
+
+/**
+ * The sticker on the thumbnail of a stream that is on air. It is in the top-left corner of the box that holds it, whatever its size, and the big card of a VTuber's
+ * page draws it on its own thumbnail as well.
+ */
+export function LiveSticker() {
+  return <LiveLabel place="absolute left-1.5 top-1.5 sm:left-[7px] sm:top-[7px] sm:px-2" />;
+}
+
+/**
+ * The same sticker in the line of a row, where there is no thumbnail to lay it over (the picker's list, picker redesign §5.9): it takes its place in the flow, and keeps its size in a line that is
+ * cut short (`flex-none`). Its colours are those of the VTuber that the row carries as `--recap-*`, as the card's are.
+ */
+export function LiveTag() {
+  return <LiveLabel place="flex-none" />;
 }
 
 /**

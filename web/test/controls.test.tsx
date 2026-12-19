@@ -8,6 +8,7 @@ import CommandBar from "@/app/components/CommandBar";
 import { LooksContext } from "@/app/components/LooksContext";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
 import ShareButton from "@/app/components/ShareButton";
+import { LiveSticker, LiveTag } from "@/app/components/StreamCard";
 import TimelineTypeFilter from "@/app/components/TimelineTypeFilter";
 import VTuberPicker, { type VTuberPickerProps } from "@/app/components/VTuberPicker";
 import { NO_LOOKS, type ChannelPalettes } from "@/lib/channel-looks";
@@ -124,6 +125,8 @@ const dialog = () => screen.getByRole("dialog", { name: "選擇 VTuber 或團體
 const searchBox = () => screen.getByRole("combobox", { name: "搜尋 VTuber" });
 /** A chip of the panel's row of companies, by its name. */
 const chipOf = (name: string) => within(within(dialog()).getByRole("group", { name: "所屬團體" })).getByRole("button", { name });
+/** The second line of a row, under the name: what the VTuber is doing, or how many there are. It is for the eye (`aria-hidden`), and a screen reader reads the row's description instead. */
+const lineOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[class*='text-[12.5px]']")!;
 
 /** `scrollIntoView` watched: the spy, and for an element what each of the calls on it asked for. */
 function watchScroll() {
@@ -950,30 +953,252 @@ describe("the button of the VTuber picker", () => {
     expect(ring("霧Velora")).toBe(NEUTRAL_PALETTE.base);
   });
 
-  it("gives the ring of a face the colour that the face stands on for its gap: the card, and the well on the row under the pointer", async () => {
+  // A row of the list (picker redesign §5.7 to §5.9) is a card: white, or in the colours of its VTuber while they are live. What is drawn is `globals.css`'s (look-css.test.ts pins it), and a rule in no layer beats a
+  // utility on the same element, so the classes of a row are its layout and the name of the card that it is, and no colour, border, radius or shadow of their own.
+  it("draws each VTuber as a card, white, and in their own colours while they are live", async () => {
     renderPicker({}, { "channel-kotone": VIVID });
     await userEvent.click(trigger());
 
-    // A clear gap would show the line of the ring through it, so the row says what is under its avatar.
-    const row = screen.getByRole("option", { name: "琴音" });
-    expect(row).toHaveClass("[--ring-gap:var(--tl-card)]");
-    expect(row).not.toHaveClass("bg-[var(--tl-well)]");
+    // Kotone is live: the card of a stream on air, in their own colours, which the row carries as `--recap-*` on itself as a card of the timeline does (the card's roles are read from them).
+    const live = screen.getByRole("option", { name: "琴音" });
+    expect(live).toHaveClass("tl-card", "tl-card-live", "picker-row", "min-h-[60px]", "gap-2.5", "py-1.5", "pr-3", "pl-2");
+    expect(live).not.toHaveClass("tl-card-plain");
+    expect(live.style.getPropertyValue("--recap-light")).toBe(VIVID.light);
 
-    await userEvent.hover(row);
-    expect(row).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
-    // The button's well is the same colour, which a chosen VTuber's face stands on.
-    expect(trigger().parentElement).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
+    // Fenu is next and Velora has nothing: white, in the page's own colours, with nothing of their palette carried.
+    for (const name of ["Fenu", "霧Velora"]) {
+      const row = screen.getByRole("option", { name });
+      expect(row).toHaveClass("tl-card", "tl-card-plain", "picker-row", "min-h-[60px]", "gap-2.5", "py-1.5", "pr-3", "pl-2");
+      expect(row).not.toHaveClass("tl-card-live");
+      expect(row.style.getPropertyValue("--recap-light")).toBe("");
+    }
+
+    // The avatars are 38 px, each ringed (`.tl-avatar-ring`) in the base of its own VTuber.
+    for (const name of ["琴音", "Fenu", "霧Velora"]) {
+      const avatar = screen.getByRole("option", { name }).querySelector<HTMLElement>(".tl-avatar-ring")!;
+      expect(avatar.style.width).toBe("38px");
+      expect(avatar.style.height).toBe("38px");
+    }
+
+    // None of the rows asks for a colour, a border, a radius or a shadow in its classes.
+    for (const row of screen.getAllByRole("option")) expect(row.className).not.toMatch(/(?<![\w-])(?:bg|border|rounded|shadow)-/);
   });
 
-  it("says what each VTuber is doing in the text's colour, with the pink in a dot, which is a graphic", async () => {
+  it("says that a live VTuber is live with the timeline's LIVE sticker, in the line", async () => {
+    renderPicker({}, { "channel-kotone": VIVID });
+    await userEvent.click(trigger());
+
+    const row = screen.getByRole("option", { name: "琴音" });
+    // The sticker of a card on air: the base of the VTuber, which the row carries, and its text on it. It stands in the line of the row (`flex-none`), and is not laid over a picture in its corner.
+    const sticker = within(row).getByText("LIVE");
+    expect(sticker).toHaveClass("bg-recap-base", "text-recap-on-base", "flex-none");
+    expect(sticker).not.toHaveClass("absolute");
+    // Its dot pulses where motion is welcome, as the card's does.
+    expect(sticker.querySelector("[class*='animate-pulse']")).not.toBeNull();
+    // Only a VTuber who is live has one, and it is for the eye: a screen reader is told what it always was.
+    expect(screen.getAllByText("LIVE")).toEqual([sticker]);
+    expect(sticker.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(row).toHaveAccessibleDescription("直播中");
+    // The site's pink was the dot of a live row: it is in none of them now.
+    for (const option of screen.getAllByRole("option")) expect(option.querySelector("[class*='--tl-pink']")).toBeNull();
+  });
+
+  it("draws that LIVE in the look of the sticker on a card, and in none of its corner", () => {
+    render(<><LiveSticker /><LiveTag /></>);
+
+    const [sticker, tag] = screen.getAllByText("LIVE") as [HTMLElement, HTMLElement];
+    const classesOf = (element: HTMLElement) => element.className.split(/\s+/).filter(Boolean);
+    // The sticker is in the corner of a thumbnail, and has a little more room from 640 px; the tag is its look and no more, in the line, where it keeps its size.
+    const corner = ["absolute", "left-1.5", "top-1.5", "sm:left-[7px]", "sm:top-[7px]", "sm:px-2"];
+    expect(classesOf(sticker)).toEqual(expect.arrayContaining(corner));
+    expect(classesOf(sticker).filter((name) => !corner.includes(name)).sort()).toEqual(classesOf(tag).filter((name) => name !== "flex-none").sort());
+    expect(tag).toHaveClass("flex-none");
+    expect(classesOf(tag).filter((name) => corner.includes(name))).toEqual([]);
+    // The same dot, which the one place that writes it makes.
+    expect(tag.innerHTML).toBe(sticker.innerHTML);
+  });
+
+  it("says when the next stream starts, with a calendar, at 12.5 px", async () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    // Small pink text needs 4.5:1 and the site's pink is 4.25:1 on the paper, which a row that is under the pointer takes for its colour.
-    for (const row of screen.getAllByRole("option")) {
-      expect(row.querySelector("[class*='text-[var(--tl-pink)]']")).toBeNull();
+    const row = screen.getByRole("option", { name: "Fenu" });
+    const calendar = row.querySelector("svg.lucide-calendar-clock");
+    expect(calendar).toHaveAttribute("width", "12");
+    // The line is the row's second, in the card's own text colour, and the calendar and the words are in it.
+    const line = lineOf(row);
+    expect(line).toContainElement(calendar as HTMLElement);
+    expect(line).toHaveClass("flex", "min-w-0", "items-center", "gap-1", "text-[12.5px]", "text-[var(--card-text)]");
+    expect(line).toHaveTextContent("今天 20:00 開台");
+    expect(line).toHaveAttribute("aria-hidden", "true");
+    // Whoever is not on next has no calendar.
+    expect(screen.getByRole("option", { name: "琴音" }).querySelector("svg.lucide-calendar-clock")).toBeNull();
+  });
+
+  it("dims a VTuber with nothing of the type: half the avatar, and the name in the row's quiet colour", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const nameIn = (row: HTMLElement, name: string) => within(row).getByText(name);
+    const dimmed = screen.getByRole("option", { name: "霧Velora" });
+    expect(dimmed.querySelector(".tl-avatar-ring")!.closest(".opacity-50")).not.toBeNull();
+    expect(nameIn(dimmed, "霧Velora")).toHaveClass("text-[var(--card-text)]");
+    expect(nameIn(dimmed, "霧Velora")).not.toHaveClass("text-[var(--card-title)]");
+
+    // The others keep the avatar whole and the name in the card's title colour.
+    for (const name of ["琴音", "Fenu"]) {
+      const row = screen.getByRole("option", { name });
+      expect(row.querySelector(".tl-avatar-ring")!.closest(".opacity-50")).toBeNull();
+      expect(nameIn(row, name)).toHaveClass("block", "truncate", "text-[15px]", "text-[var(--card-title)]");
+      expect(nameIn(row, name)).not.toHaveClass("text-[var(--card-text)]");
     }
-    expect(screen.getByRole("option", { name: "琴音" }).querySelector("[class*='bg-[var(--tl-pink)]']")).not.toBeNull();
+  });
+
+  it("marks the chosen VTuber with a check of 26 px", async () => {
+    renderPicker({ selectedChannelId: "channel-kotone" });
+    await userEvent.click(trigger());
+
+    const row = screen.getByRole("option", { name: "琴音" });
+    expect(row).toHaveAttribute("aria-selected", "true");
+    const check = row.querySelector("svg.lucide-check")!.parentElement!;
+    expect(check).toHaveClass("h-[26px]", "w-[26px]");
+    expect(check).toHaveAttribute("aria-hidden", "true");
+    // Nobody else has one: the line of the row that is chosen is the ink's (look-css.test.ts).
+    expect(screen.getAllByRole("option").filter((option) => option.querySelector("svg.lucide-check"))).toEqual([row]);
+  });
+
+  it("heads each company with its sticker, how many, and a line", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const company = within(dialog()).getByRole("group", { name: "辰光企劃" });
+    const heading = company.firstElementChild as HTMLElement;
+    // The group tells a screen reader its name, and the heading is for the eye alone.
+    expect(heading).toHaveAttribute("aria-hidden", "true");
+    expect(heading).toHaveClass("flex", "items-center", "gap-2", "px-1", "pt-2.5", "pb-1");
+    expect(heading.children).toHaveLength(3);
+    const [sticker, count, line] = [...heading.children] as [HTMLElement, HTMLElement, HTMLElement];
+    // The timeline's own sticker. A name wider than the list is cut with an ellipsis and does not wrap, so that the list never scrolls sideways.
+    expect(sticker).toHaveClass("tl-sticker", "min-w-0", "truncate");
+    expect(sticker.textContent).toBe("辰光企劃");
+    // How many, 12.5 px and quiet, with its number in Nunito.
+    expect(count).toHaveClass("flex-none", "text-[12.5px]", "text-[var(--tl-muted)]");
+    expect(count.textContent).toBe("2 位");
+    expect([...count.querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["2"]);
+    // And the line, which runs on to the end of the row.
+    expect(line).toHaveClass("h-[1.5px]", "min-w-3", "flex-1", "bg-[var(--tl-line)]");
+    // The rows come after it, in the group.
+    expect(within(company).getAllByRole("option").length).toBe(2);
+  });
+
+  it("puts 6 px between the rows, in the list and in each of its sections", async () => {
+    // Only 辰光企劃 is offered, so Fenu has no company's section to be in: three sections, the first row's, the company's, and the one with no heading.
+    renderPicker({ groups: groups.slice(0, 1) });
+    await userEvent.click(trigger());
+
+    const list = within(dialog()).getByRole("listbox", { name: "VTuber" });
+    expect(list).toHaveClass("flex", "flex-col", "gap-1.5");
+    expect(list.children).toHaveLength(3);
+    for (const section of list.children) expect(section).toHaveClass("flex", "flex-col", "gap-1.5");
+  });
+
+  it("opens on every VTuber, with the faces of who is live, how many, and how many are live", async () => {
+    renderPicker({ liveFaces: [faceOf("channel-kotone")] }, { "channel-kotone": VIVID });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    // A white card with the card's block (`tl-card-raised`), and more room than a VTuber's row at its sides and above and below.
+    expect(all).toHaveClass("tl-card", "tl-card-plain", "tl-card-raised", "picker-row", "min-h-[60px]", "gap-2.5", "py-2", "pr-3.5", "pl-3");
+    expect(all).not.toHaveClass("tl-card-live");
+    // The faces of the button, bigger: 26 px of picture, which is 30 across with the ring that `.tl-face` draws, in the base of their VTuber, one over the other from the left.
+    const faces = [...all.querySelectorAll<HTMLElement>(".tl-face")];
+    expect(faces).toHaveLength(1);
+    expect(faces[0]).toHaveClass("flex");
+    expect(faces[0]).not.toHaveClass("hidden");
+    expect(faces[0]!.style.getPropertyValue("--recap-base")).toBe(VIVID.base);
+    expect((faces[0]!.firstElementChild as HTMLElement).style.width).toBe("26px");
+    expect(faces[0]!.querySelector("img")).toHaveAttribute("src", "https://example.test/channel-kotone.png");
+    expect(faces[0]!.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(all.querySelector("svg.lucide-users")).toBeNull();
+    // The button's own face is the 22 px that it always was.
+    expect((trigger().querySelector<HTMLElement>(".tl-face")!.firstElementChild as HTMLElement).style.width).toBe("22px");
+    // How many, and how many of them are live, in one line with the digits in Nunito.
+    expect(lineOf(all).textContent).toBe("3 位 · 1 位直播中");
+    expect([...lineOf(all).querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["3", "1"]);
+  });
+
+  it("opens on the person icon and the count alone when nobody is live", async () => {
+    // Nobody is live in the statuses, and there are no faces to draw: the disc of the row, and only how many there are. The disc is 38 px, the size of an avatar's picture, and has none of the 3.5 px round it that the
+    // ring of an avatar takes: it has no ring, and with that room the row would be 64 px high here and 60 px when somebody is live, so that it would jump when the last stream ends.
+    renderPicker({ liveFaces: [], statuses: new Map<string, ChannelStatus>([["channel-fenu", { live: false, nextStart: "2026-09-27T12:00:00Z" }]]) });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    const disc = all.querySelector("svg.lucide-users")!.parentElement!;
+    expect(disc).toHaveClass("grid", "h-[38px]", "w-[38px]");
+    expect(disc).not.toHaveClass("m-[3.5px]");
+    expect(all.querySelector(".tl-face")).toBeNull();
+    expect(lineOf(all).textContent).toBe("3 位");
+    expect(all).toHaveAccessibleDescription("3 位");
+  });
+
+  it("counts who is live from the statuses of the list, and not from the faces it is given", async () => {
+    // The page gives at most three faces however many are live (`MAX_FACES`), so the count cannot be read from them: here two VTubers of the list are live and the page gives one face, and the row says two.
+    const bothLive = new Map<string, ChannelStatus>([
+      ["channel-kotone", { live: true, nextStart: null }],
+      ["channel-fenu", { live: true, nextStart: null }],
+    ]);
+    renderPicker({ liveFaces: [faceOf("channel-kotone")], statuses: bothLive });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    expect(all.querySelectorAll(".tl-face")).toHaveLength(1);
+    expect(all.querySelector("svg.lucide-users")).toBeNull();
+    expect(lineOf(all).textContent).toBe("3 位 · 2 位直播中");
+  });
+
+  it("names a chosen company's members on the first row", async () => {
+    // Fenu is live too, but is not in the list (`matches` is false), and the number of live VTubers is of those who are in it, as the number of VTubers is.
+    const bothLive = new Map<string, ChannelStatus>([
+      ["channel-kotone", { live: true, nextStart: null }],
+      ["channel-fenu", { live: true, nextStart: null }],
+    ]);
+    renderPicker({ selectedGroup: "辰光企劃", vtubers: [kotone, velora, { ...fenu, matches: false }], statuses: bothLive });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "辰光企劃 全部成員" });
+    expect(lineOf(all).textContent).toBe("2 位 · 1 位直播中");
+  });
+
+  it("draws a company that the search finds as a white card with a building", async () => {
+    renderPicker({ query: "辰光" });
+    await userEvent.click(trigger());
+
+    const company = screen.getByRole("option", { name: "辰光企劃" });
+    expect(company).toHaveClass("tl-card", "tl-card-plain", "picker-row", "min-h-[60px]", "gap-2.5", "py-1.5", "pr-3", "pl-2");
+    for (const other of ["tl-card-live", "tl-card-raised"]) expect(company).not.toHaveClass(other);
+    // The building stands in a box of the avatar's size, which has the room that the ring of an avatar takes round it.
+    const box = company.querySelector("svg.lucide-building-2")!.parentElement!;
+    expect(box).toHaveClass("h-[38px]", "w-[38px]", "m-[3.5px]", "grid", "place-items-center");
+    expect(box).toHaveAttribute("aria-hidden", "true");
+    expect(lineOf(company)).toHaveTextContent("團體 · 2 位");
+    expect(company).toHaveAccessibleDescription("團體 · 2 位");
+  });
+
+  it("leaves the gap of a row's ring to the row's card", async () => {
+    renderPicker({}, { "channel-kotone": VIVID });
+    await userEvent.click(trigger());
+
+    // A clear gap would show the line of the ring through it, so the gap is the colour of what is under the avatar, which is the card (`.tl-card.picker-row`, look-css.test.ts): the same on a row that is under the
+    // pointer, which does not change its colour here, and no row takes a well.
+    const noneOf = () => {
+      for (const row of screen.getAllByRole("option")) expect(row.className).not.toMatch(/--ring-gap|--tl-well/);
+    };
+    noneOf();
+    await userEvent.hover(screen.getByRole("option", { name: "琴音" }));
+    noneOf();
+    // The button's well is the colour that a chosen VTuber's face stands on there, and keeps its own gap.
+    expect(trigger().parentElement).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
   });
 });
 
@@ -1220,12 +1445,10 @@ describe("the ring of a focused control", () => {
   const code = (file: string) => readFileSync(join(FOLDER, file), "utf8")
     .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ""));
   /**
-   * What may still fade, by file: the row of the picker's list. It is no focus target, since the rows of a listbox are walked with the arrow keys from the search box,
-   * which keeps the focus (`aria-activedescendant`), and nothing is drawn round a row but its well.
+   * What may still fade, by file, as the line of the file that has it: nothing. The one allowance was the row of the picker's list, which faded its well in; it is a card now, with no
+   * transition at all, and the rows are no focus target (the last test), so the record is empty. It stays for an allowance that a control may need, which the last test then holds to a line that is still there.
    */
-  const KEPT: Record<string, string> = {
-    "VTuberPicker.tsx": '"flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[14px] px-2 py-1 transition-colors"',
-  };
+  const KEPT: Record<string, string> = {};
 
   it("reads the components of the page, and not the recap's own", () => {
     expect(files.length).toBeGreaterThan(25);
@@ -1240,7 +1463,7 @@ describe("the ring of a focused control", () => {
     expect(found).toEqual([]);
   });
 
-  it("allows only the row that it names, which is no focus target, so that an allowance that no longer applies is taken out", async () => {
+  it("allows nothing to fade, and keeps the rows of the list out of the focus order", async () => {
     for (const [file, kept] of Object.entries(KEPT)) {
       expect(files, file).toContain(file);
       expect(code(file), file).toContain(kept);
@@ -1250,7 +1473,9 @@ describe("the ring of a focused control", () => {
     const rows = screen.getAllByRole("option");
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
+      // A row is walked with the arrow keys from the search box, which keeps the focus (`aria-activedescendant`), and it fades nothing: a card has no transition (a hover tints it at once).
       expect(row.matches("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]"), row.textContent ?? "").toBe(false);
+      expect(row.className, row.textContent ?? "").not.toMatch(/\btransition/);
     }
   });
 });

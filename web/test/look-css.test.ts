@@ -849,6 +849,31 @@ describe("the picker's panel, in globals.css", () => {
   });
 });
 
+// The rows of the picker's list (picker redesign §5.7 to §5.9): cards, which read the card's five roles as the cards of the timeline do. A VTuber who is live is `.tl-card-live`, in their own colours; everybody else, and the
+// company that a search finds, is `.tl-card-plain`, in the colours of the page; and the first row has the card's block besides (`.tl-card-raised`). What the component says of them is layout and these names (controls.test.tsx).
+describe("the rows of the picker's list, in globals.css", () => {
+  // A row is a smaller card than the timeline's, and the one rule says how: two classes are the more specific of the two, so that it wins over `.tl-card`'s 18 px and 4 px from wherever it stands in the file. The gap of
+  // the ring of its avatar is the colour of the card, which the rule says on the row itself and not in a utility. In dark `html.dark .tl-card` says the same gap, and the two agree.
+  it("draws a row of the picker as a card of 16 px with a block of 3 px, its avatar's ring gapped in the row's colour", () => {
+    expect(declarationsOf(".tl-card.picker-row")).toBe("--ring-gap: var(--card-bg); border-radius: 16px; box-shadow: 3px 3px 0 var(--card-shadow);");
+    expect(propertyOf(".tl-card.picker-row", "--ring-gap")).toBe(customPropertiesOf("html.dark .tl-card")["--ring-gap"]);
+  });
+
+  // A row that is not live takes the page's own tokens, and not `.tl-card-past`, whose dark rule on a VTuber's page is a mix of their deep and ink. The tokens have a dark value of their own (and, on a VTuber's page,
+  // a value that is theirs), so the roles need no dark rule, and the first row's block is the card's own block, which is the one token more.
+  it("gives a row that is not live the page's card, line and words, with no block, and the first row the card's block", () => {
+    expect(customPropertiesOf(".tl-card-plain")).toEqual(card("var(--tl-card)", "var(--tl-line)", "transparent", "var(--tl-fg)", "var(--tl-muted)"));
+    expect(customPropertiesOf(".tl-card-plain.tl-card-raised")).toEqual({ "--card-shadow": "var(--tl-card-shadow)" });
+    // Two classes are the more specific, so the block is the first row's from wherever the rule stands, over the clear shadow of the one class.
+    expect(declarationsOf(".tl-card-plain.tl-card-raised")).toBe("--card-shadow: var(--tl-card-shadow);");
+    expect(GLOBALS_CSS).not.toMatch(/html\.dark[^{]*\.tl-card-(?:plain|raised)/);
+  });
+
+  it("outlines a chosen row in the ink", () => {
+    expect(declarationsOf('.tl-card.picker-row[aria-selected="true"]')).toBe("border-color: var(--tl-fg);");
+  });
+});
+
 // The text of the notes and the buttons, which is the page's ink or its quiet colour on a card, on a well, on the paper, or on a filled control, in each of the four looks and
 // for the palette of every route. The palette checks measure a palette's own colours on its own light, soft and ink; this measures the colours that the look makes of them
 // where the notes and the buttons put them. `--tl-muted` on `--tl-card` is the one that a note is read in, and on the paper the one that the words under history are.

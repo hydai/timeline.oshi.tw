@@ -1042,6 +1042,37 @@ html.dark .tl-card-big {
   --card-text: var(--recap-soft);
 }
 
+/* The rows of the picker's list (picker redesign §5.7 to §5.9) are cards, and read the same five roles: a VTuber who is on air is `.tl-card-live`, in their own colours as a stream on air is, and the rest are
+   `.tl-card-plain` below. A row is a smaller card than the timeline's: corners of 16 px and a block of 3 px, which is all that `.tl-card.picker-row` says over `.tl-card`. Two classes are the more specific of the two,
+   so it wins from wherever it stands in the file. The gap of the ring of the avatar in a row is the card's own colour, so that the line of the ring is not seen through it: `html.dark .tl-card` says the same
+   gap, so that the two agree in dark. */
+.tl-card.picker-row {
+  --ring-gap: var(--card-bg);
+  border-radius: 16px;
+  box-shadow: 3px 3px 0 var(--card-shadow);
+}
+
+/* A row that is not on air, and the company that a search finds (§5.9, §5.10): white, in the page's own colours, with the line of the look round it and no block, which is a shadow that is clear. It takes the tokens
+   of the page and not the roles of a past card, whose dark rule on a VTuber's page is a mix of their deep and their ink: the card of that page is their ink in dark, which is what §5.12 asks for, and in the
+   house look the two are the same colours. Each token has a dark value of its own, so these roles need no dark rule. The first row, 「全部 VTuber」 (§5.7), is the same card with the block of the look's card; two
+   classes are the more specific of the two, so its block wins over the clear one. */
+.tl-card-plain {
+  --card-bg: var(--tl-card);
+  --card-border: var(--tl-line);
+  --card-shadow: transparent;
+  --card-title: var(--tl-fg);
+  --card-text: var(--tl-muted);
+}
+
+.tl-card-plain.tl-card-raised {
+  --card-shadow: var(--tl-card-shadow);
+}
+
+/* The row that is chosen (§5.7, §5.9) has the ink for its line, and a check at its right. The border is the card's own (`1.5px solid var(--card-border)`), of which this changes the colour only. */
+.tl-card.picker-row[aria-selected="true"] {
+  border-color: var(--tl-fg);
+}
+
 /* An avatar on a card, ringed: the gap and the line of the ring are shadows, so that the ring has no room of its own, and the margin is the room that it
    takes. The card says the colours of the ring (`--ring-gap`, `--ring-line`). */
 .tl-avatar-ring {

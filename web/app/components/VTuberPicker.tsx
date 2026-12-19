@@ -13,7 +13,9 @@ import type { LiveFace } from "@/lib/sections";
 import ChannelAvatar from "./ChannelAvatar";
 import { useChannelPalette } from "./LooksContext";
 import NumberText from "./NumberText";
+import { paletteVars } from "./recap/surfaces";
 import { PILL } from "./recipes";
+import { LiveTag } from "./StreamCard";
 import { usePopover } from "./usePopover";
 
 export interface VTuberPickerProps {
@@ -184,21 +186,21 @@ function GroupChip({ id, label, count, active, onSelect }: {
 type Status = { text: string; tone: "live" | "upcoming" | "neutral" };
 
 /**
- * A VTuber on the button of the picker as a face: 22 px of picture inside a ring of 2 px in their base (`.tl-face`), which the face carries on itself
- * as `--recap-base`, as a bead of the rail does.
+ * A VTuber as a face: `size` px of picture inside a ring of 2 px in their base (`.tl-face`), which the face carries on itself as `--recap-base`, as a bead of the rail does. On the
+ * button of the picker it is 22 px, and 26 px on the first row of the list, where the faces are 30 across with their rings.
  */
-function Face({ channelId, name, avatar, display }: { channelId: string; name: string; avatar: string | null; display: string }) {
+function Face({ channelId, name, avatar, display, size = 22 }: { channelId: string; name: string; avatar: string | null; display: string; size?: number }) {
   const palette = useChannelPalette(channelId);
   return (
     <span className={`tl-face flex-none ${display}`} style={{ "--recap-base": palette.base } as CSSProperties}>
-      <ChannelAvatar src={avatar} name={name} size={22} />
+      <ChannelAvatar src={avatar} name={name} size={size} />
     </span>
   );
 }
 
 /**
  * An avatar ringed in the base of its VTuber (`.tl-avatar-ring`, as on a card). The line of the ring is theirs. The gap between the ring and the avatar is
- * the colour that the avatar stands on, `--ring-gap`, which the row or the button that has the avatar says: a clear gap would show the line through it.
+ * the colour that the avatar stands on, `--ring-gap`, which the card of a row says (`.tl-card.picker-row`) or the well of the button: a clear gap would show the line through it.
  */
 function RingedAvatar({ channelId, src, name, size }: { channelId: string; src: string | null; name: string; size: number }) {
   const palette = useChannelPalette(channelId);
@@ -209,14 +211,26 @@ function RingedAvatar({ channelId, src, name, size }: { channelId: string; src: 
   );
 }
 
-function OptionRow({ id, label, status, secondary, avatar, selected, active, muted, onSelect, onHover }: {
+/**
+ * The classes of a row by its look, which are the name of the card that it is (globals.css) and the room that it takes: `plain` is white, in the colours of the page; `live` is in the colours of a VTuber who is on air, which
+ * the row carries; and `all` is the first row, which is white with the card's block (`tl-card-raised`) and has a little more room.
+ */
+const ROW_LOOKS = {
+  plain: "tl-card-plain gap-2.5 py-1.5 pr-3 pl-2",
+  live: "tl-card-live gap-2.5 py-1.5 pr-3 pl-2",
+  all: "tl-card-plain tl-card-raised gap-2.5 py-2 pr-3.5 pl-3",
+};
+
+function OptionRow({ id, look, style, label, status, secondary, avatar, selected, muted, onSelect, onHover }: {
   id: string;
+  look: keyof typeof ROW_LOOKS;
+  /** The palette of a VTuber who is live, as the `--recap-*` that `.tl-card-live` reads its colours from. */
+  style?: CSSProperties;
   label: string;
   status: Status | null;
   secondary: string | null;
   avatar: ReactNode;
   selected: boolean;
-  active: boolean;
   muted: boolean;
   onSelect: () => void;
   onHover: () => void;
@@ -234,35 +248,62 @@ function OptionRow({ id, label, status, secondary, avatar, selected, active, mut
       aria-describedby={descriptionId}
       onClick={onSelect}
       onMouseMove={onHover}
-      className={[
-        "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[14px] px-2 py-1 transition-colors",
-        // The row under the pointer or the key cursor is a well; the gap of a ring on it is the colour of the well, and on the others the colour of the panel.
-        active ? "bg-[var(--tl-well)] [--ring-gap:var(--tl-well)]" : "[--ring-gap:var(--tl-card)]",
-      ].join(" ")}
+      style={style}
+      // A row is a card (`.tl-card`; `.picker-row` is its smaller radius and block, and the kind of card is `look`'s). Its colour, border, radius and shadow are rules in globals.css that no layer holds, which a utility here would lose
+      // to, so the classes are its layout. It has no transition and no focus: the arrow keys walk it from the search box, which keeps the focus (`aria-activedescendant`).
+      className={`picker-row tl-card flex min-h-[60px] cursor-pointer items-center ${ROW_LOOKS[look]}`}
     >
       <span className={`flex flex-none ${muted ? "opacity-50" : ""}`}>{avatar}</span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[15px] ${muted ? "text-[var(--tl-muted)]" : "text-[var(--tl-fg)]"}`}>{label}</span>
+        {/* The name is in the card's title colour, and in its other text when the VTuber has nothing of the type that is chosen: the dimmer of the two, in a live row as in a white one. */}
+        <span className={`block truncate text-[15px] ${muted ? "text-[var(--card-text)]" : "text-[var(--card-title)]"}`}>{label}</span>
         {descriptionId && <span id={descriptionId} className="sr-only">{description}</span>}
         {(status || secondary) && (
-          <span className="flex min-w-0 items-center gap-1 text-[12px] text-[var(--tl-muted)]" aria-hidden>
-            {/* What is live is said with a dot in the site's pink, which is a shape, and with words in the text's colour: the pink is too light for small text. */}
-            {status?.tone === "live" && (
-              <span className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--tl-pink)] motion-safe:animate-pulse" />
-            )}
+          <span className="flex min-w-0 items-center gap-1 text-[12.5px] text-[var(--card-text)]" aria-hidden>
+            {/* What is live is said with the timeline's LIVE sticker, in the line, and not with words: the sticker's text is on the VTuber's base, which is what it is checked on. */}
+            {status?.tone === "live" && <LiveTag />}
             {status?.tone === "upcoming" && <CalendarClock size={12} strokeWidth={2.4} className="flex-none" />}
-            {status && <NumberText text={status.text} className={`truncate ${status.tone === "live" ? "text-[var(--tl-fg)]" : ""}`} />}
+            {status && status.tone !== "live" && <NumberText text={status.text} className="truncate" />}
             {status && secondary && <span>·</span>}
             {secondary && <NumberText text={secondary} className="truncate" />}
           </span>
         )}
       </span>
       {selected && (
-        <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
+        <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
           <Check size={14} strokeWidth={2.8} />
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * A VTuber's row: a white card, or while they are live a card in their own colours, which it takes from the palette that the build listed for them as the cards of the timeline do (`paletteVars`).
+ * The avatar is 38 px, ringed in their base. A white row carries none of the palette: it is the page's colours.
+ */
+function VTuberOption({ vtuber, status, secondary, ...row }: {
+  vtuber: VTuberChoice;
+  status: Status | null;
+  secondary: string | null;
+  id: string;
+  selected: boolean;
+  onSelect: () => void;
+  onHover: () => void;
+}) {
+  const palette = useChannelPalette(vtuber.channelId);
+  const live = status?.tone === "live";
+  return (
+    <OptionRow
+      {...row}
+      look={live ? "live" : "plain"}
+      style={live ? (paletteVars(palette) as CSSProperties) : undefined}
+      label={vtuber.name}
+      status={status}
+      secondary={secondary}
+      avatar={<RingedAvatar channelId={vtuber.channelId} src={vtuber.avatar} name={vtuber.name} size={38} />}
+      muted={vtuber.itemCount === 0}
+    />
   );
 }
 
@@ -657,27 +698,37 @@ export default function VTuberPicker({
                   )}
                 </div>
               )}
-              <div id={listId} role="listbox" aria-label="VTuber">
+              {/* The rows are 6 px apart, in the list and in each of its sections (`gap-1.5`). */}
+              <div id={listId} role="listbox" aria-label="VTuber" className="flex flex-col gap-1.5">
                 {sections.map((section) => {
                   const rows = section.options.map((option) => {
                     const index = options.indexOf(option);
                     const shared = {
                       id: optionId(option),
                       selected: isSelected(option),
-                      active: index === active,
                       onSelect: () => choose(option),
                       onHover: () => setActiveIndex(index),
                     };
                     if (option.type === "all") {
+                      // Only those who are in the list are counted, the live ones as well: the page gives at most three faces however many are live, so the number is read from the statuses and not from them.
+                      const liveListed = listed.filter((vtuber) => statuses.get(vtuber.channelId)?.live).length;
                       return (
                         <OptionRow
                           key="all"
                           {...shared}
+                          look="all"
                           label={selectedGroup ? `${groupName} 全部成員` : "全部 VTuber"}
                           status={null}
-                          secondary={`${selectedGroup ? listed.length : memberTotalCount} 位`}
-                          avatar={(
-                            <span className="m-[3.5px] grid h-9 w-9 place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
+                          secondary={`${selectedGroup ? listed.length : memberTotalCount} 位${liveListed > 0 ? ` · ${liveListed} 位直播中` : ""}`}
+                          avatar={liveFaces.length > 0 ? (
+                            // The faces of the button, at 26 px, all of them shown whatever the width: the row has the room that the button does not.
+                            <span className="flex flex-none items-center" aria-hidden>
+                              {liveFaces.slice(0, MAX_FACES).map((face) => <Face key={face.channelId} {...face} size={26} display="flex" />)}
+                            </span>
+                          ) : (
+                            // No margin, unlike the avatars' and the company's box: the 3.5 px round those is the room of a ring, which this disc has none of. With it the row would be 64 px high while nobody is live and 60 px
+                            // when somebody is (the faces are 30 across), and would jump when the last stream ends. Without it the row is 60 px either way (`min-h-[60px]`), and the disc's centre lines up with the avatars' to half a pixel.
+                            <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
                               <Users size={16} strokeWidth={2.4} />
                             </span>
                           )}
@@ -690,11 +741,12 @@ export default function VTuberPicker({
                         <OptionRow
                           key={`group-${option.group.value}`}
                           {...shared}
+                          look="plain"
                           label={option.group.name}
                           status={{ tone: "neutral", text: `團體 · ${option.group.size} 位` }}
                           secondary={null}
                           avatar={(
-                            <span className="m-[3.5px] grid h-9 w-9 place-items-center rounded-xl border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] text-[var(--tl-fg)]" aria-hidden>
+                            <span className="m-[3.5px] grid h-[38px] w-[38px] place-items-center rounded-xl border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-well)] text-[var(--tl-fg)]" aria-hidden>
                               <Building2 size={16} strokeWidth={2.2} />
                             </span>
                           )}
@@ -703,30 +755,29 @@ export default function VTuberPicker({
                       );
                     }
                     const { vtuber } = option;
-                    const status = describeChannelStatus(statuses.get(vtuber.channelId), nowMs);
-                    const muted = vtuber.itemCount === 0;
                     return (
-                      <OptionRow
+                      <VTuberOption
                         key={vtuber.channelId}
                         {...shared}
-                        label={vtuber.name}
-                        status={status}
+                        vtuber={vtuber}
+                        status={describeChannelStatus(statuses.get(vtuber.channelId), nowMs)}
                         secondary={searching ? companyOf(vtuber) : null}
-                        avatar={<RingedAvatar channelId={vtuber.channelId} src={vtuber.avatar} name={vtuber.name} size={36} />}
-                        muted={muted}
                       />
                     );
                   });
                   return section.label ? (
-                    <div key={section.key} role="group" aria-label={section.label}>
-                      <div className="px-2.5 pb-1 pt-3 text-[12px] text-[var(--tl-muted)]" aria-hidden>
-                        {section.label}
-                        <NumberText text={`${section.options.length} 位`} className="ml-1.5" />
+                    <div key={section.key} role="group" aria-label={section.label} className="flex flex-col gap-1.5">
+                      {/* The company's sticker (the timeline's, as the rail's days have it), how many, and a line that runs on to the end of the row. A name wider than the list is cut and does not wrap, so that the list
+                          never scrolls sideways. The group says its name to a screen reader, so this is for the eye alone. */}
+                      <div className="flex items-center gap-2 px-1 pt-2.5 pb-1" aria-hidden>
+                        <span className="tl-sticker min-w-0 truncate">{section.label}</span>
+                        <NumberText text={`${section.options.length} 位`} className="flex-none text-[12.5px] text-[var(--tl-muted)]" />
+                        <span className="h-[1.5px] min-w-3 flex-1 bg-[var(--tl-line)]" />
                       </div>
                       {rows}
                     </div>
                   ) : (
-                    <div key={section.key}>{rows}</div>
+                    <div key={section.key} className="flex flex-col gap-1.5">{rows}</div>
                   );
                 })}
               </div>
