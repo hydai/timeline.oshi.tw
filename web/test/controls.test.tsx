@@ -460,6 +460,98 @@ describe("VTuberPicker", () => {
     expect(kotoneOption.querySelector("img")).not.toBeInTheDocument();
     expect(within(kotoneOption).getByText("琴")).toBeInTheDocument();
   });
+
+  // The picker is in the home page's filter bar and in the recap hub's, and each bar says how much room it gives: the root keeps `relative min-w-0`, and takes the rest from the page.
+  it("takes the room that the page gives it", () => {
+    const { props, rerender } = renderPicker();
+    const root = () => trigger().closest(".relative")!;
+
+    // By default it is the home page's: it shares its row, and it is 260 px wide from 768 px and 320 px from 1024.
+    expect(root()).toHaveClass("relative", "min-w-0", "flex-1", "md:max-w-[320px]", "md:flex-none", "md:basis-[260px]", "lg:basis-[320px]");
+
+    rerender(<VTuberPicker {...props} className="w-full md:w-auto md:flex-[1_1_260px]" />);
+    expect(root()).toHaveClass("relative", "min-w-0", "w-full", "md:w-auto", "md:flex-[1_1_260px]");
+    // What the page gives takes the place of the home page's room, and does not add to it.
+    for (const homes of ["flex-1", "md:max-w-[320px]", "md:flex-none", "md:basis-[260px]", "lg:basis-[320px]"]) {
+      expect(root()).not.toHaveClass(homes);
+    }
+  });
+
+  // A page that knows no company offers none (`groups: []`), as the recap hub does when it has no snapshot to say who is of which: the home page always offers 個人勢.
+  it("lists everybody in one section with no heading when no company is known", async () => {
+    renderPicker({ groups: [], vtubers: [kotone, velora, fenu].map((vtuber) => ({ ...vtuber, group: null })) });
+    await userEvent.click(trigger());
+
+    expect(within(dialog()).queryByRole("group", { name: "所屬團體" })).not.toBeInTheDocument();
+    const list = within(dialog()).getByRole("listbox", { name: "VTuber" });
+    expect(within(list).queryAllByRole("group")).toEqual([]);
+    // Live first, and then by name as zh-TW sets it.
+    expect(within(list).getAllByRole("option").map((option) => option.getAttribute("aria-label")))
+      .toEqual(["全部 VTuber", "琴音", "霧Velora", "Fenu"]);
+  });
+
+  it("lists a VTuber whose company is not offered after the companies, with no heading", async () => {
+    // Only 辰光企劃 is offered, so Fenu, who is of no company, has no company's section to be in.
+    renderPicker({ groups: groups.slice(0, 1) });
+    await userEvent.click(trigger());
+
+    const list = within(dialog()).getByRole("listbox", { name: "VTuber" });
+    expect(within(list).getAllByRole("group")).toHaveLength(1);
+    const company = within(list).getByRole("group", { name: "辰光企劃" });
+    expect(within(company).getAllByRole("option").map((option) => option.getAttribute("aria-label"))).toEqual(["琴音", "霧Velora"]);
+    const last = within(list).getAllByRole("option").at(-1)!;
+    expect(last).toHaveAttribute("aria-label", "Fenu");
+    expect(last.closest("[role=group]")).toBeNull();
+  });
+
+  it("leaves that section out when every VTuber's company is offered, as it is on the home page", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // The first row and a group for each company that has someone in it: no section is left empty after them.
+    const sections = [...within(dialog()).getByRole("listbox", { name: "VTuber" }).children];
+    expect(sections.length).toBeGreaterThan(1);
+    for (const section of sections) expect(section.querySelector("[role=option]")).not.toBeNull();
+  });
+
+  it("puts the live ones of that section first, and the rest in name order", async () => {
+    // Given out of order, with Fenu the one who is live: as given 霧Velora would come first, and by name alone 琴音 would.
+    const fenuLive = new Map<string, ChannelStatus>([["channel-fenu", { live: true, nextStart: null }]]);
+    renderPicker({ groups: [], statuses: fenuLive, vtubers: [velora, kotone, fenu] });
+    await userEvent.click(trigger());
+
+    expect(within(dialog()).getAllByRole("option").map((option) => option.getAttribute("aria-label")))
+      .toEqual(["全部 VTuber", "Fenu", "琴音", "霧Velora"]);
+  });
+
+  it("names no company in its results when none is known", async () => {
+    // The VTubers still carry a company here, and the picker says none: with no company offered, none is known.
+    renderPicker({ groups: [], query: "e" });
+    await userEvent.click(trigger());
+
+    const options = within(dialog()).getAllByRole("option");
+    expect(options).toHaveLength(3);
+    for (const option of options) expect(option).not.toHaveAccessibleDescription(/個人勢|辰光企劃/);
+    expect(screen.getByRole("option", { name: "琴音" })).toHaveAccessibleDescription("直播中");
+  });
+
+  it("names a chosen VTuber's company on its button only when a company is offered", () => {
+    const { props, rerender } = renderPicker({ selectedChannelId: "channel-kotone" });
+    expect(trigger()).toHaveTextContent("辰光企劃");
+
+    rerender(<VTuberPicker {...props} groups={[]} />);
+    expect(trigger()).toHaveTextContent("琴音");
+    expect(trigger()).not.toHaveTextContent("辰光企劃");
+  });
+
+  // The page gives a control that a key scrolls into view 8 px of room, and leaves out what is in a `.tl-bar`: the home page's bar sticks and is always in view. The hub's bar does not stick, so there
+  // these two stop at the edge of the screen with their ring cut off, and they keep the room themselves.
+  it("keeps its button and its clear button clear of the screen's edge when a key brings them into view", () => {
+    renderPicker({ query: "琴" });
+
+    expect(trigger()).toHaveClass("scroll-my-2");
+    expect(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" })).toHaveClass("scroll-my-2");
+  });
 });
 
 describe("the button of the VTuber picker", () => {

@@ -30,6 +30,11 @@ export interface VTuberPickerProps {
   nowMs: number;
   /** Who is live, the latest start first: the faces on the button while nobody in particular is chosen. */
   liveFaces: LiveFace[];
+  /**
+   * The room that the picker takes in the bar of the page that holds it: the classes that size its root, which keeps `relative min-w-0` whatever they are. They are the home page's
+   * (`HOME_ROOM`) unless the page gives its own, which take their place and do not add to them.
+   */
+  className?: string;
 }
 
 type Option =
@@ -50,6 +55,12 @@ interface Section {
  * sheet's top corners only (`.tl-sheet`), which a test holds to this text.
  */
 export const SHEET_MEDIA = "(max-width: 639.98px), (max-height: 559.98px)";
+
+/**
+ * The room of the root when the page gives none, which is what the home page's filter bar gives the picker. On one row (from 768 px) the button is 260 px wide, and 320 px from 1024: the types are
+ * 44 px high and wider now, and with 340 px they would run into the share button.
+ */
+const HOME_ROOM = "flex-1 md:max-w-[320px] md:flex-none md:basis-[260px] lg:basis-[320px]";
 
 /** How many faces the button shows: of those who are live, or of the members of a chosen company. */
 export const MAX_FACES = 3;
@@ -99,7 +110,9 @@ function byActivity(statuses: Map<string, ChannelStatus>) {
 /**
  * Browsing reads company by company, live members first and the rest in a stable order,
  * so a face is where it was last time; searching collapses that into one list, most
- * relevant first, led by any company whose name was typed.
+ * relevant first, led by any company whose name was typed. A VTuber whose company is not
+ * among the groups is no company's: they come after the companies in a section with no
+ * heading, which holds everybody when there are no groups at all.
  */
 function buildSections(
   vtubers: VTuberChoice[],
@@ -125,7 +138,7 @@ function buildSections(
     const key = vtuber.group ?? UNGROUPED_FILTER_VALUE;
     members.set(key, [...(members.get(key) ?? []), vtuber]);
   }
-  return [
+  const sections: Section[] = [
     everyone,
     ...groups
       .filter((group) => members.has(group.value))
@@ -135,6 +148,10 @@ function buildSections(
         options: toOptions(members.get(group.value)!.sort(liveFirst(statuses))),
       })),
   ];
+  const offered = new Set(groups.map((group) => group.value));
+  const others = vtubers.filter((vtuber) => !offered.has(vtuber.group ?? UNGROUPED_FILTER_VALUE));
+  if (others.length > 0) sections.push({ key: "others", label: null, options: toOptions(others.sort(liveFirst(statuses))) });
+  return sections;
 }
 
 function GroupChip({ id, label, count, active, onSelect }: {
@@ -267,6 +284,7 @@ export default function VTuberPicker({
   statuses,
   nowMs,
   liveFaces,
+  className = HOME_ROOM,
 }: VTuberPickerProps) {
   const { open, setOpen, close, sheet, ref, panelRef, triggerRef } = usePopover<HTMLDivElement>({
     maxHeight: 560,
@@ -405,6 +423,8 @@ export default function VTuberPicker({
     ? vtubers.find((vtuber) => vtuber.channelId === selectedChannelId)
     : undefined;
   const filtered = Boolean(query || selectedGroup || selectedChannelId);
+  // A page that offers no company knows nobody's, as the recap hub without a snapshot (the home page always offers 個人勢), and then 「個人勢」 would be said of everybody: nothing is written.
+  const companyOf = (vtuber: VTuberChoice) => (groups.length > 0 ? vtuber.group ?? "個人勢" : null);
 
   // Nobody in particular chosen: the faces of those who are live, if anyone is, and then how many VTubers there are to choose from. A search leaves the
   // faces for the search icon, a chosen VTuber for their own face, and a chosen company for the faces of its members.
@@ -422,7 +442,7 @@ export default function VTuberPicker({
   if (selectedChannelId) {
     label = selectedVTuber?.name ?? "VTuber";
     if (query) narrowing = `「${query}」`;
-    else if (selectedVTuber) detail = nameDetail(selectedVTuber.group ?? "個人勢");
+    else if (selectedVTuber) detail = nameDetail(companyOf(selectedVTuber));
     leading = <RingedAvatar key={selectedChannelId} channelId={selectedChannelId} src={selectedVTuber?.avatar ?? null} name={label} size={26} />;
   } else if (query) {
     label = `「${query}」`;
@@ -441,10 +461,10 @@ export default function VTuberPicker({
   }
 
   return (
-    // On one row (from 768 px) the button is 260 px wide, and 320 px from 1024: the types are 44 px high and wider now, and with 340 px they would run into the share button.
-    <div ref={ref} className="relative min-w-0 flex-1 md:max-w-[320px] md:flex-none md:basis-[260px] lg:basis-[320px]">
+    <div ref={ref} className={`relative min-w-0 ${className}`}>
       {/* The well that the button is in: the colour of a control in a panel, and the gap of the ring of a chosen VTuber's face. */}
       <div className="flex h-11 items-center rounded-[18px] bg-[var(--tl-well)] [--ring-gap:var(--tl-well)]">
+        {/* Both buttons keep 8 px of room when a key scrolls them into view (`scroll-my-2`). The page gives that room to what a key focuses, but not to what is in a `.tl-bar`, since the home page's bar sticks and is always in view; the hub's bar does not stick. */}
         <button
           ref={triggerRef}
           type="button"
@@ -452,7 +472,7 @@ export default function VTuberPicker({
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={toggle}
-          className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[18px] px-3 text-left"
+          className="flex h-11 min-w-0 flex-1 scroll-my-2 items-center gap-2 rounded-[18px] px-3 text-left"
         >
           <span className="sr-only">VTuber 篩選：</span>
           {leading}
@@ -472,7 +492,7 @@ export default function VTuberPicker({
             aria-label="清除 VTuber 與團體篩選"
             title="清除 VTuber 與團體篩選"
             onClick={onClear}
-            className="grid h-11 w-11 flex-none place-items-center rounded-[18px] text-[var(--tl-muted)] transition-[color,background-color] hover:text-[var(--tl-fg)]"
+            className="grid h-11 w-11 flex-none scroll-my-2 place-items-center rounded-[18px] text-[var(--tl-muted)] transition-[color,background-color] hover:text-[var(--tl-fg)]"
           >
             <X size={16} strokeWidth={2.4} aria-hidden />
           </button>
@@ -555,25 +575,28 @@ export default function VTuberPicker({
                   </button>
                 )}
               </div>
-              <div role="group" aria-label="所屬團體" className="mt-2.5 flex flex-wrap gap-1.5">
-                <GroupChip
-                  id={`${baseId}-chip-all`}
-                  label="全部團體"
-                  count={memberTotalCount}
-                  active={!selectedGroup}
-                  onSelect={() => pickGroup(null)}
-                />
-                {groups.map((group, index) => (
+              {/* With no company offered there is nothing to narrow by, so no chips: not even 「全部團體」 alone. */}
+              {groups.length > 0 && (
+                <div role="group" aria-label="所屬團體" className="mt-2.5 flex flex-wrap gap-1.5">
                   <GroupChip
-                    key={group.value}
-                    id={`${baseId}-chip-${index}`}
-                    label={group.name}
-                    count={group.memberCount}
-                    active={selectedGroup === group.value}
-                    onSelect={() => pickGroup(group.value)}
+                    id={`${baseId}-chip-all`}
+                    label="全部團體"
+                    count={memberTotalCount}
+                    active={!selectedGroup}
+                    onSelect={() => pickGroup(null)}
                   />
-                ))}
-              </div>
+                  {groups.map((group, index) => (
+                    <GroupChip
+                      key={group.value}
+                      id={`${baseId}-chip-${index}`}
+                      label={group.name}
+                      count={group.memberCount}
+                      active={selectedGroup === group.value}
+                      onSelect={() => pickGroup(group.value)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             <p role="status" className="sr-only">
@@ -658,7 +681,7 @@ export default function VTuberPicker({
                         {...shared}
                         label={vtuber.name}
                         status={status}
-                        secondary={searching ? vtuber.group ?? "個人勢" : null}
+                        secondary={searching ? companyOf(vtuber) : null}
                         avatar={<RingedAvatar channelId={vtuber.channelId} src={vtuber.avatar} name={vtuber.name} size={36} />}
                         muted={muted}
                       />
