@@ -6,6 +6,7 @@ import {
   buildVTuberFilterOptions,
   channelMatchesQuery,
   filterTimeline,
+  orderGroups,
   timelineChannelId,
   UNGROUPED_FILTER_VALUE,
 } from "@/lib/filter";
@@ -221,6 +222,14 @@ describe("buildTimelineKindCounts", () => {
       milestone: 1,
     });
   });
+});
+
+describe("orderGroups", () => {
+  it("puts the companies with the most VTubers first, and those of one size by name (zh-TW: Han before Latin)", () => {
+    const sizes = new Map([["Aster Lab", 1], ["星環社", 2], ["麟閣", 1], ["辰光企劃", 4], ["Lumen Works", 2], ["蒼穹工坊", 1]]);
+    expect(orderGroups(sizes)).toEqual(["辰光企劃", "星環社", "Lumen Works", "蒼穹工坊", "麟閣", "Aster Lab"]);
+  });
+  it("orders nothing for no company", () => expect(orderGroups(new Map())).toEqual([]));
 });
 
 describe("buildTimelineFilterStats", () => {
