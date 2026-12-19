@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Building2, CalendarClock, Check, ChevronDown, Search, Users, X } from "lucide-react";
 import {
   UNGROUPED_FILTER_VALUE,
@@ -221,7 +221,7 @@ const ROW_LOOKS = {
   all: "tl-card-plain tl-card-raised gap-2.5 py-2 pr-3.5 pl-3",
 };
 
-function OptionRow({ id, look, style, label, status, secondary, avatar, selected, muted, onSelect, onHover }: {
+function OptionRow({ id, look, style, label, status, secondary, avatar, selected, cursor, muted, onSelect, onHover }: {
   id: string;
   look: keyof typeof ROW_LOOKS;
   /** The palette of a VTuber who is live, as the `--recap-*` that `.tl-card-live` reads its colours from. */
@@ -231,9 +231,11 @@ function OptionRow({ id, look, style, label, status, secondary, avatar, selected
   secondary: string | null;
   avatar: ReactNode;
   selected: boolean;
+  /** The row that the keys have reached, which is ringed: it is the one that `aria-activedescendant` points at, and only once the keyboard has been used. */
+  cursor: boolean;
   muted: boolean;
   onSelect: () => void;
-  onHover: () => void;
+  onHover: (event: MouseEvent) => void;
 }) {
   // Spelled out for screen readers in one string: the visible line runs its parts
   // together, and a dimmed row says "nothing of this type" only to the eye.
@@ -249,6 +251,8 @@ function OptionRow({ id, look, style, label, status, secondary, avatar, selected
       onClick={onSelect}
       onMouseMove={onHover}
       style={style}
+      // The browser never focuses a row, so the ring of the key cursor is asked for here: `.tl-page .picker-row[data-cursor]` draws the page's own ring (globals.css).
+      data-cursor={cursor ? "" : undefined}
       // A row is a card (`.tl-card`; `.picker-row` is its smaller radius and block, and the kind of card is `look`'s). Its colour, border, radius and shadow are rules in globals.css that no layer holds, which a utility here would lose
       // to, so the classes are its layout. It has no transition and no focus: the arrow keys walk it from the search box, which keeps the focus (`aria-activedescendant`).
       className={`picker-row tl-card flex min-h-[60px] cursor-pointer items-center ${ROW_LOOKS[look]}`}
@@ -288,8 +292,9 @@ function VTuberOption({ vtuber, status, secondary, ...row }: {
   secondary: string | null;
   id: string;
   selected: boolean;
+  cursor: boolean;
   onSelect: () => void;
-  onHover: () => void;
+  onHover: (event: MouseEvent) => void;
 }) {
   const palette = useChannelPalette(vtuber.channelId);
   const live = status?.tone === "live";
@@ -365,11 +370,23 @@ export default function VTuberPicker({
   // changes, or an arrow key is pressed — never because results refreshed underneath it.
   const [activeIndex, setActiveIndex] = useState(0);
   const active = options.length > 0 ? Math.min(activeIndex, options.length - 1) : -1;
+  // Whether the row of the cursor is ringed. It is once the keys have been used on the field: an arrow that moves the cursor, or text that changes (the cursor goes back to the first result, and the ring says whom Enter picks).
+  // It is so only where a pointer can type, since a touch screen's Enter puts the keyboard away and picks nobody, and a ring there would say what is not so. It is off when the panel opens, where the field has the focus and
+  // the cursor stands on the chosen row without anybody having asked for it; when a pointer moves over a row, which then has the cursor and the tint of a hover; and when the focus leaves the field, since Enter then presses
+  // what has the focus (a chip, the clear button, 「完成」) and picks nobody from the list.
+  // The list says so too, with `data-keyed`: a pointer that is parked over it is `:hover` on whatever row an arrow scrolls under it, and a stylesheet cannot tell that from a pointer that has moved, so the tint of a hover is for
+  // a list without the mark, and the keys' ring and the pointer's tint are never on two rows at once.
+  const [keyed, setKeyed] = useState(false);
+  // Where the last `mousemove` that the list saw was (on a row, on a company's sticker, or in the gap between two cards), so that a pointer that has not moved can be told from one that has: WebKit reports a `mousemove` to the row that
+  // an arrow has scrolled under a parked pointer, at the place where the pointer has been all along, and that is no move. The list writes the place and a row only reads it: React gives a `mousemove` to the row first, which compares it
+  // with the place of the one before, and to the list after. It is kept for as long as the picker is, and not cleared when the panel opens: the pointer does not move when the panel closes.
+  const pointerAt = useRef<{ x: number; y: number } | null>(null);
   const scrollOnOpen = useRef<string | null>(null);
   // Set when the chip that is pressed is to be brought into view: when the panel opens, and when a company is picked from the results. A chip that is pressed by hand is under the finger already.
   const revealChip = useRef(false);
   const moveTo = (index: number) => {
     setActiveIndex(index);
+    setKeyed(finePointer());
     document.getElementById(optionId(options[index]!))?.scrollIntoView({ block: "nearest" });
   };
   const search = (text: string) => {
@@ -466,6 +483,7 @@ export default function VTuberPicker({
       // Open on the current choice while browsing, and on the best match while searching.
       const index = searching ? 0 : Math.max(0, options.findIndex(isSelected));
       setActiveIndex(index);
+      setKeyed(false);
       scrollOnOpen.current = options[index] ? optionId(options[index]) : null;
       revealChip.current = true;
     }
@@ -619,6 +637,7 @@ export default function VTuberPicker({
                       // too, and a search that waited would not narrow until a word was done.
                       setDraft(event.target.value);
                       search(event.target.value);
+                      setKeyed(finePointer());
                     }}
                     onCompositionStart={() => {
                       composing.current = true;
@@ -627,6 +646,8 @@ export default function VTuberPicker({
                       composing.current = false;
                     }}
                     onKeyDown={onInputKeyDown}
+                    // The ring of the key cursor is for the keys that are in the field, so it goes when the focus does. The cursor stays where it was, and the next arrow draws the ring again.
+                    onBlur={() => setKeyed(false)}
                     // 16 px is what iOS Safari lets a field be without zooming the page when it takes the focus. Its colour and its line are utilities, since no rule of globals.css beats them but its focus,
                     // which is `.picker-search`'s: a border in the ring's colour, and no ring.
                     className="picker-search h-11 w-full min-w-0 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-card)] pl-[42px] pr-11 text-base text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
@@ -681,8 +702,9 @@ export default function VTuberPicker({
                 : ""}
             </p>
 
-            {/* 12 px of room at each side and above the first row, 10 px in a dropdown, and 12 px under the last: the spec has none there, but the block that stands behind a row, and the ring of a row that the keys reach, would be cut at the end of the scroll. */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-3 dropdown:pt-2.5">
+            {/* 12 px of room at each side and above the first row, 10 px in a dropdown, and 12 px under the last: the spec has none there, but the block that stands behind a row, and the ring of a row that the keys reach, would be cut at the end of the scroll.
+                The scroll padding is the same 12 px, so that a row that a key brings into view (`block: "nearest"`) stops that far inside the edge of the list, which leaves its ring and its block whole there too. */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5">
               {searching && options.length === 0 && (
                 <div className="px-4 pb-6 pt-5 text-center">
                   <p className="text-[15px] text-[var(--tl-fg)]">找不到「{query}」</p>
@@ -698,16 +720,33 @@ export default function VTuberPicker({
                   )}
                 </div>
               )}
-              {/* The rows are 6 px apart, in the list and in each of its sections (`gap-1.5`). */}
-              <div id={listId} role="listbox" aria-label="VTuber" className="flex flex-col gap-1.5">
+              {/* The rows are 6 px apart, in the list and in each of its sections (`gap-1.5`). `picker-list` and `data-keyed` are what the stylesheet's rule for the tint of a hover reads: no row is tinted while the keys have the cursor. */}
+              <div
+                id={listId}
+                role="listbox"
+                aria-label="VTuber"
+                data-keyed={keyed ? "" : undefined}
+                onMouseMove={(event) => {
+                  pointerAt.current = { x: event.clientX, y: event.clientY };
+                }}
+                className="picker-list flex flex-col gap-1.5"
+              >
                 {sections.map((section) => {
                   const rows = section.options.map((option) => {
                     const index = options.indexOf(option);
                     const shared = {
                       id: optionId(option),
                       selected: isSelected(option),
+                      cursor: keyed && index === active,
                       onSelect: () => choose(option),
-                      onHover: () => setActiveIndex(index),
+                      // A pointer that moves over a row takes the cursor there, and takes the ring off: the row has the tint of the hover instead. While the keys have the cursor, a `mousemove` at the place of the last one is no move,
+                      // and takes nothing: the cursor stays where the keys put it, and so does the ring.
+                      onHover: (event: MouseEvent) => {
+                        const last = pointerAt.current;
+                        if (keyed && last && last.x === event.clientX && last.y === event.clientY) return;
+                        setActiveIndex(index);
+                        setKeyed(false);
+                      },
                     };
                     if (option.type === "all") {
                       // Only those who are in the list are counted, the live ones as well: the page gives at most three faces however many are live, so the number is read from the statuses and not from them.

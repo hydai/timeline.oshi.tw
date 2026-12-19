@@ -716,6 +716,8 @@ describe("the pill button, in globals.css", () => {
 const DROPDOWN_MEDIA = /@custom-variant\s+dropdown\s*\(@media\s+([^;]*)\)\s*;/.exec(GLOBALS_CSS)?.[1]?.trim();
 const PRESSED_CHIP = '.picker-chip[aria-pressed="true"]';
 const PRESSED_COUNT = `${PRESSED_CHIP} .picker-chip-count`;
+/** The one rule for a hover on a row of the list: for a list that is not `data-keyed`, which is what VTuberPicker sets while the keys have the cursor. */
+const ROW_HOVER = ".tl-page .picker-list:not([data-keyed]) .picker-row:hover";
 
 /** The conditions of the `@media` blocks that hold a rule for exactly `selector`, in the order of the file: none for a rule that no query holds. */
 function queriesHolding(selector: string): string[] {
@@ -872,6 +874,52 @@ describe("the rows of the picker's list, in globals.css", () => {
   it("outlines a chosen row in the ink", () => {
     expect(declarationsOf('.tl-card.picker-row[aria-selected="true"]')).toBe("border-color: var(--tl-fg);");
   });
+
+  // The key cursor (§5.9) is the row that `aria-activedescendant` points at, which the browser never focuses: it is drawn with the ring that the page draws round what a key focuses, and the component asks for it
+  // with `data-cursor`. The two rules say the same declarations, so that a ring that the page changes is changed on the row with it, and the row's rule is `.tl-page` as the page's is.
+  it("rings the picker's key cursor with the page's own ring", () => {
+    expect(declarationsOf(".tl-page .picker-row[data-cursor]")).toBe(declarationsOf(".tl-page :focus-visible"));
+  });
+
+  // Under a pointer that hovers (a tap is no hover) a row takes the pill button's tint: the page's ink at 6% over the row's colour, as an inset shadow, with no transition. The shadow is the row's block too, so the block is
+  // said again after the tint, and the gap of the ring of its avatar is the colour that the tint makes of the row: the avatar is drawn over the tint, and the untinted gap would show round it as a disc.
+  it("tints a row under a pointer that hovers with the ink at 6%, keeping its block and its ring's gap in the tint", () => {
+    const hover = ROW_HOVER;
+    expect(declarationsOf(hover)).toBe(
+      "--ring-gap: color-mix(in srgb, var(--tl-fg) 6%, var(--card-bg)); "
+      + "box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent), 3px 3px 0 var(--card-shadow);",
+    );
+    // The tint is the pill button's, and what follows it is the row's own block, so that the row does not lose it, or change its size, under the pointer.
+    expect(propertyOf(hover, "box-shadow")).toBe(
+      `${propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow")}, ${propertyOf(".tl-card.picker-row", "box-shadow")}`,
+    );
+    // The gap is that tint laid over the row's colour: the same share of the ink, and no other.
+    const share = (value: string | undefined) => /color-mix\(in srgb, var\(--tl-fg\) (\d+)%/.exec(value ?? "")?.[1];
+    expect(share(propertyOf(hover, "--ring-gap"))).toBeDefined();
+    expect(share(propertyOf(hover, "--ring-gap"))).toBe(share(propertyOf(hover, "box-shadow")));
+    // Nothing fades, and the one rule for a hover on a row is inside the query of a pointer that hovers: a tap on a phone would leave the row tinted.
+    expect(declarationsOf(hover)).not.toMatch(/transition/);
+    expect(GLOBALS_CSS.match(/\.picker-row[^{]*:hover/g)).toHaveLength(1);
+    expect(queriesHolding(hover)).toEqual(["(hover: hover)"]);
+  });
+
+  // The ring and the tint are for one row at a time (§10): the keys' cursor or the pointer's. A pointer that is parked over the list is `:hover` on whatever row an arrow scrolls under it, which no rule can tell from a pointer
+  // that has moved, so the component marks the list with `data-keyed` for as long as the ring is drawn (controls.test.tsx), and the rule for the tint is for a row in a list that has no mark. The rule is read from the stylesheet and
+  // tried on two lists in a document, with `:hover`, which jsdom never gives, taken off: a row of the one that is marked is not the rule's, and a row of the one that is not marked is.
+  it("tints no row of a list that the keys have the cursor of", () => {
+    const [rule, ...others] = selectorsContaining(".picker-row:hover");
+    expect(rule).toBe(ROW_HOVER);
+    expect(others).toEqual([]);
+
+    const rowOf = (list: string) => {
+      const page = document.createElement("div");
+      page.innerHTML = `<div class="tl-page"><div class="picker-list"${list}><section><div class="picker-row"></div></section></div></div>`;
+      return page.querySelector(".picker-row")!;
+    };
+    const rowSelector = rule!.replace(":hover", "");
+    expect(rowOf("").matches(rowSelector)).toBe(true);
+    expect(rowOf(' data-keyed=""').matches(rowSelector)).toBe(false);
+  });
 });
 
 // The text of the notes and the buttons, which is the page's ink or its quiet colour on a card, on a well, on the paper, or on a filled control, in each of the four looks and
@@ -924,7 +972,8 @@ describe("the text of a note and of a button, in every look", () => {
     });
 
     // Under a pointer that hovers, a control is its card with the page's ink laid over it: 8% of it on a month or a year of the archive navigator and on the share link's dismiss button, which write it as
-    // a class, and 6% on a pill button and on a chip of the picker, which globals.css draws as an inset shadow. Each is read from where it is written, so that a tint that is made stronger is measured at its new strength.
+    // a class, and 6% on a pill button, on a chip of the picker and on a row of its list, which globals.css draws as an inset shadow. Each is read from where it is written, so that a tint that is made stronger is measured at its
+    // new strength. A row of the list is measured as a white one, since the colours that this reads are the look's own (the card, the ink and the quiet colour): a row that is live is in its VTuber's, which the next test measures.
     it(`keeps the ink and the quiet colour legible on a card under a pointer that hovers, in ${name}`, () => {
       const tokens = customPropertiesOf(selector);
       const written: Record<string, number[]> = {
@@ -932,6 +981,7 @@ describe("the text of a note and of a button, in every look", () => {
         "the share link's dismiss button": tintsIn(codeOf("useShareLink.tsx")),
         "a pill button": tintsIn(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow") ?? ""),
         "a chip of the picker": tintsIn(propertyOf(".picker-chip:hover", "box-shadow") ?? ""),
+        "a white row of the picker's list": tintsIn(propertyOf(ROW_HOVER, "box-shadow") ?? ""),
       };
       for (const palette of [VIVID, BRIGHT, PASTEL]) {
         const card = colour(tokens["--tl-card"]!, palette);
@@ -943,6 +993,30 @@ describe("the text of a note and of a button, in every look", () => {
             const label = `${name} on the palette of the ${palette.route} route, ${where} at ${percent}%`;
             expect(contrastRatio(ink, hovered), `${label}: ink on the hovered card`).toBeGreaterThanOrEqual(4.5);
             expect(contrastRatio(colour(tokens["--tl-muted"]!, palette, hovered), hovered), `${label}: quiet words on the hovered card`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    });
+
+    // A row of the picker's list that is live is a card in its VTuber's own colours (`.tl-card-live`), and the tint that a pointer lays on it is the ink of the page, which is the page's palette and not the row's: the ink of a VTuber's page is
+    // theirs, and a search lists the live rows of other VTubers on it. So each palette is the page's against each palette as the row's; the house's ink is a colour, the same whichever palette the page was built with. The name is the row's title
+    // colour and the line under it (the company, while searching) its text colour, both read from the rule of the card and not copied, and the tint is read from where it is written, as above.
+    it(`keeps the name and the line under it legible on a live row under a pointer that hovers, in ${name}`, () => {
+      const tokens = customPropertiesOf(selector);
+      const roles = customPropertiesOf(dark ? "html.dark .tl-card-live" : ".tl-card-live");
+      const percents = tintsIn(propertyOf(ROW_HOVER, "box-shadow") ?? "");
+      expect(percents, "the row's tint").not.toEqual([]);
+      const ofThePage = /^var\(--recap-/.test(tokens["--tl-fg"]!);
+      for (const page of ofThePage ? [VIVID, BRIGHT, PASTEL] : [VIVID]) {
+        const ink = colour(tokens["--tl-fg"]!, page);
+        for (const row of [VIVID, BRIGHT, PASTEL]) {
+          const background = colour(roles["--card-bg"]!, row);
+          for (const percent of percents) {
+            const hovered = laid(ink, background, percent);
+            for (const [what, role] of [["the name", "--card-title"], ["the line under it", "--card-text"]] as const) {
+              const label = `${name}, a live row of the ${row.route} route${ofThePage ? ` on the page of the ${page.route} route` : ""} at ${percent}%: ${what}`;
+              expect(contrastRatio(colour(roles[role]!, row), hovered), label).toBeGreaterThanOrEqual(4.5);
+            }
           }
         }
       }

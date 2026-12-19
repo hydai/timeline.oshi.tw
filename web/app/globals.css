@@ -1073,6 +1073,30 @@ html.dark .tl-card-big {
   border-color: var(--tl-fg);
 }
 
+/* The key cursor (§5.9): the row that `aria-activedescendant` points at is drawn with the ring that the page draws round what it focuses, 2 px wide and 2 px out in the colour of the look. The browser never focuses a row (the search
+   box keeps the focus while the keys walk the list), so the ring is asked for with `data-cursor`, which the component writes on that row only once the keys have been used on the search (an arrow that moves the cursor, or text that
+   changes) and only with a pointer that can type, so never on a touch screen. It takes the attribute off when a pointer that has moved goes over a row, when the search loses the focus (Enter then presses what has it, and picks nobody from
+   the list), and when the panel opens again. The declarations are those of `.tl-page :focus-visible`, word for word, which look-css.test.ts holds the two to: a ring that the page changes is changed here with it. The rule is `.tl-page` as
+   the page's ring is. */
+.tl-page .picker-row[data-cursor] {
+  outline: 2px solid var(--tl-focus);
+  outline-offset: 2px;
+}
+
+/* A row under a pointer that hovers (§5.9) takes the tint of the pill button: the page's ink at 6% over the row's own colour, as an inset shadow, which is drawn over the background and under the words, and nothing fades. A tap on a phone is no
+   hover and would leave the row tinted, so the rule is in the query of a pointer that hovers. The block of the row is a shadow too, and this shadow replaces it, so the block is said again after the tint, as `.tl-card.picker-row` says it (3 px in
+   the row's `--card-shadow`: the first row's block, a live row's block in its VTuber's colour, and none for a white row). The gap of the ring of the avatar is the colour that the tint makes of the row: the avatar is drawn over the tint, and the gap that the row says (`var(--card-bg)`)
+   would show round it as a disc of the colour that was there before. The keys and the pointer have the cursor one at a time (§10), and a pointer that is parked over the list is `:hover` on whatever row an arrow scrolls under it, which no
+   rule can tell from a pointer that has moved: so the component writes `data-keyed` on the list for as long as it draws the ring, and the tint is for a list without it, so that a row with the ring is never shown beside a row with the tint.
+   The rule is `.tl-page`, the list's class, the attribute that `:not()` holds, the row's class and a pseudo-class (0,5,0), which is over the two rules that say the same properties of the row (`.tl-card.picker-row`, 0,2,0, and
+   `html.dark .tl-card`, 0,2,1) from wherever it stands in the file. */
+@media (hover: hover) {
+  .tl-page .picker-list:not([data-keyed]) .picker-row:hover {
+    --ring-gap: color-mix(in srgb, var(--tl-fg) 6%, var(--card-bg));
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent), 3px 3px 0 var(--card-shadow);
+  }
+}
+
 /* An avatar on a card, ringed: the gap and the line of the ring are shadows, so that the ring has no room of its own, and the margin is the room that it
    takes. The card says the colours of the ring (`--ring-gap`, `--ring-line`). */
 .tl-avatar-ring {

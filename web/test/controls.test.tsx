@@ -904,6 +904,22 @@ describe("the button of the VTuber picker", () => {
     expect(scroller.className.split(" ").filter((name) => /^p-/.test(name))).toEqual([]);
   });
 
+  // The ring of a row that the keys reach is the page's (2 px wide and 2 px out) and its block is 3 px, and `scrollIntoView({ block: "nearest" })` stops a row flush with the edge of what the list shows, where the list would cut
+  // both off. The list's scroll padding keeps a row that a key brings into view 12 px inside that edge, as much as the list's own padding.
+  it("keeps a row that the keys bring into view 12 px inside the list, so its ring is not cut off", async () => {
+    const { scroll, askedOf } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const scroller = within(dialog()).getByRole("listbox", { name: "VTuber" }).parentElement!;
+    expect(scroller).toHaveClass("scroll-py-3", "pt-3", "pb-3");
+
+    // The keys scroll a row only as far as it takes to bring it into view (`nearest`), and it is that scroll which stops short of the edge by the scroll padding.
+    scroll.mockClear();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(askedOf(screen.getAllByRole("option")[1]!)).toEqual([[{ block: "nearest" }]]);
+  });
+
   it("puts the chips in one row that scrolls on a phone and wraps in a dropdown", async () => {
     renderPicker({ selectedGroup: "辰光企劃" });
     await userEvent.click(trigger());
@@ -1199,6 +1215,348 @@ describe("the button of the VTuber picker", () => {
     noneOf();
     // The button's well is the colour that a chosen VTuber's face stands on there, and keeps its own gap.
     expect(trigger().parentElement).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
+  });
+});
+
+// The key cursor (picker redesign §5.9 and §9): the row that `aria-activedescendant` points at, ringed with the page's own ring. The browser never focuses a row, so the ring is asked for with `data-cursor`, which the
+// component writes on that row only once the keys have been used on the search field, and only where a pointer can type. The ring itself is `.tl-page .picker-row[data-cursor]`'s (look-css.test.ts); these hold when it
+// is asked for, and for which row.
+describe("the key cursor of the VTuber picker", () => {
+  /** The rows that carry the ring. */
+  const ringed = () => [...document.querySelectorAll("[data-cursor]")].map((row) => row.id);
+  /** The rows of the list, in the order they are drawn. */
+  const rows = () => screen.getAllByRole("option");
+  /** The list that the rows stand in: it says, with `data-keyed`, that the keys have the cursor. */
+  const list = () => within(dialog()).getByRole("listbox", { name: "VTuber" });
+
+  it("rings the key cursor only after an arrow or typing, and not when the panel opens", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // A mouse can type, so the field has the focus as the panel opens and the cursor stands on the first row: nobody has asked for a ring there yet.
+    expect(searchBox()).toHaveFocus();
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(rows()[1]).toHaveAttribute("data-cursor", "");
+    expect(ringed()).toEqual([rows()[1]!.id]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+    // Typing takes the cursor back to the first result, and the ring goes with it: it says whom Enter will pick.
+    await userEvent.keyboard("F");
+    expect(rows()[0]).toHaveAttribute("data-cursor", "");
+    expect(ringed()).toEqual([rows()[0]!.id]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+  });
+
+  // The test above has pressed an arrow before it types, so it cannot tell the ring that the text asks for from the one that the arrow left.
+  it("rings the first result as soon as the text of the field changes, with no arrow pressed", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("F");
+
+    expect(ringed()).toEqual([rows()[0]!.id]);
+  });
+
+  it("lets the pointer take the cursor, and drops the ring", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toHaveLength(1);
+
+    // The cursor goes where the pointer moves, as it always has, and what marks that row is the tint that a pointer's hover gives it: the ring is not drawn.
+    fireEvent.mouseMove(rows()[2]!);
+    expect(ringed()).toEqual([]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+
+    // The keys take it from there, and draw the ring again.
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([rows()[3]!.id]);
+  });
+
+  // The ring says whom Enter will pick, and that is true only while the keys are in the field: once the focus has gone to a chip, to the clear button or to 「完成」, Enter presses that, and picks nobody from the list.
+  it("takes the ring off when the search field loses focus, and brings it back with the next arrow", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([rows()[1]!.id]);
+
+    // The focus moves on as a key moves it: Tab takes it to the first of the chips.
+    await userEvent.tab();
+    expect(chipOf("全部團體")).toHaveFocus();
+    expect(ringed()).toEqual([]);
+
+    // Back in the field the cursor stands where it was, and the ring stays off until a key moves the cursor.
+    await userEvent.tab({ shift: true });
+    expect(searchBox()).toHaveFocus();
+    expect(ringed()).toEqual([]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([rows()[2]!.id]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+  });
+
+  it("opens again without the ring", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toHaveLength(1);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(trigger());
+
+    expect(dialog()).toBeInTheDocument();
+    expect(ringed()).toEqual([]);
+  });
+
+  it("draws no key cursor on a touch screen", async () => {
+    mockScreen({ small: true, touch: true });
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // A touch screen's Enter only puts the keyboard away and picks nobody, so a ring there would say what is not so. The cursor still moves (a keyboard may be attached), and it is not drawn: not after the text
+    // changes, and not after an arrow. Each is looked at before the next step, since an arrow that is guarded would put out a ring that the text had left.
+    await userEvent.type(searchBox(), "F");
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+    expect(ringed()).toEqual([]);
+  });
+
+  // The keys and the pointer have the cursor one at a time (§10), and the page's stylesheet cannot tell which has it: a pointer that is parked over the list is `:hover` on whatever row an arrow scrolls under it, so
+  // that two rows would stand out, one ringed and one tinted. So the list says it, with `data-keyed` on the element that the rows stand in, for as long as the ring is drawn, and the tint of a hover is for a list without it.
+  // `picker-list` is the class that the stylesheet's rule for that tint names.
+  describe("the list that says the keys have the cursor", () => {
+    it("is marked after an arrow and after typing, for as long as the ring is drawn, and not when the panel opens", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      expect(list()).toHaveClass("picker-list");
+      expect(list()).not.toHaveAttribute("data-keyed");
+      expect(ringed()).toEqual([]);
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+
+      // Typing marks it too: the pointer takes the mark off first, so that it is the text that puts it back.
+      fireEvent.mouseMove(rows()[2]!);
+      expect(list()).not.toHaveAttribute("data-keyed");
+      await userEvent.type(searchBox(), "F");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toEqual([rows()[0]!.id]);
+    });
+
+    it("is not marked once a pointer has moved over a row, which takes the cursor and has the tint of the hover", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      fireEvent.mouseMove(rows()[2]!);
+      expect(list()).not.toHaveAttribute("data-keyed");
+      expect(ringed()).toEqual([]);
+
+      // The next arrow is the keys' again.
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toEqual([rows()[3]!.id]);
+    });
+
+    it("is not marked once the search field has lost the focus, since Enter then presses what has it", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      await userEvent.tab();
+      expect(chipOf("全部團體")).toHaveFocus();
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      // Back in the field it stays unmarked, like the ring, until a key moves the cursor.
+      await userEvent.tab({ shift: true });
+      expect(searchBox()).toHaveFocus();
+      expect(list()).not.toHaveAttribute("data-keyed");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+    });
+
+    it("is not marked when the panel opens again, after Escape and after a press outside the panel", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // Escape gives the focus back to the button, so the search field loses it on the way out.
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.click(trigger());
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      // A press outside takes the panel away with the field in it, and a browser need not report a blur for a field that is removed: what puts the mark off then is that the panel opens again.
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.click(trigger());
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    // No ring is drawn there (the test above), so the list is not marked either: the mark says that the ring is drawn.
+    it("is never marked on a touch screen", async () => {
+      mockScreen({ small: true, touch: true });
+      renderPicker();
+      await userEvent.click(trigger());
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      await userEvent.type(searchBox(), "F");
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+  });
+
+  // A browser can report a `mousemove` that no hand made. WebKit does, when an arrow scrolls the list under a pointer that is parked: the row that is under the pointer now gets a `mousemove` at the place where the pointer has been all along,
+  // which would take the cursor off the key that moved it, and the ring with it, on some of the presses. So while the keys have the cursor, a `mousemove` at the place of the last one that a row saw (its clientX and clientY) is no move and
+  // takes nothing; any other takes the cursor, as it always has. fireEvent gives a move its place, and the rows the tests move over are the four of the fixtures: the first is 「全部 VTuber」.
+  describe("a pointer that has not moved", () => {
+    it("leaves the cursor and the ring to the keys when a mousemove comes at the place of the last one, and gives them up to one that has moved", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+
+      // The pointer moves over a row and rests there. That is a move, and it takes the cursor.
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+      // An arrow takes the cursor to the next row, with the ring, and the list is the keys'.
+      await userEvent.keyboard("{ArrowDown}");
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+      expect(ringed()).toEqual([rows()[2]!.id]);
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // The list scrolls under the pointer, and the row that is there now gets a mousemove at the place where the pointer has been all along, as many times as the browser likes, over whichever row: no move, and the keys keep the cursor.
+      for (const row of [rows()[3]!, rows()[3]!, rows()[1]!]) {
+        fireEvent.mouseMove(row, { clientX: 40, clientY: 300 });
+        expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+        expect(ringed()).toEqual([rows()[2]!.id]);
+        expect(list()).toHaveAttribute("data-keyed", "");
+      }
+
+      // A pointer that has moved, if only by a few pixels, takes the cursor to the row under it, and the ring goes, with the keys' mark on the list.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 44, clientY: 303 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    it("counts a move along one axis as a move", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+
+      // Down only, and then to the right only: each is compared with the place of the one before it.
+      for (const [x, y] of [[40, 304], [43, 304]] as const) {
+        await userEvent.keyboard("{ArrowDown}");
+        expect(ringed()).toHaveLength(1);
+        fireEvent.mouseMove(rows()[3]!, { clientX: x, clientY: y });
+        expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+        expect(ringed()).toEqual([]);
+      }
+    });
+
+    it("takes the cursor at the place of the last mousemove when the keys do not have it, as the hover always has", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+      // There is no cursor of the keys to keep: a row that comes under a pointer at the same place is the hover's, as it is when a search narrows the list under it.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+    });
+
+    it("takes the cursor from the keys at the first mousemove that a row sees, since there is no earlier place to compare it with", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    it("remembers where the pointer was when the panel closes and opens again, since closing does not move it", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+
+      // Escape gives the focus back to the button, and Enter on it opens the panel again: the hand has not touched the mouse.
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+      expect(ringed()).toEqual([rows()[1]!.id]);
+    });
+
+    // The pointer does not always rest on a row: it may rest on a company's sticker, or in the 6 px gap between two cards, which is the list's own and not a row's. The list sees a `mousemove` there, and gives its place all the same, so
+    // that the report that WebKit makes on the row that an arrow's scroll has put under the pointer is told as no move here as well, and does not take the cursor once.
+    it.each([
+      ["a company's sticker", () => within(list()).getByText("辰光企劃")],
+      ["the gap between two cards", () => list()],
+    ])("counts a pointer that rests on %s as one that has not moved, though no row has seen it", async (_where, place) => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+
+      // Where the pointer rests is no row, so the cursor stays where the panel opened it, with no ring.
+      fireEvent.mouseMove(place(), { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+      expect(ringed()).toEqual([]);
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // The row that the scroll has put under the pointer is reported at the place where the pointer rested: no move, and the keys keep the cursor, the ring and the mark.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+      expect(ringed()).toEqual([rows()[1]!.id]);
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // A pointer that has moved takes the cursor, as it does from a place that a row recorded.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 44, clientY: 303 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
   });
 });
 
