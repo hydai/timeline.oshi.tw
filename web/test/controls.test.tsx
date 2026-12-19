@@ -305,6 +305,63 @@ describe("VTuberPicker", () => {
     expect(props.onQueryChange).toHaveBeenLastCalledWith("Fenux");
   });
 
+  // A page may hand the search back a render late, as Next's router hands an address back, and by then the reader has typed on: what comes back is a search that the field has already left.
+  it("keeps what the reader has typed on to when the page hands an earlier search back late", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe");
+
+    rerender(<VTuberPicker {...props} query="F" />);
+    expect(searchBox()).toHaveValue("Fe");
+    await userEvent.type(searchBox(), "n");
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("Fen");
+    rerender(<VTuberPicker {...props} query="Fen" />);
+    expect(searchBox()).toHaveValue("Fen");
+    expect(props.onQueryChange).toHaveBeenLastCalledWith("Fen");
+
+    // A search that the field did not send is the page's own, as a Back is, and the field takes it.
+    rerender(<VTuberPicker {...props} query="" />);
+    expect(searchBox()).toHaveValue("");
+  });
+
+  it("answers each of the texts that it sent once, even when it sent one twice", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe{Backspace}");
+    expect(vi.mocked(props.onQueryChange).mock.calls).toEqual([["F"], ["Fe"], ["F"]]);
+
+    // The page hands back the first "F", then "Fe": neither is news while the last "F" is yet to come.
+    rerender(<VTuberPicker {...props} query="F" />);
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("F");
+  });
+
+  it("takes a search that it did not send, and forgets the texts that it had sent before", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe");
+
+    rerender(<VTuberPicker {...props} query="Fenu" />);
+    expect(searchBox()).toHaveValue("Fenu");
+    // "Fe" is the page's own now, as a Forward to it would be, and not an answer that the field is waiting for.
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("Fe");
+  });
+
+  it("takes the page's search when it opens, whatever the field had sent before it closed", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe");
+    rerender(<VTuberPicker {...props} query="F" />);
+    fireEvent.pointerDown(document.body);
+
+    await userEvent.click(trigger());
+    expect(searchBox()).toHaveValue("F");
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("Fe");
+  });
+
   it("suggests a company whose name matches the search, and switches to it", async () => {
     const { props } = renderPicker({ query: "辰光", vtubers: [] });
     await userEvent.click(trigger());

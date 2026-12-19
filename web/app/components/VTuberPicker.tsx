@@ -346,7 +346,16 @@ export default function VTuberPicker({
   // The input keeps its own text so an IME composition is never cut short by a re-render.
   const [draft, setDraft] = useState(query);
   const composing = useRef(false);
+  // What the field has sent through `onQueryChange` and the page has not handed back as `query` yet, oldest first. A page may hand a text back a render late, as Next's router hands an address back, and by
+  // then the reader has typed on: a text of the field's own that comes back so is no news to it, and must not take the field back to a search that it has left.
+  const unanswered = useRef<string[]>([]);
   useEffect(() => {
+    const at = unanswered.current.indexOf(query);
+    if (at >= 0) {
+      unanswered.current.splice(0, at + 1);
+      return;
+    }
+    unanswered.current.length = 0;
     if (!composing.current) setDraft(query);
   }, [query]);
 
@@ -390,6 +399,7 @@ export default function VTuberPicker({
     document.getElementById(optionId(options[index]!))?.scrollIntoView({ block: "nearest" });
   };
   const search = (text: string) => {
+    unanswered.current.push(text);
     setActiveIndex(0);
     onQueryChange(text);
   };
@@ -479,6 +489,7 @@ export default function VTuberPicker({
     if (!open) {
       // A composition cut short by closing never reports its end; start the input afresh.
       composing.current = false;
+      unanswered.current.length = 0;
       setDraft(query);
       // Open on the current choice while browsing, and on the best match while searching.
       const index = searching ? 0 : Math.max(0, options.findIndex(isSelected));
