@@ -555,7 +555,7 @@ body {
    sets <html> in `--font-sans`, which is DM Sans, and the rule for <body> above sets it again. The timeline draws nothing with DM Sans, and the layout does not preload it for that reason. Chromium fetches
    the file of a web font when it has text to draw in it; WebKit fetches it as soon as an element is styled with it, with text or without, drawn or not, so Safari downloaded 37 KB of DM Sans on
    the first open of every page of the timeline. A page that has the root, which `:has()` finds as it does for the paper below, sets the two in the fonts of the system, as the data is, and what
-   is outside the root inherits that. The pages that have no such root, the recap's and the not-found page, keep DM Sans. */
+   is outside the root inherits that. The pages that have no such root, the recap's other pages and the not-found page, keep DM Sans. */
 html:has(.tl-type),
 body:has(.tl-type) {
   font-family: var(--tl-system-font);
@@ -997,6 +997,15 @@ html.dark .tl-card-big {
   border-color: var(--tl-solid-bg);
   background-color: var(--tl-solid-bg);
   color: var(--tl-solid-fg);
+}
+
+/* A company's name on the recaps' hub is a sticker too, at the head of the shelf of its VTubers, and a shelf may be one column wide, which a long name is wider than:
+   there it takes a second line (RecapHubShelves). Its Chinese breaks between any two characters, and not only where the page's `keep-all` lets it, which is nowhere
+   inside a run with no space, so that the sticker's `text-balance` splits it evenly: `overflow-wrap` alone broke 「蒼穹工坊」 as three characters over one. A Latin name
+   still breaks between its words. A day of the rail is a few characters, and its sticker keeps to one line. */
+.tl-sticker.tl-sticker-wrap {
+  white-space: normal;
+  word-break: normal;
 }
 
 /* A button in the shape of a pill (site redesign §7.9), such as 「看之後的 N 場」 and the buttons of a note or of the history under the rail: the colour of a card with the line

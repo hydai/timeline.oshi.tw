@@ -2,14 +2,17 @@ import "../next-navigation";
 import { renderToString } from "react-dom/server";
 import { useRouter } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import RecapHub from "@/app/components/recap/RecapHub";
+import RecapHub from "@/app/components/RecapHub";
+import { NEUTRAL_PALETTE } from "@/app/components/look";
+import { HOLOGRAPHIC_FRAME } from "@/app/components/recap/cards/holographic";
 import RecapHubPage, { generateMetadata } from "@/app/recap/page";
 import { channelProfiles } from "@/lib/channel-aliases";
+import type { ChannelPalettes } from "@/lib/channel-looks";
 import type { RecapBuildData } from "@/lib/recap/build-data";
-import { RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
-import { DEFAULT_PALETTE } from "@/lib/recap/palette";
+import { findPeriod, RECAP_BASE_URL, recapIndexUrl } from "@/lib/recap/data";
+import { DEFAULT_PALETTE, type Palette } from "@/lib/recap/palette";
 import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
@@ -18,12 +21,12 @@ import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText } from "./text-queries";
 
 // The /recap hub (UI §9.3): the page that finds a VTuber's recap by period. It reads the published index and the timeline's
-// snapshot in the browser, so the exported page holds only its skeleton. Fetch answers by URL, as test/recap/viewer.test.tsx does.
-// The VTubers are channels of the site's registry, because the hub only lists one that has a slug there, under fictional names
-// and handles. 汐月ミナ is in the index and not in the registry, so she is the one the hub has no page to link to.
+// snapshot in the browser, so the exported page holds only its frame, the bare title and 「載入中…」. Fetch answers by URL, as
+// test/recap/viewer.test.tsx does. The VTubers are channels of the site's registry, because the hub only lists one that has a slug
+// there, under fictional names and handles. 汐月ミナ is in the index and not in the registry, so she is the one the hub has no page to link to.
 
-// What the build read, for the tests of the page's metadata: the real thing reads web/.recap-data, which is whatever
-// the last build left there.
+// What the build read, which the page reads for its metadata and, as it renders, for the timeline's font. The real thing reads
+// web/.recap-data, which is whatever the last build left there, so every test starts from the fixtures' build (beforeEach).
 const build = vi.hoisted(() => ({ data: null as RecapBuildData | null }));
 vi.mock("@/lib/recap/build-data", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/recap/build-data")>();
@@ -57,6 +60,11 @@ const CERUNA = idOf("galaxy");
 const ZELMARI = idOf("vaswawa");
 const MERIN = idOf("otowaminach");
 const HISORA = idOf("otodama_hibiku");
+// A channel of the registry that the snapshot below does not list.
+const NOVA = idOf("mslin00");
+
+/** A palette that the build has for somebody, made up: the default pink's with a green base, so that a card in it is told from a card in the default. */
+const MINT: Palette = { ...DEFAULT_PALETTE, base: "#2E8B6F" };
 
 // How the recaps name them. The three of 辰光企劃 start with a Latin letter, so that they sort the same whatever the collation.
 const WHO = {
@@ -78,8 +86,9 @@ const LISTS: Record<string, Who[]> = {
   "2026-11": ["mina", "fomira", "sevari", "ceruna"],
   "2026-10": ["mina"],
 };
-// A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
-const YEAR_GRID = ["Fomira", "Pia", "Sevari", "鏡海 Ceruna", "桃里桃桃", NAME_22, "Merin"];
+// The companies go by how many VTubers the snapshot has in them: 辰光企劃 has three, and 蒼穹工坊 and 麟閣 one each, which go by name (zh-TW). Those with no
+// company come after them. A name is compared with localeCompare("zh-Hant"): one that starts with a Han character comes before one that starts with a letter.
+const YEAR_GRID = ["Fomira", "Pia", "Sevari", "桃里桃桃", "鏡海 Ceruna", NAME_22, "Merin"];
 
 /** The fixtures' index (or the one it is given) with the VTubers of `LISTS` in each of its periods. */
 function hubIndex(index: RecapIndex = recapIndex()): RecapIndex {
@@ -91,7 +100,7 @@ const channel = (name: string, group: string | null, handle: string | null, avat
   name, handle, avatar, group, nationality: "TW", youtube_subs: null, twvtuber_id: null,
 });
 
-/** The timeline's snapshot, with the three groups in an order of their own, and Sevari's avatar missing. */
+/** The timeline's snapshot, with the three groups listed in an order of their own that the hub does not read, and Sevari's avatar missing. */
 function snapshot(): Snapshot {
   return {
     version: "1.0.0", generated_at: "2027-01-10T00:00:00Z", heavy_refreshed_at: "2027-01-10T00:00:00Z",
@@ -135,20 +144,31 @@ const published = (overrides: Answers = {}): Answers => ({
 
 const openAt = (url: string) => window.history.replaceState(null, "", url);
 const heading = () => screen.findByRole("heading", { level: 1 });
-const gridNames = () => within(screen.getByRole("list")).getAllByRole("link").map((link) => link.textContent);
-const gridLink = (name: string) => within(screen.getByRole("list")).getByRole("link", { name });
+/** The names on the cards that an element holds, in order. */
+const namesIn = (element: HTMLElement) => within(element).getAllByRole("link").map((link) => link.textContent);
+/** The names on the cards of every list of the page, list after list. */
+const gridNames = () => screen.getAllByRole("list").flatMap((list) => namesIn(list));
+/** The card that is named so, wherever it is on the page. */
+const gridLink = (name: string) => screen.getByRole("link", { name });
+/** The headings of the shelves, which are the companies, in order. */
+const shelves = () => screen.queryAllByRole("heading", { level: 2 }).map((title) => title.textContent);
+/** The shelf that the heading of this name heads. */
+const shelfOf = (name: string) => screen.getByRole("heading", { level: 2, name }).closest("section") as HTMLElement;
+/** The classes of an element that have this in their name, such as its spans or its columns. */
+const classesWith = (element: Element, part: string) => [...element.classList].filter((name) => name.includes(part));
 const chip = (name: string, pressed?: boolean) => screen.getByRole("button", { name, pressed });
 
-/** The hub, once its recaps have loaded. */
-async function openHub(answers: Answers = published()) {
+/** The hub, once its recaps have loaded, with the palettes that the build has for the VTubers (none unless it is given some). */
+async function openHub(answers: Answers = published(), palettes?: ChannelPalettes) {
   const fetchMock = stubFetch(answers);
-  const view = render(<RecapHub />);
+  const view = render(<RecapHub palettes={palettes} />);
   await heading();
   return { ...view, fetchMock };
 }
 
 beforeEach(() => {
   localStorage.clear();
+  build.data = { index: recapIndex(), document: () => null, palette: () => DEFAULT_PALETTE, listedPalettes: () => ({}), timelineFont: () => null };
   // The default period depends on the date (UI §9.3). It is 1/10, so the year's recap is the first thing the hub shows.
   vi.useFakeTimers({ toFake: ["Date"], now: taipei("2027-01-10T12:00:00") });
   vi.spyOn(console, "error");
@@ -169,7 +189,6 @@ describe("the hub of a year", () => {
   it("opens on the year: its heading and description, its coverage, and the periods to pick from with the year picked", async () => {
     await openHub();
     expect(screen.getByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
-    expect(screen.getByText("直播回顧", { selector: "p" })).toBeInTheDocument();
     expect(byWholeText(YEAR_DESCRIPTION)).toBeInTheDocument();
     expect(byWholeText(YEAR_PILL)).toBeInTheDocument();
     const chips = within(screen.getByRole("group", { name: "期間" })).getAllByRole("button");
@@ -182,24 +201,283 @@ describe("the hub of a year", () => {
     expect(fetchMock.mock.calls.map(([input]) => String(input)).sort()).toEqual([INDEX_URL, SNAPSHOT_URL].sort());
   });
 
-  it("has the site's wordmark, which leads home, and 「統計方式」, which leads to how the numbers are counted", async () => {
-    await openHub();
-    expect(screen.getByRole("link", { name: "timeline.oshi.tw 首頁" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
-    // Links of a line of text reach 44 px high with their padding, which a negative margin takes back (UI §13).
-    for (const name of ["timeline.oshi.tw 首頁", "統計方式"]) expect(screen.getByRole("link", { name })).toHaveClass("py-3", "-my-3");
-  });
-
-  it("is the night, with the stars", async () => {
+  it("is a page of the site in the house look, with the night behind it in dark", async () => {
     const { container } = await openHub();
-    expect(container.querySelector(".recap-night")).not.toBeNull();
-    expect(container.querySelectorAll("[data-star]")).toHaveLength(9);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveClass("tl-page", "tl-type");
+    expect(root).toHaveAttribute("data-look", "house");
+    // The roles of the page are the house's, so that what is painted in the base has a colour.
+    expect(root.style.getPropertyValue("--recap-base")).toBe(NEUTRAL_PALETTE.base);
+    // The search and the periods do not stick to the top of the screen, so a card that a key brings into view is kept only 8 px clear of it.
+    expect(root.style.getPropertyValue("--tl-bar-room")).toBe("8px");
+    // The night stands fixed behind the page, and only the dark theme shows it.
+    const night = root.querySelector(".recap-night")!;
+    expect(night).toHaveClass("pointer-events-none", "fixed", "inset-0", "-z-10", "hidden", "dark:block");
+    expect(night.querySelectorAll("[data-star]")).toHaveLength(9);
+    // The page scrolls as a document does, and not inside the night.
+    expect(container.querySelector(".overflow-y-auto")).toBeNull();
   });
 
-  it("lists who has a recap of the year, group by group in the order of the snapshot, then those with no group, and by name inside a group", async () => {
+  // The title is the page's heading, so the wordmark is a link and no more. Under 360 px the three would not fit one row as they are (HubBar has the measurements), so
+  // there the wordmark, the pill's room and the gaps of the row are smaller. jsdom lays out nothing, so what is pinned is the classes.
+  it("has the wordmark as a plain link home that is not the heading, 「統計方式」 as a pill, and the theme toggle", async () => {
+    await openHub();
+    const bar = screen.getByRole("banner");
+    const wordmark = within(bar).getByRole("link", { name: "timeline.oshi.tw 首頁" });
+    expect(wordmark).toHaveAttribute("href", "/");
+    expect(wordmark.textContent).toBe("timeline.oshi.tw");
+    expect(wordmark.closest("h1")).toBeNull();
+    // 44 px high to tap, as every control of the bar is.
+    expect(wordmark).toHaveClass("inline-flex", "h-11");
+    expect(wordmark.parentElement).toHaveClass("text-[22px]", "max-[360px]:text-[20px]", "sm:text-[26px]");
+    const about = within(bar).getByRole("link", { name: "統計方式" });
+    expect(about).toHaveAttribute("href", "/recap/about");
+    expect(about).toHaveClass("tl-pill-button", "px-4", "max-[360px]:px-3");
+    expect(bar).toHaveClass("gap-2", "max-[360px]:gap-1.5");
+    expect(within(bar).getByRole("button", { name: "切換深淺色模式" })).toBeInTheDocument();
+  });
+
+  it("preloads the timeline's font and declares it when the build gave it one", async () => {
+    stubFetch(published());
+    const FONT = "/fonts/timeline-huninn-0123456789.woff2";
+    const fontPreloads = () => [...document.head.querySelectorAll('link[rel="preload"][as="font"]')];
+    const faces = () => [...document.querySelectorAll("style")].filter((style) => style.textContent?.includes("Timeline Huninn"));
+
+    // React keeps a preload link in the head after the render that made it, so the hub that has no font is the first, and no test before this one gives it one.
+    const withoutFont = render(<RecapHub />);
+    await heading();
+    expect(fontPreloads()).toEqual([]);
+    expect(faces()).toEqual([]);
+    withoutFont.unmount();
+
+    render(<RecapHub font={FONT} />);
+    // Both are there before the recaps are: they are asked for outside what waits for the address, so the exported page has them.
+    const [preload, ...others] = fontPreloads();
+    expect(others).toEqual([]);
+    expect(preload).toHaveAttribute("href", FONT);
+    expect(preload).toHaveAttribute("type", "font/woff2");
+    expect(preload).toHaveAttribute("crossorigin", "");
+    const [face, ...otherFaces] = faces();
+    expect(otherFaces).toEqual([]);
+    expect(face!.textContent).toContain('font-family:"Timeline Huninn"');
+    expect(face!.textContent).toContain(FONT);
+    expect(face!.textContent).toContain("font-display:fallback");
+    await heading();
+  });
+
+  // As the cover of a recap writes it: the period on a line of its own over 「直播回顧」, and the two lines one heading, named as one sentence.
+  it("titles the page with the period over 「直播回顧」, named as one heading", async () => {
+    await openHub();
+    const title = screen.getByRole("heading", { level: 1, name: "2026 直播回顧" });
+    expect(title).toHaveClass("text-balance");
+    const [period, words] = [...title.children];
+    expect(period).toHaveClass("h-[22px]", "whitespace-nowrap", "text-[var(--tl-pink)]");
+    expect([...period!.querySelectorAll(".tl-num-big")].map((number) => number.textContent)).toEqual(["2026"]);
+    expect(words!.textContent).toBe("直播回顧");
+    expect(title.querySelector("[data-sparkle]")).not.toBeNull();
+    // The title says 「直播回顧」, so no line over it says it again.
+    expect(screen.queryByText("直播回顧", { selector: "p" })).toBeNull();
+  });
+
+  it("says what the period covers under the title", async () => {
+    vi.setSystemTime(Date.parse("2026-12-14T04:00:00Z"));
+    await openHub(published({ [INDEX_URL]: json(hubIndex(partialYearIndex())) }));
+    expect(byWholeText(YEAR_DESCRIPTION)).toHaveClass("text-[15px]", "text-[var(--tl-muted)]", "text-balance", "break-keep");
+    const pill = byWholeText(PARTIAL_YEAR_PILL).closest("p")!;
+    expect(pill).toHaveClass("rounded-full", "border-[1.5px]", "bg-[var(--tl-card)]", "text-[13px]", "text-[var(--tl-muted)]");
+    // Its numbers are Nunito's, as the timeline sets a number.
+    expect([...pill.querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["11/30", "1/1", "10/1"]);
+  });
+
+  // The search and the periods are one panel, as the home page's filter bar has its picker and its types in one (`.tl-panel.tl-bar`). It does not stick to the top of the screen as that
+  // one does: the periods only grow in number, a new month every month, so a bar that stuck would grow taller down the screen and sit over the cards for good.
+  it("puts the search and the periods in one panel that does not stick", async () => {
+    await openHub();
+    const panel = screen.getByRole("search").closest(".tl-panel") as HTMLElement;
+    expect(panel).toHaveClass("tl-bar", "mt-[22px]", "p-1.5");
+    expect(panel).not.toHaveClass("sticky");
+    expect(within(panel).getByRole("group", { name: "期間" })).toBeInTheDocument();
+    // The page gives a focused control 8 px of room when a key scrolls it into view, and leaves out what is in a `.tl-bar`, since the home page's bar sticks and is always in view. This
+    // panel does not stick, so the search and each period have the room themselves: without it Shift+Tab stopped with one of them 0.4 px from the top of the screen (measured).
+    for (const control of [screen.getByRole("textbox", { name: "找 VTuber" }), ...within(panel).getAllByRole("button")]) {
+      expect(control).toHaveClass("scroll-my-2");
+    }
+  });
+
+  // On a phone the search has a row of its own and the periods share the row under it. From 768 px the search takes what the periods leave, and the periods sit beside it while they fit. The
+  // row has no `md:flex-nowrap`, which the home page's has: with the periods of 2027 there are too many to fit beside the search, and they have to drop under it (the test of fifteen
+  // periods, under 「choosing a period」). jsdom lays out nothing, so what is pinned is the classes.
+  it("puts the search beside the periods on a wide screen, and the periods under it when they do not fit", async () => {
+    await openHub();
+    const search = screen.getByRole("search");
+    expect(search).toHaveClass("relative", "w-full", "md:w-auto", "md:min-w-0", "md:flex-[1_1_260px]");
+    const row = search.parentElement as HTMLElement;
+    expect(row).toHaveClass("flex", "flex-wrap", "items-center", "gap-1.5");
+    expect(row).not.toHaveClass("md:flex-nowrap");
+    // The panel's one child, with the search first in the document, so that Tab goes from the field to the periods.
+    expect(row.parentElement).toHaveClass("tl-panel");
+    expect(row.parentElement!.children).toHaveLength(1);
+    expect(row.children[0]).toBe(search);
+    expect(row.children[1]).toBe(screen.getByRole("group", { name: "期間" }));
+    expect(row.children).toHaveLength(2);
+  });
+
+  it("lists who has a recap of the year, company by company, the most VTubers first, then those with no company, and by name inside a company", async () => {
     await openHub();
     expect(gridNames()).toEqual(YEAR_GRID);
-    expect(screen.getByRole("list")).toHaveClass("grid-cols-3");
+  });
+
+  // Each company is a shelf of its own under its name, which is an `h2`, so that a screen reader can go from one company to the next by the headings.
+  it("lists each company under its name, the most VTubers first, then 個人勢", async () => {
+    await openHub();
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢"]);
+    expect(gridNames()).toEqual(YEAR_GRID);
+    expect(namesIn(shelfOf("辰光企劃"))).toEqual(["Fomira", "Pia", "Sevari"]);
+    expect(namesIn(shelfOf("個人勢"))).toEqual([NAME_22, "Merin"]);
+  });
+
+  // A shelf is as many of the page's columns wide as it has VTubers, up to a row: three on a phone, five from 640 px. The shelves go on the page's grid in their
+  // order, and one that does not fit what is left of a row starts the next row, leaving the rest of it empty. No shelf is moved up to fill a gap, so the order that is
+  // seen is the order that a key and a screen reader go through. Each shelf takes two rows of the page's grid, its heading's and its cards', as a subgrid, so that the
+  // headings of a row sit on one line at its foot and the cards under them start on one line, however many lines a company's name takes. The page's rows are 14 px
+  // apart, which is the room between a heading and its cards, and a heading has 16 px over it: 30 px between a row of cards and the next heading, and between the panel
+  // and the first heading. jsdom lays out nothing, so what is pinned is the classes.
+  it("packs a small company beside the next one where it fits", async () => {
+    const { container } = await openHub();
+    const sections = [...container.querySelectorAll("section")];
+    expect(sections).toHaveLength(4);
+    const page = sections[0]!.parentElement!;
+    expect(page).toHaveClass("grid", "grid-cols-3", "gap-x-3.5", "gap-y-3.5", "pt-3.5", "pb-12", "sm:grid-cols-5");
+    expect([...page.children]).toEqual(sections);
+    for (const section of sections) expect(section).toHaveClass("row-span-2", "grid", "grid-rows-subgrid");
+    expect(sections.map((section) => classesWith(section, "col-span"))).toEqual([["col-span-3"], ["col-span-1"], ["col-span-1"], ["col-span-2"]]);
+    // The cards of a shelf are a grid of as many columns as the shelf spans, 14 px apart as the page's are, so that they stand on the page's columns.
+    const lists = sections.map((section) => within(section).getByRole("list"));
+    expect(lists.map((list) => classesWith(list, "grid-cols"))).toEqual([["grid-cols-3"], ["grid-cols-1"], ["grid-cols-1"], ["grid-cols-2"]]);
+    for (const list of lists) expect(list).toHaveClass("row-start-2", "grid", "gap-x-3.5", "gap-y-5");
+    for (const section of sections) expect(within(section).getByRole("heading", { level: 2 })).toHaveClass("self-end", "mt-4");
+  });
+
+  // A shelf of more VTubers than a phone's row of three takes the whole row there, and its cards wrap inside it. From 640 px a row is five, and a shelf of four or
+  // more takes as many columns as it has VTubers, up to the five.
+  it("takes up to a row of five from 640 px", async () => {
+    /** The shelf of 辰光企劃 when the snapshot has these VTubers in it as well. */
+    const shelfWith = async (...joining: string[]) => {
+      const moved = snapshot();
+      for (const id of joining) moved.channels[id]!.group = "辰光企劃";
+      const view = await openHub(published({ [SNAPSHOT_URL]: json(moved) }));
+      return { view, shelf: shelfOf("辰光企劃") };
+    };
+
+    const four = await shelfWith(MERIN);
+    expect(namesIn(four.shelf)).toHaveLength(4);
+    expect(classesWith(four.shelf, "col-span")).toEqual(["col-span-3", "sm:col-span-4"]);
+    expect(classesWith(within(four.shelf).getByRole("list"), "grid-cols")).toEqual(["grid-cols-3", "sm:grid-cols-4"]);
+
+    four.view.unmount();
+    localStorage.clear();
+    const six = await shelfWith(MERIN, HISORA, CERUNA);
+    expect(namesIn(six.shelf)).toHaveLength(6);
+    expect(classesWith(six.shelf, "col-span")).toEqual(["col-span-3", "sm:col-span-5"]);
+    expect(classesWith(within(six.shelf).getByRole("list"), "grid-cols")).toEqual(["grid-cols-3", "sm:grid-cols-5"]);
+  });
+
+  // The company's name is the rail's sticker, which may take a second line here (`.tl-sticker-wrap`, in globals.css). On a shelf of one column a Chinese name breaks
+  // between any two of its characters, so that it is balanced, a Latin one between its words, and a word that has no room even so breaks anywhere rather than run into
+  // the next shelf. The sticker and a line after it are a row, and the line runs on to the end of the shelf. The line is decoration, and it gives all its room up to the
+  // name when the name needs it: with 12 px of its own (`min-w-3`) it left the sticker 40.67 px for its words at 320 px, where a Latin name broke inside a word.
+  it("draws the company as a sticker that may take two lines, and a rule to the end of its shelf", async () => {
+    await openHub();
+    const titles = screen.getAllByRole("heading", { level: 2 });
+    expect(titles).toHaveLength(4);
+    for (const title of titles) {
+      expect(title).toHaveClass("flex", "items-center", "gap-2.5");
+      const [sticker, rule, ...others] = [...title.children];
+      expect(others).toEqual([]);
+      expect(sticker).toHaveClass("tl-sticker", "tl-sticker-wrap", "min-w-0", "text-balance", "wrap-anywhere");
+      expect(rule).toHaveAttribute("aria-hidden", "true");
+      expect(rule).toHaveClass("h-[1.5px]", "min-w-0", "flex-1", "bg-[var(--tl-line)]");
+      expect(rule).not.toHaveClass("min-w-3");
+      expect(rule).toBeEmptyDOMElement();
+    }
+  });
+
+  // Under 350 px a shelf of one VTuber is a single narrow column. The 10 px gap before the line stays when the line has shrunk to nothing, which left a name of two Latin words too
+  // little room for its first, so that it broke inside the word. There the heading has no gap and no line, and the sticker has their room, so that the name wraps at its space. A
+  // shelf of two or more keeps both. jsdom lays out nothing, so what is pinned is the classes.
+  it("drops the gap and the line of the heading of a shelf of one VTuber under 350 px, and of no other shelf", async () => {
+    await openHub();
+    for (const name of ["蒼穹工坊", "麟閣"]) {
+      expect(namesIn(shelfOf(name))).toHaveLength(1);
+      const title = within(shelfOf(name)).getByRole("heading", { level: 2 });
+      expect(title).toHaveClass("max-[350px]:gap-0");
+      expect(title.lastElementChild).toHaveClass("max-[350px]:hidden");
+    }
+    for (const [name, count] of [["個人勢", 2], ["辰光企劃", 3]] as const) {
+      expect(namesIn(shelfOf(name))).toHaveLength(count);
+      const title = within(shelfOf(name)).getByRole("heading", { level: 2 });
+      expect(title).not.toHaveClass("max-[350px]:gap-0");
+      expect(title.lastElementChild).not.toHaveClass("max-[350px]:hidden");
+    }
+  });
+
+  // A card is a recap's cover made small, in the VTuber's own colours: the frame of the cover's gradient round the picture and the name, and a plate of their base
+  // behind it, 5 px to the right and down. The link's box takes the plate in, so that the page's ring round a focused card goes round all of it, and the link has the card's
+  // corners: the ring is an outline, which follows the border radius, so it is round as the card is and not square. A cell of a shelf is a row of flex that the link fills, the
+  // frame fills the link, and the name takes what the picture leaves of the frame, so the cards of a row are as tall as the tallest of them. The link is no wider than its cell
+  // (`min-w-0`): a flex item is as wide as the widest run in it, and at 320 px the part of NAME_22 that is held to its 「 /」, 75.84 px, made a card 10 px wider than
+  // its column, which took the room between two cards from 14 px down to 4.
+  it("draws each one as a small cover card in their own colours", async () => {
+    await openHub(published(), { [FOMIRA]: MINT });
+    const card = gridLink("Fomira");
+    expect(card.style.getPropertyValue("--recap-base")).toBe("#2E8B6F");
+    expect(card).toHaveClass("group", "relative", "flex", "min-w-0", "flex-1", "flex-col", "rounded-[14px]", "pr-[5px]", "pb-[5px]");
+    expect(card.parentElement).toHaveClass("flex");
+    // The plate comes first, so that the frame is drawn over it.
+    const [plate, frame, ...others] = [...card.children];
+    expect(others).toEqual([]);
+    expect(plate).toHaveAttribute("aria-hidden", "true");
+    expect(plate).toHaveClass("absolute", "inset-[5px_0_0_5px]", "rounded-[14px]", "bg-recap-base");
+    expect(frame).toHaveClass("flex", "flex-1", "flex-col", "rounded-[14px]", "p-[5px]", HOLOGRAPHIC_FRAME);
+    expect(frame!.querySelector("[data-testid='palette-avatar']")).toHaveClass("aspect-[214/252]", "rounded-[9px]");
+  });
+
+  it("draws each one's picture, the snapshot's where it has one and the registry's where it has none", async () => {
+    await openHub();
+    const picture = (name: string) => gridLink(name).querySelector("img")!;
+    expect(picture("Fomira")).toHaveAttribute("src", "https://yt3.ggpht.com/fomira-test=s800");
+    expect(picture("Sevari")).toHaveAttribute("src", channelProfiles[SEVARI]!.avatar!);
+    // The shelves run far down the page, so a picture is asked for when it comes near the screen.
+    expect(picture("Fomira")).toHaveAttribute("loading", "lazy");
+  });
+
+  // YouTube's pictures fail often enough that a card needs something in the place of one: the initial of the name, in the VTuber's colours (PaletteAvatar).
+  it("shows the initial when the picture does not load", async () => {
+    await openHub();
+    const avatar = gridLink("Fomira").querySelector("[data-testid='palette-avatar']")!;
+    fireEvent.error(avatar.querySelector("img")!);
+    expect(avatar.querySelector("img")).toBeNull();
+    expect(avatar.textContent).toBe("F");
+  });
+
+  // A VTuber who is published after the build has no palette from it, and their card is in the recap's default pink, which is what their own recap shows them in
+  // without one. It is not the site's grey, the timeline's colour for a VTuber who has none: a card in it would be the page's and not a recap's.
+  it("gives a VTuber the build has no palette for the recap's default pink", async () => {
+    await openHub(published(), { [FOMIRA]: MINT });
+    expect(gridLink("Pia").style.getPropertyValue("--recap-base")).toBe(DEFAULT_PALETTE.base);
+  });
+
+  // A VTuber whom a snapshot that was read does not list, such as one who has left the timeline and whose recap stays, has no company that the hub can name, and is
+  // not 個人勢 either, which would say that they have none. They are headed 「其他」, after everybody else. It names no company, so a search for it finds nobody.
+  it("heads those the snapshot does not list 「其他」, last", async () => {
+    const user = userEvent.setup();
+    const index = hubIndex();
+    findPeriod(index, "2026")!.channels.push({ id: NOVA, displayName: "Nova" });
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢", "其他"]);
+    expect(namesIn(shelfOf("其他"))).toEqual(["Nova"]);
+    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "其他");
+    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
   });
 
   it("does not list somebody who has a recap but no slug on this site, and has no link for her", async () => {
@@ -213,22 +491,6 @@ describe("the hub of a year", () => {
     expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
     expect(gridLink("Sevari")).toHaveAttribute("href", "/recap/2026/sakuromoonlit");
     expect(gridLink(NAME_22)).toHaveAttribute("href", "/recap/2026/otodama_hibiku");
-  });
-
-  it("draws each one's avatar at 64 px, the snapshot's where it has one and the registry's where it has none", async () => {
-    await openHub();
-    const avatar = (name: string) => gridLink(name).querySelector("img")!;
-    expect(avatar("Fomira")).toHaveAttribute("src", "https://yt3.ggpht.com/fomira-test=s800");
-    expect(avatar("Sevari")).toHaveAttribute("src", channelProfiles[SEVARI]!.avatar!);
-    expect(gridLink("Fomira").querySelector("[style*='width: 64px']")).not.toBeNull();
-  });
-
-  it("shows a name of 22 characters whole, wrapped inside its cell", async () => {
-    await openHub();
-    const name = within(gridLink(NAME_22)).getByText(NAME_22);
-    expect(name).toHaveClass("break-words");
-    expect(name).not.toHaveClass("truncate");
-    expect(gridNames()).toContain(NAME_22);
   });
 
   it("has links that are plain anchors, so that each is a page load (plan decision 14)", async () => {
@@ -398,22 +660,90 @@ describe("choosing a period", () => {
     expect(screen.queryByText(/YouTube/)).toBeNull();
   });
 
-  it("has chips that are buttons at least 44 px high", async () => {
+  // The periods are the timeline's types in the house look: buttons in a well, each 38 px high and made 44 px to tap by its `::after`, which reaches 3 px above and below it, so that the 6 px
+  // between two rows of a wrapping well is what the reach of the buttons leaves, and the two rows' 44 px touch and do not overlap. On a phone the buttons share their row and the well spans the
+  // panel; from 768 px each button is as wide as its label, with 18 px on each side, and the well is as wide as its buttons.
+  it("has the periods as buttons in a well, 44 px to tap, the picked one filled", async () => {
     await openHub();
-    for (const button of within(screen.getByRole("group", { name: "期間" })).getAllByRole("button")) {
+    const group = screen.getByRole("group", { name: "期間" });
+    expect(group).toHaveClass(
+      "flex", "flex-wrap", "gap-x-0.5", "gap-y-1.5", "rounded-[16px]", "bg-[var(--tl-well)]", "p-[3px]", "w-full", "md:w-auto", "md:flex-[0_1_auto]",
+    );
+    const buttons = within(group).getAllByRole("button");
+    for (const button of buttons) {
       expect(button).toHaveAttribute("type", "button");
-      expect(button).toHaveClass("min-h-11");
+      expect(button).toHaveClass(
+        "relative", "h-[38px]", "flex-1", "px-1", "text-[14px]", "whitespace-nowrap",
+        "after:absolute", "after:inset-x-0", "after:-inset-y-[3px]", "md:flex-none", "md:px-[18px]",
+      );
+      // A button has no minimum width. On a phone a row takes as many buttons as fit by their labels, which then share the row; a minimum width would stand in for the label's in
+      // packing the rows, and with `min-w-11` a well of five buttons that wrapped put all five in one row, over each other (measured). The label of a period that names its year,
+      // 「2026 年 12 月」, is 90.8 px wide, so three of them fit a row from 360 px and two or three at 320.
+      expect(button.className).not.toMatch(/min-w-/);
     }
+    // The picked one is filled with the page's solid colour, and the others are the page's text on the well.
+    const [picked, ...others] = buttons;
+    expect(picked).toHaveAttribute("aria-pressed", "true");
+    expect(picked).toHaveClass("bg-[var(--tl-solid-bg)]", "text-[var(--tl-solid-fg)]");
+    for (const other of others) {
+      expect(other).toHaveAttribute("aria-pressed", "false");
+      expect(other).toHaveClass("text-[var(--tl-fg)]");
+      expect(other).not.toHaveClass("bg-[var(--tl-solid-bg)]");
+    }
+    // Their numbers are Nunito's, as the timeline sets a number.
+    expect([...chip("2026 年度").querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["2026"]);
+    expect([...chip("12 月").querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["12"]);
+  });
+
+  // From February 2027 the months name their year, and one more period comes every month: at the end of 2027 there are fifteen. The well lists them newest first and wraps them, and on a
+  // wide screen they are too many to sit beside the search, so they go under it.
+  it("lists every period, newest first, in a well that wraps", async () => {
+    const index = hubIndex();
+    // The index is latest first, so the months of 2027 are put in front of the year, from November back to January, as copies of a month of 2026.
+    const december = index.periods[1]!;
+    for (let month = 1; month <= 11; month += 1) {
+      const id = `2027-${String(month).padStart(2, "0")}`;
+      const last = new Date(Date.UTC(2027, month, 0)).toISOString().slice(0, 10);
+      index.periods.unshift({ ...december, id, from: `${id}-01`, to: last });
+    }
+    vi.setSystemTime(taipei("2027-12-10T12:00:00"));
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    const group = screen.getByRole("group", { name: "期間" });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons).toHaveLength(15);
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "2027 年 11 月", "2027 年 10 月", "2027 年 9 月", "2027 年 8 月", "2027 年 7 月", "2027 年 6 月", "2027 年 5 月", "2027 年 4 月", "2027 年 3 月", "2027 年 2 月", "2027 年 1 月",
+      "2026 年度", "2026 年 12 月", "2026 年 11 月", "2026 年 10 月",
+    ]);
+    // The latest month is the one the hub is on, and it is the first.
+    expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", ...Array<string>(14).fill("false")]);
+    expect(screen.getByRole("heading", { level: 1, name: "2027 年 11 月直播回顧" })).toBeInTheDocument();
+    // The well wraps, with 6 px between its rows, and the panel's row lets it drop under the search.
+    expect(group).toHaveClass("flex-wrap", "gap-y-1.5");
+    expect(screen.getByRole("search").parentElement).toHaveClass("flex-wrap");
   });
 });
 
 describe("searching", () => {
   const search = () => screen.getByRole("textbox", { name: "找 VTuber" });
 
-  it("has a field labelled 「找 VTuber」 that asks for a name, a @handle or a group", async () => {
-    await openHub();
+  // The field is the home page's picker field: a well, 44 px high, with a magnifier in it. Its name is its own (`aria-label`), and no line of words stands over it any more, so the page
+  // says 「找 VTuber」 to a screen reader and not to the eye. Its words are 16 px, and not the picker's 15: iOS Safari zooms into a field that is focused under 16 px.
+  it("has a field named 「找 VTuber」, with no words over it", async () => {
+    const { container } = await openHub();
+    expect(search()).toHaveAttribute("aria-label", "找 VTuber");
+    expect(screen.queryByText("找 VTuber")).toBeNull();
+    expect(container.querySelector("label")).toBeNull();
     expect(search()).toHaveAttribute("placeholder", "名字、@handle 或團體");
-    expect(screen.getByRole("search")).toContainElement(search());
+    expect(search()).toHaveAttribute("type", "text");
+    expect(search()).toHaveAttribute("enterkeyhint", "search");
+    expect(search()).toHaveAttribute("autocomplete", "off");
+    expect(search()).toHaveAttribute("spellcheck", "false");
+    expect(search()).toHaveClass("h-11", "w-full", "min-w-0", "rounded-[18px]", "border-[1.5px]", "bg-[var(--tl-well)]", "pl-10", "text-base");
+    expect(search()).not.toHaveClass("text-[15px]");
+    const box = screen.getByRole("search");
+    expect(box).toContainElement(search());
+    expect(box.querySelector("svg[aria-hidden]")).not.toBeNull();
   });
 
   it.each<[string, string, string[]]>([
@@ -462,6 +792,43 @@ describe("searching", () => {
     expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
     expect(screen.queryByRole("list")).toBeNull();
   });
+
+  // A search keeps the companies in their order and leaves out each one that it finds nobody in, and the shelves that are left are packed from the start again.
+  it("drops a company that a search leaves empty and keeps the others in their places", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    // The snapshot gives a handle, which starts with a @, to everybody of a company and to nobody of 個人勢.
+    await user.type(search(), "@");
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣"]);
+    await user.clear(search());
+    await user.type(search(), "sevari");
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(classesWith(shelfOf("辰光企劃"), "col-span")).toEqual(["col-span-1"]);
+    await user.clear(search());
+    await user.type(search(), "辰光");
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(gridNames()).toEqual(["Fomira", "Pia", "Sevari"]);
+  });
+
+  // A search that finds nobody says so in a note of the page, as the timeline's notes are. The status is in the page all along, empty and for a screen reader alone
+  // while there are cards, so that a screen reader that is told of a change in it hears the words when they come.
+  it("says 「找不到符合的 VTuber」 in a note", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    const status = screen.getByRole("status");
+    expect(status).toHaveClass("sr-only");
+    expect(status).not.toHaveClass("tl-panel");
+    expect(status).toBeEmptyDOMElement();
+    await user.type(search(), "zzz");
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent(NO_MATCH);
+    expect(status).toHaveClass("tl-panel", "tl-block");
+    expect(status).not.toHaveClass("sr-only");
+    expect(screen.queryByRole("list")).toBeNull();
+    await user.clear(search());
+    expect(status).toHaveClass("sr-only");
+    expect(status).toBeEmptyDOMElement();
+  });
 });
 
 describe("when the snapshot cannot be read", () => {
@@ -479,6 +846,16 @@ describe("when the snapshot cannot be read", () => {
     expect(gridLink("Fomira").querySelector("img")).toHaveAttribute("src", channelProfiles[FOMIRA]!.avatar!);
     expect(gridLink("Fomira")).toHaveAttribute("href", "/recap/2026/hitomi");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Without a snapshot nobody's company is known, so there are no shelves to head: the hub is one list, by name.
+  it("is one list with no heading when the snapshot cannot be read", async () => {
+    await openHub(published({ [SNAPSHOT_URL]: status(500) }));
+    expect(shelves()).toEqual([]);
+    expect(screen.getAllByRole("list")).toHaveLength(1);
+    const names = gridNames() as string[];
+    expect(names).toHaveLength(YEAR_GRID.length);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "zh-Hant")));
   });
 
   it("still finds a VTuber by the name of the channel in the registry", async () => {
@@ -506,14 +883,24 @@ describe("when the snapshot cannot be read", () => {
 });
 
 describe("when there is nothing to show", () => {
+  /** The title of a hub that has no period to name: a heading of 「直播回顧」 alone, under the empty line of the period, which keeps its room so that the words do not move. */
+  const expectBareTitle = () => {
+    const title = screen.getByRole("heading", { level: 1, name: "直播回顧" });
+    expect(title.firstElementChild).toHaveClass("h-[22px]");
+    expect(title.firstElementChild).toBeEmptyDOMElement();
+  };
+
   it.each<[string, Answers]>([
     ["nothing is published yet, which the data host says with a 404", { [INDEX_URL]: status(404) }],
     ["the index lists no period", { [INDEX_URL]: json({ ...recapIndex(), periods: [] }) }],
   ])("says 「還沒有公開的回顧。」 and leads back to the timeline when %s", async (_why, answers) => {
     await openHub(published(answers));
-    expect(screen.getByRole("heading", { level: 1, name: "直播回顧" })).toBeInTheDocument();
+    expectBareTitle();
     expect(screen.getByText("還沒有公開的回顧。")).toBeInTheDocument();
+    // A note of the page, as the timeline's are.
+    expect(screen.getByText("還沒有公開的回顧。").closest(".tl-panel.tl-block")).not.toBeNull();
     expect(screen.getByRole("link", { name: "回到直播時間軸" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "回到直播時間軸" })).toHaveClass("tl-pill-button");
     expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -524,8 +911,11 @@ describe("when there is nothing to show", () => {
     const user = userEvent.setup();
     const failed = stubFetch(published({ [INDEX_URL]: status(500) }));
     render(<RecapHub />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
-    expect(screen.getByRole("heading", { level: 1, name: "直播回顧" })).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(NOT_READABLE);
+    // A note of the page, as the timeline's are.
+    expect(alert.closest(".tl-panel.tl-block")).not.toBeNull();
+    expectBareTitle();
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByText("還沒有公開的回顧。")).toBeNull();
     expect(requestsFor(failed, INDEX_URL)).toBe(1);
@@ -559,10 +949,11 @@ describe("when there is nothing to show", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(NOT_READABLE);
   });
 
-  it("has a retry button that is at least 44 px high", async () => {
+  // The page's pill is 44 px high at least (`.tl-pill-button` in globals.css).
+  it("has a retry button that is the page's pill, at least 44 px high", async () => {
     stubFetch(published({ [INDEX_URL]: status(500) }));
     render(<RecapHub />);
-    expect(await screen.findByRole("button", { name: "重試" })).toHaveClass("min-h-12");
+    expect(await screen.findByRole("button", { name: "重試" })).toHaveClass("tl-pill-button");
   });
 });
 
@@ -572,12 +963,14 @@ describe("where its lines break", () => {
   /** The pairs of a number and its unit that the text holds together: the spans that a line does not break in. */
   const held = (element: HTMLElement) => [...element.querySelectorAll("span.whitespace-pre")].map((span) => span.textContent);
 
-  it("balances the heading, and holds the numbers of a year's and of a month's to their units", async () => {
+  // The period's line does not wrap at all (`whitespace-nowrap`), so a year's 「2026」 has nothing to be held to; a month's numbers are held to their units all the same.
+  it("balances the heading, and holds the numbers of a month's to their units", async () => {
     const user = userEvent.setup();
     await openHub();
     const year = screen.getByRole("heading", { level: 1, name: "2026 直播回顧" });
     expect(year).toHaveClass("text-balance");
-    expect(held(year)).toEqual(["2026 直"]);
+    expect(year.firstElementChild).toHaveClass("whitespace-nowrap");
+    expect(held(year)).toEqual([]);
     await user.click(chip("11 月"));
     const month = screen.getByRole("heading", { level: 1, name: "2026 年 11 月直播回顧" });
     expect(month).toHaveClass("text-balance");
@@ -618,12 +1011,13 @@ describe("where its lines break", () => {
     expect(month.querySelectorAll("wbr")).toHaveLength(0);
   });
 
-  // The pill is a note of facts joined by dots, held as the notes of the cover and of the share images are (NoBreakUnits `phrases`): each phrase is a span that
+  // The pill is a note of facts joined by dots, held as the notes of the cover and of the share images are (NumberText `phrases`): each phrase is a span that
   // does not wrap, with its dot at the end of it, and a line breaks only at the plain space after a dot, never inside a phrase. Held by its dots alone, such a note
-  // broke 「YouTube」 from its date. The pill of a year counted to 11/30 is 250 px of text and the line of a 320 px page, the pill's padding and border taken off, is
-  // 246: a plain line left 「起」 alone, and it now breaks as 「算到 11/30 · YouTube 1/1 起 ·」 over 「Twitch 10/1 起」 (measured in Chromium, WebKit and Firefox with
-  // DM Sans at 13 px). The pill is inline-flex, which makes each child element a flex item and drops the spaces between them, so its text is one flex item: the
-  // span that balances it. jsdom lays out no lines, so what is pinned is the markup.
+  // broke 「YouTube」 from its date. When the hub was the recap's night, in DM Sans at 13 px, the pill of a year counted to 11/30 was 250 px of text and the line of a
+  // 320 px page, the pill's padding and border taken off, 246: a plain line left 「起」 alone, and held so it broke as 「算到 11/30 · YouTube 1/1 起 ·」 over
+  // 「Twitch 10/1 起」 (measured in Chromium, WebKit and Firefox). The pill is now set in the timeline's type, with its numbers in Nunito, and where it breaks is
+  // checked in a browser in the release check. The pill is inline-flex, which makes each child element a flex item and drops the spaces between them, so its text
+  // is one flex item: the span that balances it. jsdom lays out no lines, so what is pinned is the markup.
   it.each<[whose: string, index: () => RecapIndex, month: string | null, pill: string, phrases: string[]]>([
     ["a partial year's", () => hubIndex(partialYearIndex()), null, PARTIAL_YEAR_PILL, ["算到 11/30 ·", "YouTube 1/1 起 ·", "Twitch 10/1 起"]],
     ["a whole year's", () => hubIndex(), null, YEAR_PILL, ["YouTube 全年 ·", "Twitch 10/1 起"]],
@@ -643,25 +1037,78 @@ describe("where its lines break", () => {
     expect([...text.childNodes].map((node) => node.textContent)).toEqual(phrases.flatMap((phrase, at) => (at === 0 ? [phrase] : [" ", phrase])));
   });
 
-  it("balances the name under an avatar of the grid, which wraps in a cell of a third of the page", async () => {
+  // The name on a card is 13 px and takes up to three lines, which the longest name that is published takes on a phone: a longer one is cut there, and its title
+  // has it whole. It is balanced, a word that has no room on its line breaks anywhere rather than run out of the card, and the 「 / 」 between its parts stays at the
+  // end of a line (HeldName), so that no line starts with it. The part that is held to the mark does not break: on a phone under 351 px NAME_22's is wider than its
+  // line, and the clamp cuts it at the name's edge, mark and all, while the card keeps to its column. A pointer over the card underlines the name. It is held by a
+  // `whitespace-pre` span and no no-break space, so the link is still named by the name as it is written.
+  it("writes a name in up to three lines, whole in its title, a separator kept at the end of its line", async () => {
     await openHub();
-    for (const name of ["Fomira", "鏡海 Ceruna", NAME_22]) {
-      expect(within(gridLink(name)).getByText(name)).toHaveClass("text-balance", "break-words");
+    const card = gridLink(NAME_22);
+    const name = within(card).getByTitle(NAME_22);
+    expect(name).toHaveClass(
+      "line-clamp-3", "min-h-[34px]", "flex-1", "text-[13px]", "leading-[1.3]", "text-balance", "wrap-anywhere", "text-recap-ink", "group-hover:underline",
+    );
+    expect(name.textContent).toBe(NAME_22);
+    expect(held(name)).toEqual(["愛海ヒソラ /"]);
+  });
+
+  // The page keeps the Chinese and the Japanese of its words whole (`keep-all`, on `.tl-type`), which sees no place to break inside a run that has no space. Such a name
+  // was one run, which `overflow-wrap` broke wherever its line ran out, a letter or a character from its end. Where a name changes script with no space, from Han or kana
+  // to Latin letters or back, a line may now break: a `<wbr>`, which adds no character, so that the link is still named by the name as it is written. A name that is one
+  // run, with no space and no change of script, takes `word-break: normal`, under which its Chinese or its Japanese breaks between any two characters, so that
+  // `text-balance` splits it evenly. A name with a space breaks at its spaces, as it did, and a part that HeldName holds to its mark has no place to break added in it,
+  // though it may change script, since it does not break at all.
+  it("lets a name break where it changes script with no space, and a name of one script between any two of its characters", async () => {
+    const index = hubIndex();
+    const year = findPeriod(index, "2026")!;
+    const rename = (id: string, displayName: string) => { year.channels.find((listed) => listed.id === id)!.displayName = displayName; };
+    rename(FOMIRA, "碧Fomira");
+    rename(PIA, "翠Pia / Lune");
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    /** The name on the card that is named so, which also finds the card by the name, whole. */
+    const nameOn = (name: string) => within(gridLink(name)).getByTitle(name);
+    /** What a name is made of, in order: its text, and a 「|」 for each place that a line may break at. */
+    const pieces = (element: Element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent));
+
+    const mixed = nameOn("碧Fomira");
+    expect(pieces(mixed)).toEqual(["碧", "|", "Fomira"]);
+    expect(mixed.textContent).toBe("碧Fomira");
+    expect(mixed).not.toHaveClass("[word-break:normal]");
+
+    const oneScript = nameOn("桃里桃桃");
+    expect(oneScript).toHaveClass("[word-break:normal]");
+    expect(oneScript.querySelector("wbr")).toBeNull();
+
+    const spaced = nameOn("鏡海 Ceruna");
+    expect(spaced).not.toHaveClass("[word-break:normal]");
+    expect(spaced.querySelector("wbr")).toBeNull();
+
+    for (const [name, part] of [[NAME_22, "愛海ヒソラ /"], ["翠Pia / Lune", "翠Pia /"]] as const) {
+      const kept = nameOn(name).querySelector("span.whitespace-pre")!;
+      expect(kept.textContent).toBe(part);
+      expect(kept.querySelector("wbr")).toBeNull();
     }
   });
 });
 
 describe("while it loads, and in the exported page", () => {
-  it("shows the night with where the heading will be, and 「載入中」 for those who cannot see it: no spinner, and no list yet", async () => {
+  // The period is not known until the recaps come, so the page has no heading yet: the title is drawn for the eye alone, 「直播回顧」 under the empty line of
+  // the period, which keeps its room so that the words do not move when the period comes. What is said is the note, which everybody can see.
+  it("shows the title and 「載入中…」 while it loads: no heading yet, nothing that moves", async () => {
     let release!: (response: Response) => void;
     stubFetch(published({ [INDEX_URL]: () => new Promise<Response>((resolve) => { release = resolve; }) }));
     const { container } = render(<RecapHub />);
-    expect(screen.getByRole("status")).toHaveTextContent("載入中");
-    expect(screen.getByText("載入中")).toHaveClass("sr-only");
-    expect(container.querySelector(".recap-night")).not.toBeNull();
-    expect(container.querySelector("[class*='animate-']")).toBeNull();
-    expect(container.querySelectorAll("[aria-hidden='true'].rounded-full")).toHaveLength(2);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("載入中…");
+    expect(status).toHaveClass("tl-panel", "tl-block");
+    expect(status).not.toHaveClass("sr-only");
     expect(screen.queryByRole("heading")).toBeNull();
+    const title = screen.getByText("直播回顧").closest("[aria-hidden='true']")!;
+    expect(title).not.toBeNull();
+    expect(title.firstElementChild).toHaveClass("h-[22px]");
+    expect(title.firstElementChild).toBeEmptyDOMElement();
+    expect(container.querySelector("[class*='animate-']")).toBeNull();
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
@@ -670,12 +1117,13 @@ describe("while it loads, and in the exported page", () => {
     expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
     release(new Response(JSON.stringify(hubIndex())));
     await heading();
-    expect(screen.queryByText("載入中")).toBeNull();
+    expect(screen.queryByText("載入中…")).toBeNull();
   });
 
-  it("has that skeleton in the page's own HTML, before any script runs", () => {
+  it("has that page in its own HTML, before any script runs", () => {
     for (const html of [renderToString(<RecapHub />), renderToString(<RecapHubPage />)]) {
-      expect(html).toContain("載入中");
+      expect(html).toContain("載入中…");
+      expect(html).toContain("tl-page");
       expect(html).toContain("recap-night");
       expect(html).toContain("統計方式");
       expect(html).toContain("直播回顧");
@@ -708,9 +1156,21 @@ describe("the page", () => {
     expect(generateMetadata().openGraph?.images).toEqual([expect.objectContaining({ url: "/recap/og/2027/generic.png" })]);
   });
 
-  it("is the hub", async () => {
+  it("is the hub, with the font that the build cut for the timeline", async () => {
+    // A file of its own: the head keeps the preload of the font that an earlier test gave the hub.
+    const FONT = "/fonts/timeline-huninn-9876543210.woff2";
+    build.data!.timelineFont = () => FONT;
     stubFetch(published());
     render(<RecapHubPage />);
     expect(await screen.findByRole("heading", { level: 1, name: "2026 直播回顧" })).toBeInTheDocument();
+    expect(document.head.querySelector(`link[rel="preload"][as="font"][href="${FONT}"]`)).not.toBeNull();
+  });
+
+  it("is the hub in the colours the build has", async () => {
+    build.data!.listedPalettes = () => ({ [FOMIRA]: MINT });
+    stubFetch(published());
+    render(<RecapHubPage />);
+    await screen.findByRole("heading", { level: 1, name: "2026 直播回顧" });
+    expect(gridLink("Fomira").style.getPropertyValue("--recap-base")).toBe("#2E8B6F");
   });
 });

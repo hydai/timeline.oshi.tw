@@ -145,9 +145,10 @@ const isFile = (path) => {
 };
 
 /**
- * The files of the code that sets words on the timeline, as paths, sorted: the components, but not the recap's own (`app/components/recap/`), the
- * files of `lib/`, and the two files of the recap that the timeline reads for the banner and the link into a recap, `lib/recap/entries.ts` and
- * `lib/recap/views/context.ts`. A file or a folder that is not there is not listed.
+ * The files of the code that sets words on the timeline, as paths, sorted: the components, the hub of the recaps (`RecapHub.tsx`) among them, but not
+ * the recap's own (`app/components/recap/`); the files of `lib/`; and the three files of the recap that the timeline reads: `lib/recap/entries.ts` and
+ * `lib/recap/views/context.ts`, for the banner, the link into a recap and the hub, and `lib/recap/config.ts`, for the words of what the hub's periods
+ * cover. A file or a folder that is not there is not listed.
  * @param {string} webDir The web directory.
  * @returns {string[]}
  */
@@ -156,7 +157,11 @@ export function timelineSourceFiles(webDir) {
   return [
     ...filesUnder(components, true).filter((file) => /\.tsx?$/.test(file) && relative(components, file).split(sep)[0] !== "recap"),
     ...filesUnder(join(webDir, "lib"), false).filter((file) => file.endsWith(".ts")),
-    ...[join(webDir, "lib", "recap", "entries.ts"), join(webDir, "lib", "recap", "views", "context.ts")].filter(isFile),
+    ...[
+      join(webDir, "lib", "recap", "config.ts"),
+      join(webDir, "lib", "recap", "entries.ts"),
+      join(webDir, "lib", "recap", "views", "context.ts"),
+    ].filter(isFile),
   ].sort();
 }
 
@@ -378,16 +383,21 @@ export function preloadedTimelineFont(html) {
 }
 
 /**
- * Whether the pages of the timeline in an export all preload one file of the subset, and the export holds it. The pages are `index.html` and every
- * `v/*.html` of `outDir`, read in that order, those of the VTubers by their names. What stands beside them in `v/`, the folders and the payloads of
- * the router, is no page; nor are the recap's pages and the not-found page, which set no word in the subset. A page that is not there preloads none.
+ * Whether the pages of the timeline in an export all preload one file of the subset, and the export holds it. The pages are `index.html`, the hub of
+ * the recaps `recap.html`, and every `v/*.html` of `outDir`, read in that order, those of the VTubers by their names. What stands beside them in `v/`,
+ * the folders and the payloads of the router, is no page; nor are the recap's other pages and the not-found page, which set no word in the subset. A
+ * page that is not there preloads none.
  * @param {string} outDir The directory that `next build` exports to: `out/` of the web directory.
  * @returns {{ file: string, pages: number } | { problem: string }} The file as the pages name it (`/fonts/…`) and the number of pages read, or the first
  *   problem, as words for the log, with the paths as they are under the web directory (`out/…`). The problems come in this order: a page that
  *   preloads no font, the first one in the order of the pages; pages that preload different fonts; the font's file missing from the export.
  */
 export function checkTimelineFont(outDir) {
-  const pages = [join(outDir, "index.html"), ...filesUnder(join(outDir, "v"), false).filter((file) => file.endsWith(".html")).sort()];
+  const pages = [
+    join(outDir, "index.html"),
+    join(outDir, "recap.html"),
+    ...filesUnder(join(outDir, "v"), false).filter((file) => file.endsWith(".html")).sort(),
+  ];
   const fonts = pages.map((page) => preloadedTimelineFont(isFile(page) ? readFileSync(page, "utf8") : ""));
   const without = fonts.indexOf(null);
   if (without !== -1) return { problem: `${join("out", relative(outDir, pages[without]))} preloads no timeline font` };

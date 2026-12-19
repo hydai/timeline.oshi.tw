@@ -2,6 +2,7 @@
 // reader picks another, and the VTubers who have a recap in it. The timeline has the banner on its home page and the link on the page of a
 // VTuber (UI §9.1, §9.2). Plain functions of the published index and the timeline's snapshot, so the pages only draw them.
 import { channelProfiles } from "../channel-aliases";
+import { orderGroups } from "../filter";
 import type { Snapshot } from "../types";
 import type { RecapIndex, RecapPeriod } from "./types";
 import { channelPeriods, periodWords, recapPath } from "./views/context";
@@ -48,8 +49,9 @@ export function defaultHubPeriod(index: RecapIndex, nowMs: number): string | nul
 }
 
 /**
- * One VTuber in the hub's grid. `displayName` is what the recap calls them, which is what the grid shows; `name` is the channel's name, and
- * `group` the company, 「個人勢」 for a VTuber with none and empty when there is no snapshot to say. `handle` starts with a @.
+ * One VTuber in the hub's list. `displayName` is what the recap calls them, which is what the hub shows; `name` is the channel's name, and
+ * `group` the company: 「個人勢」 for a VTuber that the snapshot lists with none, and empty for one that it does not list, which is every VTuber
+ * when there is no snapshot to say. `handle` starts with a @.
  */
 export interface HubChannel {
   channelId: string;
@@ -63,20 +65,28 @@ export interface HubChannel {
 }
 
 const UNGROUPED = "個人勢";
+/**
+ * The heading of the VTubers that a snapshot that was read does not list. It names no company, and it is not 個人勢 either, which would say that
+ * they have none.
+ */
+const UNLISTED = "其他";
 
 /**
- * The VTubers who have a recap in a period and a slug on this site, as the grid lists them: company by company in the order of the
- * snapshot's groups, VTubers with no company after them, and inside a company by name, never by any number (data decision 3). The
- * snapshot only adds to what the registry knows: without it, or without an entry for a channel, the registry's avatar and name stand in
- * and there is no company to sort by.
+ * The VTubers who have a recap in a period and a slug on this site, as the hub lists them: company by company, the company with the most
+ * VTubers in the snapshot first and those of one size by name (`orderGroups`, the order of the home page's picker), then the VTubers with no
+ * company, and last those that the snapshot does not list. Inside a company they go by name, never by any number (data decision 3): how many
+ * VTubers a company has ranks the company and no VTuber. Every VTuber of the snapshot counts, not only those that the period lists, so that a
+ * company keeps its place from one period to the next. The snapshot only adds to what the registry knows: without it, or without an entry for
+ * a channel, the registry's avatar and name stand in and there is no company to sort by.
  */
 export function hubChannels(period: RecapPeriod, snapshot: Snapshot | null): HubChannel[] {
-  const groups = (snapshot?.groups ?? []).map((group) => group.trim());
-  // A group the snapshot does not list, which it never lacks, is placed with those who have none.
-  const rank = (group: string) => {
-    const at = groups.indexOf(group);
-    return at === -1 ? groups.length : at;
-  };
+  const sizes = new Map<string, number>();
+  for (const known of Object.values(snapshot?.channels ?? {})) {
+    const company = known.group?.trim();
+    if (company) sizes.set(company, (sizes.get(company) ?? 0) + 1);
+  }
+  // The companies in their order, 個人勢 after them, and after 個人勢 the VTubers that the snapshot does not list, whose group is empty.
+  const order = [...orderGroups(sizes), UNGROUPED, ""];
   const channels: HubChannel[] = [];
   for (const listed of period.channels) {
     const profile = channelProfiles[listed.id];
@@ -93,7 +103,29 @@ export function hubChannels(period: RecapPeriod, snapshot: Snapshot | null): Hub
       href: recapPath(profile.slug, period.id),
     });
   }
-  return channels.sort((a, b) => rank(a.group) - rank(b.group) || a.displayName.localeCompare(b.displayName, "zh-Hant"));
+  return channels.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.displayName.localeCompare(b.displayName, "zh-Hant"));
+}
+
+/**
+ * One company's VTubers in the hub, under the company's name. `heading` is the company, 「個人勢」 for the VTubers with none and 「其他」 for those
+ * that the snapshot does not list; it is null for the one section of a hub that has no snapshot to say who is of which company.
+ */
+export interface HubSection { heading: string | null; channels: HubChannel[] }
+
+/**
+ * The hub's list split into its sections, in the order it has: a new section starts where the company changes. A search that leaves a company out
+ * leaves its section out, then, and the sections that remain keep their order. With no snapshot nobody's company is known, so the list is one
+ * section with no heading; with nobody in the list there is no section at all.
+ */
+export function hubSections(channels: readonly HubChannel[], hasSnapshot: boolean): HubSection[] {
+  const sections: HubSection[] = [];
+  for (const channel of channels) {
+    const heading = hasSnapshot ? (channel.group || UNLISTED) : null;
+    const last = sections.at(-1);
+    if (last?.heading === heading) last.channels.push(channel);
+    else sections.push({ heading, channels: [channel] });
+  }
+  return sections;
 }
 
 /**
