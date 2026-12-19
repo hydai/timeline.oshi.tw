@@ -99,7 +99,7 @@ describe("stripComments", () => {
 });
 
 describe("timelineSourceFiles", () => {
-  it("lists the components but the recap's, the files of lib, and the two files of the recap that the timeline reads", () => {
+  it("lists the components but the recap's, the files of lib, and the three files of the recap that the timeline reads", () => {
     const webDir = webDirWith({
       "app/components/A.tsx": "",
       "app/components/usePopover.ts": "",
@@ -111,6 +111,7 @@ describe("timelineSourceFiles", () => {
       "lib/x.ts": "",
       "lib/y.tsx": "",
       "lib/data.json": "{}",
+      "lib/recap/config.ts": "",
       "lib/recap/entries.ts": "",
       "lib/recap/other.ts": "",
       "lib/recap/views/context.ts": "",
@@ -120,6 +121,7 @@ describe("timelineSourceFiles", () => {
       "app/components/A.tsx",
       "app/components/nested/B.tsx",
       "app/components/usePopover.ts",
+      "lib/recap/config.ts",
       "lib/recap/entries.ts",
       "lib/recap/views/context.ts",
       "lib/x.ts",
@@ -422,13 +424,14 @@ describe("the check at the end of the build", () => {
   /** The `out/` of a build whose pages all preload the font, as the files of a web directory. */
   const EXPORT: Record<string, string> = {
     "out/index.html": pageWith(preloadOf(FONT)),
+    "out/recap.html": pageWith(preloadOf(FONT)),
     "out/v/a.html": pageWith(preloadOf(FONT)),
     "out/v/b.html": pageWith(preloadOf(FONT)),
     // What the export writes beside a page of a VTuber, and the pages that are not the timeline's, which set no word in the font: none is read.
     "out/v/a.txt": "the payload of the router",
     "out/v/a/__next._tree.txt": "the payload of the router",
     "out/404.html": NO_FONT,
-    "out/recap.html": NO_FONT,
+    "out/recap/about.html": NO_FONT,
     [FONT_FILE]: "a woff2 file",
   };
 
@@ -465,13 +468,14 @@ describe("the check at the end of the build", () => {
 
   it("ends the build with the font that every page preloads", async () => {
     const { stdout, stderr } = await verify(webDirOfExport());
-    // Three pages: the home page and the two of VTubers. The payloads beside them, the recap and the not-found page are not read.
-    expect(stdout.trimEnd().split("\n").at(-1)).toBe("timeline font: every page preloads /fonts/timeline-huninn-0123456789.woff2 (3 pages)");
+    // Four pages: the home page, the hub of the recaps and the two of VTubers. The payloads beside them, the recap's other pages and the not-found page are not read.
+    expect(stdout.trimEnd().split("\n").at(-1)).toBe("timeline font: every page preloads /fonts/timeline-huninn-0123456789.woff2 (4 pages)");
     expect(stderr).toBe("");
   });
 
   it.each([
     ["index.html has no link", { "out/index.html": NO_FONT }, "out/index.html preloads no timeline font"],
+    ["recap.html has no link", { "out/recap.html": NO_FONT }, "out/recap.html preloads no timeline font"],
     ["v/a.html has no link", { "out/v/a.html": NO_FONT }, "out/v/a.html preloads no timeline font"],
     ["v/b.html preloads another hash", { "out/v/b.html": pageWith(preloadOf(ANOTHER_FONT)) }, "the pages preload different timeline fonts"],
     // A page with no font comes before pages that differ, even when it is read after one of them.
@@ -488,6 +492,7 @@ describe("the check at the end of the build", () => {
     ],
     ["the font file is missing", { [FONT_FILE]: null }, `${FONT_FILE} is missing`],
     ["index.html is not there", { "out/index.html": null }, "out/index.html preloads no timeline font"],
+    ["recap.html is not there", { "out/recap.html": null }, "out/recap.html preloads no timeline font"],
   ])(
     "says loudly, in the last lines, that the timeline ships without its font, and still exits 0 (%s)",
     async (_what, changes, problem) => {
@@ -502,9 +507,11 @@ describe("the check at the end of the build", () => {
     },
   );
 
-  it("names the first page without the font: the home page, and then the pages of the VTubers in the order of their names", () => {
+  it("names the first page without the font: the home page, the hub, and then the pages of the VTubers in the order of their names", () => {
     const firstProblem = (changes: Record<string, string | null>) => checkTimelineFont(join(webDirOfExport(changes), "out"));
     expect(firstProblem({ "out/v/b.html": NO_FONT, "out/v/a.html": NO_FONT })).toEqual({ problem: "out/v/a.html preloads no timeline font" });
+    expect(firstProblem({ "out/v/a.html": NO_FONT, "out/recap.html": NO_FONT })).toEqual({ problem: "out/recap.html preloads no timeline font" });
+    expect(firstProblem({ "out/recap.html": NO_FONT, "out/index.html": NO_FONT })).toEqual({ problem: "out/index.html preloads no timeline font" });
     expect(firstProblem({ "out/v/a.html": NO_FONT, "out/index.html": NO_FONT })).toEqual({ problem: "out/index.html preloads no timeline font" });
   });
 
@@ -568,7 +575,7 @@ describe("the type of the timeline, in globals.css", () => {
   // drawn or not, so a page that left DM Sans on its <html> and its <body> made Safari download a font that the timeline never draws with, on every first open. The two elements are the ones
   // that name it, for the base of Tailwind sets <html> in it and the rule for <body> sets it again, and the scripts, the hidden element that holds the metadata and the route announcer
   // inherit it from them. jsdom fetches no font, so the rules are read as text: a page that has the root of the type sets the two in the fonts of the system, and every other page, the
-  // recap's and the not-found page, has no such root and keeps the DM Sans of its body.
+  // recap's other pages and the not-found page, has no such root and keeps the DM Sans of its body.
   it("sets the html and the body of a page that has the type in the fonts of the system, so that nothing outside the root has DM Sans to inherit", () => {
     for (const selector of ["html:has(.tl-type)", "body:has(.tl-type)"]) {
       expect(propertyOf(selector, "font-family"), selector).toBe("var(--tl-system-font)");
@@ -580,7 +587,8 @@ describe("the type of the timeline, in globals.css", () => {
 // A page of the timeline is not to be styled with DM Sans. WebKit fetches a web font as soon as an element is styled with it, drawn or not, and DM Sans cost Safari 37 KB on every first open of a timeline
 // page. DM Sans is the type of the recap and of the layout that every page shares, and Tailwind's `font-sans` is it, through `--font-sans`, `--font-primary` and `--font-dm-sans`. It is also written `DM Sans`, `DM_Sans`
 // and `dmSans`. So this reads what a timeline page is made of for each of those names: the files that `timelineSourceFiles` lists, the modules of the recap's components that those import (the timeline draws with them
-// too), and the two pages. The layout is not read: it names DM Sans on purpose, for the recap's pages, and the rule for <html> and <body> in globals.css, which the test above holds, keeps it off a page of the timeline.
+// too), and the three pages, the home page, a VTuber's and the hub of the recaps. The layout is not read: it names DM Sans on purpose, for the recap's pages, and the rule for <html> and <body> in globals.css, which the
+// test above holds, keeps it off a page of the timeline.
 describe("no DM Sans on a timeline page", () => {
   const DM_SANS = /(?<![\w-])(?:--)?font-sans(?![\w-])|--font-dm-sans|--font-primary|DM[ _]Sans|dmSans/;
   const RECAP_COMPONENTS = join(WEB_DIR, "app", "components", "recap");
@@ -598,12 +606,12 @@ describe("no DM Sans on a timeline page", () => {
 
   it("finds no DM Sans source in what a timeline page is made of", () => {
     const listed = timelineSourceFiles(WEB_DIR);
-    const pages = [join(WEB_DIR, "app", "page.tsx"), join(WEB_DIR, "app", "v", "[slug]", "page.tsx")];
+    const pages = [join(WEB_DIR, "app", "page.tsx"), join(WEB_DIR, "app", "v", "[slug]", "page.tsx"), join(WEB_DIR, "app", "recap", "page.tsx")];
     const scanned = [...new Set([...listed, ...listed.flatMap(recapModulesImportedBy), ...pages])].sort();
 
     // The scan is never empty. NightBackground is a module of the recap that the page imports, and its class is set in DM Sans, so it is in the list only while the imports are found.
     const names = scanned.map((file) => relative(WEB_DIR, file));
-    expect(names, "The files that the scan reads").toEqual(expect.arrayContaining(["app/components/TimelinePage.tsx", "app/components/recap/NightBackground.tsx"]));
+    expect(names, "The files that the scan reads").toEqual(expect.arrayContaining(["app/components/TimelinePage.tsx", "app/components/RecapHub.tsx", "app/components/recap/NightBackground.tsx"]));
 
     const found = scanned.flatMap((file) => {
       const match = DM_SANS.exec(stripComments(readFileSync(file, "utf8")));
