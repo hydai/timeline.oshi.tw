@@ -1,8 +1,8 @@
-import "../next-navigation";
+import { applyUrlsLikeNext } from "../next-navigation";
 import { renderToString } from "react-dom/server";
 import { useRouter } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RecapHub from "@/app/components/RecapHub";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
@@ -17,6 +17,7 @@ import type { RecapIndex } from "@/lib/recap/types";
 import { SNAPSHOT_URL } from "@/lib/snapshot";
 import type { Snapshot, SnapshotChannel } from "@/lib/types";
 import { MINA_ID, NAME_22, partialYearIndex, recapIndex } from "../fixtures/recap";
+import { live, upcoming } from "../fixtures/timeline";
 import { BANNED_WORDS } from "./copy-guard";
 import { byWholeText } from "./text-queries";
 
@@ -142,6 +143,14 @@ const published = (overrides: Answers = {}): Answers => ({
   ...overrides,
 });
 
+/** What the data host serves while Pia is on air and Sevari is announced for the afternoon, at the 12:00 of 1/10 that these tests set the clock at. */
+function answersLive(): Answers {
+  const onAir = snapshot();
+  onAir.live = [live(PIA, "2027-01-10T11:00:00+08:00").stream];
+  onAir.upcoming = [upcoming(SEVARI, "2027-01-10T16:30:00+08:00").stream];
+  return published({ [SNAPSHOT_URL]: json(onAir) });
+}
+
 const openAt = (url: string) => window.history.replaceState(null, "", url);
 const heading = () => screen.findByRole("heading", { level: 1 });
 /** The names on the cards that an element holds, in order. */
@@ -157,6 +166,31 @@ const shelfOf = (name: string) => screen.getByRole("heading", { level: 2, name }
 /** The classes of an element that have this in their name, such as its spans or its columns. */
 const classesWith = (element: Element, part: string) => [...element.classList].filter((name) => name.includes(part));
 const chip = (name: string, pressed?: boolean) => screen.getByRole("button", { name, pressed });
+
+// The VTuber picker: the button that carries the choice in its name, the panel that it opens, and the field in it. The panel has a status of its own that counts what a search finds, so
+// the page's is the one that is not in the dialog. The address is read as the parameters it holds, in the order they are written.
+const trigger = () => screen.getByRole("button", { name: /^VTuber 篩選/ });
+const dialog = () => screen.getByRole("dialog", { name: "選擇 VTuber 或團體" });
+const searchBox = () => screen.getByRole("combobox", { name: "搜尋 VTuber" });
+async function openPicker() {
+  if (!screen.queryByRole("dialog", { name: "選擇 VTuber 或團體" })) await userEvent.click(trigger());
+}
+async function searchFor(text: string) {
+  await openPicker();
+  await userEvent.type(searchBox(), text);
+}
+const pageStatus = () => screen.getAllByRole("status").find((element) => !element.closest('[role="dialog"]'))!;
+const params = () => [...new URLSearchParams(window.location.search)];
+/** A company's chip in the panel's row 「所屬團體」, by its name: not a period's button, which has the same role. */
+const companyChip = (name: string) => within(within(dialog()).getByRole("group", { name: "所屬團體" })).getByRole("button", { name });
+/** The names of the options that an element holds, in order. */
+const optionNames = (element: HTMLElement) => within(element).getAllByRole("option").map((option) => option.getAttribute("aria-label"));
+/** The second line of a row, under the name: what the VTuber is doing, or how many there are. */
+const lineOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[class*='text-[12.5px]']")!;
+/** What a ringed avatar of the picker says its ring is made in: the base of its VTuber, which the avatar's wrapper carries. */
+const ringOf = (avatar: Element | null) => avatar!.parentElement!.style.getPropertyValue("--ring-line");
+/** The group that an address names, as the page writes it. */
+const groupParam = (name: string) => `group=${encodeURIComponent(name)}`;
 
 /** The hub, once its recaps have loaded, with the palettes that the build has for the VTubers (none unless it is given some). */
 async function openHub(answers: Answers = published(), palettes?: ChannelPalettes) {
@@ -208,7 +242,7 @@ describe("the hub of a year", () => {
     expect(root).toHaveAttribute("data-look", "house");
     // The roles of the page are the house's, so that what is painted in the base has a colour.
     expect(root.style.getPropertyValue("--recap-base")).toBe(NEUTRAL_PALETTE.base);
-    // The search and the periods do not stick to the top of the screen, so a card that a key brings into view is kept only 8 px clear of it.
+    // The picker and the periods do not stick to the top of the screen, so a card that a key brings into view is kept only 8 px clear of it.
     expect(root.style.getPropertyValue("--tl-bar-room")).toBe("8px");
     // The night stands fixed behind the page, and only the dark theme shows it.
     const night = root.querySelector(".recap-night")!;
@@ -289,36 +323,42 @@ describe("the hub of a year", () => {
     expect([...pill.querySelectorAll(".tl-num")].map((number) => number.textContent)).toEqual(["11/30", "1/1", "10/1"]);
   });
 
-  // The search and the periods are one panel, as the home page's filter bar has its picker and its types in one (`.tl-panel.tl-bar`). It does not stick to the top of the screen as that
+  // The picker and the periods are one panel, as the home page's filter bar has its picker and its types in one (`.tl-panel.tl-bar`). It does not stick to the top of the screen as that
   // one does: the periods only grow in number, a new month every month, so a bar that stuck would grow taller down the screen and sit over the cards for good.
-  it("puts the search and the periods in one panel that does not stick", async () => {
+  it("puts the picker and the periods in one panel that does not stick", async () => {
+    // A search is set, so that the picker has its clear button as well.
+    openAt("/recap?q=sev");
     await openHub();
-    const panel = screen.getByRole("search").closest(".tl-panel") as HTMLElement;
+    const panel = trigger().closest(".tl-panel") as HTMLElement;
     expect(panel).toHaveClass("tl-bar", "mt-[22px]", "p-1.5");
     expect(panel).not.toHaveClass("sticky");
-    expect(within(panel).getByRole("group", { name: "期間" })).toBeInTheDocument();
+    const periods = within(panel).getByRole("group", { name: "期間" });
     // The page gives a focused control 8 px of room when a key scrolls it into view, and leaves out what is in a `.tl-bar`, since the home page's bar sticks and is always in view. This
-    // panel does not stick, so the search and each period have the room themselves: without it Shift+Tab stopped with one of them 0.4 px from the top of the screen (measured).
-    for (const control of [screen.getByRole("textbox", { name: "找 VTuber" }), ...within(panel).getAllByRole("button")]) {
-      expect(control).toHaveClass("scroll-my-2");
-    }
+    // panel does not stick, so the picker's button and its clear button have the room themselves, as each period does: without it Shift+Tab stopped with one of them 0.4 px from the top
+    // of the screen (measured).
+    const controls = [trigger(), screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }), ...within(periods).getAllByRole("button")];
+    expect(controls).toHaveLength(2 + 4);
+    for (const control of controls) expect(control).toHaveClass("scroll-my-2");
   });
 
-  // On a phone the search has a row of its own and the periods share the row under it. From 768 px the search takes what the periods leave, and the periods sit beside it while they fit. The
-  // row has no `md:flex-nowrap`, which the home page's has: with the periods of 2027 there are too many to fit beside the search, and they have to drop under it (the test of fifteen
+  // On a phone the picker has a row of its own and the periods share the row under it. From 768 px the picker takes what the periods leave, and the periods sit beside it while they fit. The
+  // row has no `md:flex-nowrap`, which the home page's has: with the periods of 2027 there are too many to fit beside the picker, and they have to drop under it (the test of fifteen
   // periods, under 「choosing a period」). jsdom lays out nothing, so what is pinned is the classes.
-  it("puts the search beside the periods on a wide screen, and the periods under it when they do not fit", async () => {
+  it("puts the picker beside the periods on a wide screen, and the periods under it when they do not fit", async () => {
     await openHub();
-    const search = screen.getByRole("search");
-    expect(search).toHaveClass("relative", "w-full", "md:w-auto", "md:min-w-0", "md:flex-[1_1_260px]");
-    const row = search.parentElement as HTMLElement;
+    const periods = screen.getByRole("group", { name: "期間" });
+    const row = periods.parentElement as HTMLElement;
     expect(row).toHaveClass("flex", "flex-wrap", "items-center", "gap-1.5");
     expect(row).not.toHaveClass("md:flex-nowrap");
-    // The panel's one child, with the search first in the document, so that Tab goes from the field to the periods.
+    // The panel's one child, with the picker first in the document, so that Tab goes from its button to the periods.
     expect(row.parentElement).toHaveClass("tl-panel");
     expect(row.parentElement!.children).toHaveLength(1);
-    expect(row.children[0]).toBe(search);
-    expect(row.children[1]).toBe(screen.getByRole("group", { name: "期間" }));
+    const root = row.children[0] as HTMLElement;
+    expect(root).toContainElement(trigger());
+    expect(root).toBe(trigger().closest(".relative"));
+    // The room that the field had, in place of the home page's: the picker keeps its own `relative min-w-0` and is given these and no others.
+    expect(root.className).toBe("relative min-w-0 w-full md:w-auto md:flex-[1_1_260px]");
+    expect(row.children[1]).toBe(periods);
     expect(row.children).toHaveLength(2);
   });
 
@@ -470,14 +510,13 @@ describe("the hub of a year", () => {
   // A VTuber whom a snapshot that was read does not list, such as one who has left the timeline and whose recap stays, has no company that the hub can name, and is
   // not 個人勢 either, which would say that they have none. They are headed 「其他」, after everybody else. It names no company, so a search for it finds nobody.
   it("heads those the snapshot does not list 「其他」, last", async () => {
-    const user = userEvent.setup();
     const index = hubIndex();
     findPeriod(index, "2026")!.channels.push({ id: NOVA, displayName: "Nova" });
     await openHub(published({ [INDEX_URL]: json(index) }));
     expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢", "其他"]);
     expect(namesIn(shelfOf("其他"))).toEqual(["Nova"]);
-    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "其他");
-    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    await searchFor("其他");
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
   });
 
   it("does not list somebody who has a recap but no slug on this site, and has no link for her", async () => {
@@ -719,34 +758,371 @@ describe("choosing a period", () => {
     // The latest month is the one the hub is on, and it is the first.
     expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", ...Array<string>(14).fill("false")]);
     expect(screen.getByRole("heading", { level: 1, name: "2027 年 11 月直播回顧" })).toBeInTheDocument();
-    // The well wraps, with 6 px between its rows, and the panel's row lets it drop under the search.
+    // The well wraps, with 6 px between its rows, and the panel's row lets it drop under the picker.
     expect(group).toHaveClass("flex-wrap", "gap-y-1.5");
-    expect(screen.getByRole("search").parentElement).toHaveClass("flex-wrap");
+    expect(group.parentElement).toHaveClass("flex-wrap");
   });
 });
 
-describe("searching", () => {
-  const search = () => screen.getByRole("textbox", { name: "找 VTuber" });
-
-  // The field is the home page's picker field: a well, 44 px high, with a magnifier in it. Its name is its own (`aria-label`), and no line of words stands over it any more, so the page
-  // says 「找 VTuber」 to a screen reader and not to the eye. Its words are 16 px, and not the picker's 15: iOS Safari zooms into a field that is focused under 16 px.
-  it("has a field named 「找 VTuber」, with no words over it", async () => {
-    const { container } = await openHub();
-    expect(search()).toHaveAttribute("aria-label", "找 VTuber");
-    expect(screen.queryByText("找 VTuber")).toBeNull();
-    expect(container.querySelector("label")).toBeNull();
-    expect(search()).toHaveAttribute("placeholder", "名字、@handle 或團體");
-    expect(search()).toHaveAttribute("type", "text");
-    expect(search()).toHaveAttribute("enterkeyhint", "search");
-    expect(search()).toHaveAttribute("autocomplete", "off");
-    expect(search()).toHaveAttribute("spellcheck", "false");
-    expect(search()).toHaveClass("h-11", "w-full", "min-w-0", "rounded-[18px]", "border-[1.5px]", "bg-[var(--tl-well)]", "pl-10", "text-base");
-    expect(search()).not.toHaveClass("text-[15px]");
-    const box = screen.getByRole("search");
-    expect(box).toContainElement(search());
-    expect(box.querySelector("svg[aria-hidden]")).not.toBeNull();
+// The hub finds a VTuber with the home page's picker, in the room of the field that it replaced: its button says what is picked, and its panel lists who has a recap of the period.
+describe("the picker", () => {
+  it("has the home page's button, with how many VTubers the period has", async () => {
+    const user = userEvent.setup();
+    await openHub();
+    expect(trigger()).toHaveTextContent("所有 VTuber");
+    const count = () => trigger().querySelector(".tl-num");
+    expect(count()).toHaveTextContent(/^7位$/);
+    // The number is of the period's VTubers, and not of the year's.
+    await user.click(chip("12 月"));
+    expect(count()).toHaveTextContent(/^3位$/);
+    // Nothing is picked, so there is nothing to clear, and the panel is shut.
+    expect(screen.queryByRole("button", { name: "清除 VTuber 與團體篩選" })).toBeNull();
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("lists in its panel who has a recap of the period, company by company, by their names in the recap", async () => {
+    await openHub();
+    await openPicker();
+    // The row of chips, and then a section for each company, in the order of the shelves.
+    const labels = within(dialog()).getAllByRole("group").map((group) => group.getAttribute("aria-label"));
+    expect(labels).toEqual(["所屬團體", "辰光企劃", "蒼穹工坊", "麟閣", "個人勢"]);
+    expect(labels.slice(1)).toEqual(shelves());
+    const members = (company: string) => optionNames(within(dialog()).getByRole("group", { name: company }));
+    expect(members("辰光企劃")).toEqual(["Fomira", "Pia", "Sevari"]);
+    expect(members("蒼穹工坊")).toEqual(["桃里桃桃"]);
+    expect(members("麟閣")).toEqual(["鏡海 Ceruna"]);
+    expect(members("個人勢")).toEqual([NAME_22, "Merin"]);
+    // 汐月ミナ has a recap and no page on this site, so she is on no shelf and in no list.
+    expect(within(dialog()).queryByRole("option", { name: "汐月ミナ" })).toBeNull();
+    // How many each company has in the period, and how many there are in all.
+    const chips = within(within(dialog()).getByRole("group", { name: "所屬團體" })).getAllByRole("button");
+    expect(chips.map((button) => [button.getAttribute("aria-label"), button.querySelector(".picker-chip-count")?.textContent])).toEqual([
+      ["全部團體", "7位"], ["辰光企劃", "3位"], ["蒼穹工坊", "1位"], ["麟閣", "1位"], ["個人勢", "2位"],
+    ]);
+  });
+
+  // The hub reads the snapshot that it already loads (`buildTimeline`, as the home page does) and tells who is on air and who is next by the same rules. The statuses are of the moment the page
+  // was read, and the faces are the VTubers' ids as the snapshot gives them: the rows that are drawn live are the right ones only if a hub channel's id is the one that the snapshot's streams carry.
+  it("draws who is live from the snapshot as it was read, on the button and in the panel", async () => {
+    await openHub(answersLive());
+    expect(trigger().querySelectorAll(".tl-face")).toHaveLength(1);
+    expect(trigger().querySelector(".tl-face img")).toHaveAttribute("src", "https://yt3.ggpht.com/pia-test=s800");
+    await openPicker();
+    const pia = screen.getByRole("option", { name: "Pia" });
+    expect(pia).toHaveClass("tl-card-live");
+    expect(pia).toHaveAccessibleDescription("直播中");
+    // Whoever is on air leads their company, and the rest keep their places.
+    expect(optionNames(within(dialog()).getByRole("group", { name: "辰光企劃" }))).toEqual(["Pia", "Fomira", "Sevari"]);
+    expect(screen.getByRole("option", { name: "Sevari" })).toHaveAccessibleDescription("今天 16:30 開台");
+    expect(screen.getByRole("option", { name: "Sevari" })).not.toHaveClass("tl-card-live");
+    expect(screen.getByRole("option", { name: "Fomira" })).not.toHaveClass("tl-card-live");
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    expect(lineOf(all).textContent).toBe("7 位 · 1 位直播中");
+    expect(all.querySelectorAll(".tl-face")).toHaveLength(1);
+  });
+
+  // The page keeps no clock (picker redesign §13, item 3): a stream that begins while it is open is not told of, and an hour that passes is not counted. What is drawn is of the moment it was read.
+  it("tells who is live as of the moment the page was read, and keeps no clock of its own", async () => {
+    const user = userEvent.setup();
+    await openHub(answersLive());
+    // Two hours on, Sevari's stream is under way, and what the hub says of her is what it said.
+    vi.setSystemTime(taipei("2027-01-10T18:00:00"));
+    await user.click(chip("2026 年度"));
+    await openPicker();
+    expect(screen.getByRole("option", { name: "Sevari" })).toHaveAccessibleDescription("今天 16:30 開台");
+    expect(lineOf(screen.getByRole("option", { name: "全部 VTuber" })).textContent).toBe("7 位 · 1 位直播中");
+  });
+
+  // The faces are of those who are on air among the VTubers that the hub lists: a stream of a VTuber with no recap in the period is nobody's here, and neither is a company's that is not picked.
+  it("draws the faces of those who are live among the VTubers that it lists, and no others", async () => {
+    const user = userEvent.setup();
+    await openHub(answersLive());
+    // Pia has no recap of November.
+    await user.click(chip("11 月"));
+    expect(trigger().querySelector(".tl-face")).toBeNull();
+    await openPicker();
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    expect(all.querySelector(".tl-face")).toBeNull();
+    expect(all.querySelector("svg.lucide-users")).not.toBeNull();
+    expect(lineOf(all).textContent).toBe("3 位");
+  });
+
+  it("leaves a VTuber whom the company that is picked does not have out of its faces and its count", async () => {
+    openAt(`/recap?${groupParam("麟閣")}`);
+    await openHub(answersLive());
+    await openPicker();
+    // Pia is on air, and is of 辰光企劃: the first row of 麟閣 has no face of hers, and counts nobody on air.
+    const all = screen.getByRole("option", { name: "麟閣 全部成員" });
+    expect(all.querySelector(".tl-face")).toBeNull();
+    expect(all.querySelector("svg.lucide-users")).not.toBeNull();
+    expect(lineOf(all).textContent).toBe("1 位");
+  });
+
+  it("gives a face the name and the picture that the hub gives the VTuber", async () => {
+    const onAir = snapshot();
+    onAir.live = [live(SEVARI, "2027-01-10T11:00:00+08:00").stream];
+    await openHub(published({ [SNAPSHOT_URL]: json(onAir) }));
+    // The snapshot has no picture for Sevari, and the hub takes the registry's, as the card on the shelf does.
+    const face = trigger().querySelector<HTMLElement>(".tl-face")!;
+    expect(face.querySelector("img")).toHaveAttribute("src", channelProfiles[SEVARI]!.avatar!);
+    // When it does not load, the initial is of the name that the recap gives, and not of the channel's own, which starts with 「紫」.
+    fireEvent.error(face.querySelector("img")!);
+    expect(face).toHaveTextContent(/^S$/);
+  });
+
+  // The panel is the home page's, and takes the colours of the build as the home page does (`LooksContext`): a VTuber that it has none for is in the house's neutral base, as on the home page.
+  // The shelves are the recap's own, where the same VTuber has the recap's default pink (the test of the cards).
+  it("rings a VTuber the build has no palette for in the house's neutral base, in the panel only", async () => {
+    await openHub(published(), { [FOMIRA]: MINT });
+    await openPicker();
+    const ring = (name: string) => ringOf(screen.getByRole("option", { name }).querySelector(".tl-avatar-ring"));
+    expect(ring("Fomira")).toBe(MINT.base);
+    expect(ring("Pia")).toBe(NEUTRAL_PALETTE.base);
+    expect(gridLink("Fomira").style.getPropertyValue("--recap-base")).toBe(MINT.base);
+    expect(gridLink("Pia").style.getPropertyValue("--recap-base")).toBe(DEFAULT_PALETTE.base);
+  });
+});
+
+// The company and the search that are picked are in the address (`group` and `q`, after `period`), so that a link, a reload and Back all return to the shelves as they were. A company and a clear are
+// entries of the history, as on the home page, and what is typed replaces the entry that it is typed on.
+describe("the company and the search in the address", () => {
+  it("picks a company: the shelves keep it, the panel stays open, and the address takes it", async () => {
+    await openHub();
+    await openPicker();
+    await userEvent.click(companyChip("辰光企劃"));
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(companyChip("辰光企劃")).toHaveAttribute("aria-pressed", "true");
+    expect(dialog()).toBeInTheDocument();
+    expect(window.location.search).toBe(`?group=${encodeURIComponent("辰光企劃")}`);
+    // A new entry of the history, which Back goes back from.
+    expect(window.history.pushState).toHaveBeenCalledTimes(1);
+    expect(window.history.replaceState).not.toHaveBeenCalled();
+  });
+
+  it("names 個人勢 and those the snapshot does not list in the address as the home page would", async () => {
+    const index = hubIndex();
+    findPeriod(index, "2026")!.channels.push({ id: NOVA, displayName: "Nova" });
+    await openHub(published({ [INDEX_URL]: json(index) }));
+    await openPicker();
+    await userEvent.click(companyChip("個人勢"));
+    expect(window.location.search).toBe("?group=ungrouped");
+    expect(shelves()).toEqual(["個人勢"]);
+    await userEvent.click(companyChip("其他"));
+    expect(window.location.search).toBe(`?group=${encodeURIComponent("其他")}`);
+    expect(shelves()).toEqual(["其他"]);
+  });
+
+  it("picks a company from the results: drops the search, then takes the company", async () => {
+    await openHub();
+    await searchFor("辰光");
+    await userEvent.click(screen.getByRole("option", { name: "辰光企劃" }));
+    // The company is written on the address as the search left it: with no search, which the page has not drawn yet and a stale read of it would write again.
+    expect(params()).toEqual([["group", "辰光企劃"]]);
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(searchBox()).toHaveValue("");
+    // The search was dropped from the entry that it was on, so Back lands on the shelves before the company, and not on the search.
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(params()).toEqual([]);
+    expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣", "個人勢"]);
+  });
+
+  it("filters the shelves as the reader types, and replaces the search in the address", async () => {
+    await openHub();
+    await searchFor("sev");
+    expect(gridNames()).toEqual(["Sevari"]);
+    expect(window.location.search).toBe("?q=sev");
+    // Each character takes the place of the one before it in the history.
+    expect(window.history.replaceState).toHaveBeenCalledTimes(3);
+    expect(window.history.replaceState).toHaveBeenLastCalledWith(null, "", "/recap?q=sev");
+    expect(window.history.pushState).not.toHaveBeenCalled();
+  });
+
+  // Under Next's router the address that a page writes comes back to `useSearchParams` a moment after the keystroke, drawn in a render of its own with the field as it then is. The field has to
+  // keep what was typed through that: a read of the address that came late must not put the field back to a search that it has left behind.
+  it("keeps every character typed while the router brings the address a moment later", async () => {
+    applyUrlsLikeNext();
+    await openHub();
+    await searchFor("sevari");
+    expect(searchBox()).toHaveValue("sevari");
+    expect(window.location.search).toBe("?q=sevari");
+    await waitFor(() => expect(gridNames()).toEqual(["Sevari"]));
+    expect(searchBox()).toHaveValue("sevari");
+  });
+
+  it("opens on the company and the search that the address names", async () => {
+    openAt(`/recap?period=2026-11&${groupParam("辰光企劃")}&q=fom`);
+    await openHub();
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(gridNames()).toEqual(["Fomira"]);
+    expect(trigger()).toHaveTextContent("「fom」");
+    expect(trigger()).toHaveTextContent("辰光企劃");
+    await openPicker();
+    expect(searchBox()).toHaveValue("fom");
+    expect(companyChip("辰光企劃")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  // Another period keeps the company and the search, written on the address with the period as the page writes it. Picking a company is an entry of the history: Back goes to the shelves as they were.
+  it("keeps the company and the search when another period is picked, and goes back to the shelves before a company", async () => {
+    const user = userEvent.setup();
+    openAt(`/recap?${groupParam("辰光企劃")}&q=sev`);
+    await openHub();
+    expect(gridNames()).toEqual(["Sevari"]);
+    const replace = vi.spyOn(useRouter(), "replace");
+    await user.click(chip("11 月"));
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith(`/recap?period=2026-11&group=${encodeURIComponent("辰光企劃")}&q=sev`, { scroll: false });
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(gridNames()).toEqual(["Sevari"]);
+
+    // A company that has nobody called Sevari: the shelves are empty, and Back brings them back.
+    await openPicker();
+    await user.click(companyChip("麟閣"));
+    expect(shelves()).toEqual([]);
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(shelves()).toEqual(["辰光企劃"]);
+    expect(gridNames()).toEqual(["Sevari"]);
+    expect(params()).toEqual([["period", "2026-11"], ["group", "辰光企劃"], ["q", "sev"]]);
+  });
+
+  it("leaves the period out of the address until one is picked, and keeps it from then on", async () => {
+    const user = userEvent.setup();
+    openAt("/recap");
+    await openHub();
+    await openPicker();
+    await user.click(companyChip("麟閣"));
+    expect(params()).toEqual([["group", "麟閣"]]);
+    // A press on a period is outside the picker, and shuts its panel.
+    await user.click(chip("11 月"));
+    expect(params()).toEqual([["period", "2026-11"], ["group", "麟閣"]]);
+    await openPicker();
+    await user.click(companyChip("全部團體"));
+    await user.type(searchBox(), "se");
+    expect(params()).toEqual([["period", "2026-11"], ["q", "se"]]);
+  });
+
+  it("opens a VTuber's recap of the period when one is picked", async () => {
+    await openHub();
+    const href = gridLink("Fomira").getAttribute("href");
+    expect(href).toBe("/recap/2026/hitomi");
+    const assign = vi.fn();
+    vi.stubGlobal("location", { href: window.location.href, origin: window.location.origin, assign });
+    await openPicker();
+    await userEvent.click(screen.getByRole("option", { name: "Fomira" }));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(href);
+  });
+
+  it("opens the VTuber's recap of the month when a month is the period", async () => {
+    openAt("/recap?period=2026-11");
+    await openHub();
+    const assign = vi.fn();
+    vi.stubGlobal("location", { href: window.location.href, origin: window.location.origin, assign });
+    await openPicker();
+    await userEvent.click(screen.getByRole("option", { name: "鏡海 Ceruna" }));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith("/recap/2026/galaxy?month=11");
+  });
+
+  it("closes the panel on its first row and keeps the company", async () => {
+    openAt(`/recap?${groupParam("辰光企劃")}`);
+    await openHub();
+    await openPicker();
+    await userEvent.click(screen.getByRole("option", { name: "辰光企劃 全部成員" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.search).toBe(`?${groupParam("辰光企劃")}`);
+    expect(shelves()).toEqual(["辰光企劃"]);
+    // The address is what it was, so nothing is written: no entry of the history that Back would go through to the same shelves.
+    expect(window.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it("clears the company and the search at once", async () => {
+    openAt(`/recap?${groupParam("辰光企劃")}&q=fom`);
+    await openHub();
+    expect(gridNames()).toEqual(["Fomira"]);
+    await userEvent.click(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }));
+    expect(params()).toEqual([]);
+    expect(window.history.pushState).toHaveBeenCalledTimes(1);
+    expect(window.history.pushState).toHaveBeenLastCalledWith(null, "", "/recap");
+    expect(gridNames()).toEqual(YEAR_GRID);
+    expect(trigger()).toHaveTextContent("所有 VTuber");
+    expect(screen.queryByRole("button", { name: "清除 VTuber 與團體篩選" })).toBeNull();
+  });
+
+  // A search that has a space in it is `+` where the page writes it, and `%20` where somebody else did. The same search is not another address: a pick that leaves it as it is writes nothing, and
+  // does not make an entry of the history that Back would seem to do nothing on.
+  it("writes nothing when a pick leaves the address as it is, however the address spells it", async () => {
+    const written = `?q=${encodeURIComponent("鏡海 Ceruna")}`;
+    expect(written).toContain("%20");
+    openAt(`/recap${written}`);
+    await openHub();
+    expect(gridNames()).toEqual(["鏡海 Ceruna"]);
+    await openPicker();
+    await userEvent.click(companyChip("全部團體"));
+    expect(window.history.pushState).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(written);
+  });
+});
+
+describe("when nobody is found", () => {
+  it("says 「找不到符合的 VTuber」 and offers 「改看所有 VTuber」, which clears both", async () => {
+    const user = userEvent.setup();
+    openAt(`/recap?${groupParam("辰光企劃")}`);
+    await openHub();
+    await searchFor("zzz");
+    // Typing keeps the company that the address holds and adds the search after it, as the home page's does: the company, and then the search, and nothing else.
+    expect(params()).toEqual([["group", "辰光企劃"], ["q", "zzz"]]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The page's status is in a note of its own with the button, so that the words of the button are not read as part of the status.
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
+    const note = pageStatus().parentElement as HTMLElement;
+    expect(note).toHaveClass("tl-panel", "tl-block");
+    expect(pageStatus()).not.toHaveTextContent("改看所有 VTuber");
+    const again = within(note).getByRole("button", { name: "改看所有 VTuber" });
+    expect(again).toHaveClass("tl-pill-button");
+    expect(again).toHaveAttribute("type", "button");
+
+    await user.click(again);
+    expect(params()).toEqual([]);
+    expect(gridNames()).toEqual(YEAR_GRID);
+    expect(pageStatus().parentElement).toHaveClass("sr-only");
+    expect(screen.queryByRole("button", { name: "改看所有 VTuber" })).toBeNull();
+
+    // A period that nobody is listed in, with nothing set, has nobody to look at under another filter: no button.
+    await user.click(chip("10 月"));
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
+    expect(screen.queryByRole("button", { name: "改看所有 VTuber" })).toBeNull();
+  });
+
+  // The address is not corrected for the reader: a company that the period does not have shows nobody, and the button still names it, with the clear button, so that it can be taken away.
+  it("says that a company has nobody in a period that lacks it, and still names it on the button", async () => {
+    const user = userEvent.setup();
+    openAt(`/recap?${groupParam("蒼穹工坊")}`);
+    await openHub();
+    expect(shelves()).toEqual(["蒼穹工坊"]);
+    await user.click(chip("12 月"));
+    expect(shelves()).toEqual([]);
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
+    expect(within(pageStatus().parentElement!).getByRole("button", { name: "改看所有 VTuber" })).toBeInTheDocument();
+    expect(params()).toEqual([["period", "2026-12"], ["group", "蒼穹工坊"]]);
+    expect(trigger()).toHaveTextContent("蒼穹工坊");
+    expect(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" })).toBeInTheDocument();
+    // The panel offers the companies that the period has, and not this one.
+    await openPicker();
+    const chips = within(within(dialog()).getByRole("group", { name: "所屬團體" })).getAllByRole("button");
+    expect(chips.map((button) => button.getAttribute("aria-label"))).toEqual(["全部團體", "辰光企劃", "個人勢"]);
+  });
+});
+
+// A VTuber is found with the home page's picker, in its panel. What is typed there narrows the shelves behind it.
+describe("searching", () => {
   it.each<[string, string, string[]]>([
     ["the name in the recap", "ceruna", ["鏡海 Ceruna"]],
     ["the name of the channel", "channel", ["Fomira", "Pia", "Sevari"]],
@@ -757,40 +1133,43 @@ describe("searching", () => {
     ["個人勢, which is no group at all", "個人勢", [NAME_22, "Merin"]],
     ["any case, and spaces around it", "  FOMIRA ", ["Fomira"]],
   ])("finds a VTuber by %s", async (_what, query, names) => {
-    const user = userEvent.setup();
     await openHub();
-    await user.type(search(), query);
+    await searchFor(query);
     expect(gridNames()).toEqual(names);
   });
 
   it("says 「找不到符合的 VTuber」 for a search that finds nobody, and lists everybody again once it is cleared", async () => {
     const user = userEvent.setup();
     await openHub();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
-    await user.type(search(), "zzz");
-    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    expect(pageStatus()).toBeEmptyDOMElement();
+    await searchFor("zzz");
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
     expect(screen.queryByRole("list")).toBeNull();
-    await user.clear(search());
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await user.clear(searchBox());
+    expect(pageStatus()).toBeEmptyDOMElement();
     expect(gridNames()).toEqual(YEAR_GRID);
   });
 
+  // The search is kept in the address, so it is there when another period is picked: the periods are outside the panel, and a press on one closes it. The button says what is searched for.
   it("keeps the search when another period is picked, and says so when nobody of that period matches", async () => {
     const user = userEvent.setup();
     await openHub();
-    await user.type(search(), "sevari");
+    await searchFor("sevari");
     await user.click(chip("11 月"));
     expect(gridNames()).toEqual(["Sevari"]);
-    expect(search()).toHaveValue("sevari");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger()).toHaveTextContent("「sevari」");
+    await openPicker();
+    expect(searchBox()).toHaveValue("sevari");
     await user.click(chip("12 月"));
-    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
   });
 
   it("says the same for a period that has nobody to list", async () => {
     const user = userEvent.setup();
     await openHub();
     await user.click(chip("10 月"));
-    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
     expect(screen.queryByRole("list")).toBeNull();
   });
 
@@ -799,35 +1178,51 @@ describe("searching", () => {
     const user = userEvent.setup();
     await openHub();
     // The snapshot gives a handle, which starts with a @, to everybody of a company and to nobody of 個人勢.
-    await user.type(search(), "@");
+    await searchFor("@");
     expect(shelves()).toEqual(["辰光企劃", "蒼穹工坊", "麟閣"]);
-    await user.clear(search());
-    await user.type(search(), "sevari");
+    await user.clear(searchBox());
+    await user.type(searchBox(), "sevari");
     expect(shelves()).toEqual(["辰光企劃"]);
     expect(classesWith(shelfOf("辰光企劃"), "col-span")).toEqual(["col-span-1"]);
-    await user.clear(search());
-    await user.type(search(), "辰光");
+    await user.clear(searchBox());
+    await user.type(searchBox(), "辰光");
     expect(shelves()).toEqual(["辰光企劃"]);
     expect(gridNames()).toEqual(["Fomira", "Pia", "Sevari"]);
   });
 
-  // A search that finds nobody says so in a note of the page, as the timeline's notes are. The status is in the page all along, empty and for a screen reader alone
-  // while there are cards, so that a screen reader that is told of a change in it hears the words when they come.
+  // The panel is given the whole period's VTubers, and the search and the company narrow what it lists: the chips are the period's companies, each with how many of its VTubers the search finds, and
+  // do not shrink to the companies that the shelves have left. A company that the search leaves nobody in keeps its chip, with none.
+  it("keeps every company of the period on its chip while a search narrows the shelves, each with how many of its VTubers it finds", async () => {
+    await openHub();
+    await searchFor("sev");
+    expect(shelves()).toEqual(["辰光企劃"]);
+    const chips = within(within(dialog()).getByRole("group", { name: "所屬團體" })).getAllByRole("button");
+    expect(chips.map((button) => [button.getAttribute("aria-label"), button.querySelector(".picker-chip-count")?.textContent])).toEqual([
+      ["全部團體", "1位"], ["辰光企劃", "1位"], ["蒼穹工坊", "0位"], ["麟閣", "0位"], ["個人勢", "0位"],
+    ]);
+    // And a company that is picked leaves the others on their chips, to be picked instead.
+    await userEvent.click(companyChip("麟閣"));
+    expect(within(within(dialog()).getByRole("group", { name: "所屬團體" })).getAllByRole("button")).toHaveLength(5);
+  });
+
+  // A search that finds nobody says so in a note of the page, as the timeline's notes are. The note is in the page all along, empty and for a screen reader alone while there are cards, so
+  // that a screen reader that is told of a change in its status hears the words when they come. The status is the page's own: the panel has one of its own, which counts what the search finds.
   it("says 「找不到符合的 VTuber」 in a note", async () => {
     const user = userEvent.setup();
     await openHub();
-    const status = screen.getByRole("status");
-    expect(status).toHaveClass("sr-only");
-    expect(status).not.toHaveClass("tl-panel");
+    const status = pageStatus();
+    const note = status.parentElement as HTMLElement;
+    expect(note).toHaveClass("sr-only");
+    expect(note).not.toHaveClass("tl-panel");
     expect(status).toBeEmptyDOMElement();
-    await user.type(search(), "zzz");
-    expect(screen.getByRole("status")).toBe(status);
+    await searchFor("zzz");
+    expect(pageStatus()).toBe(status);
     expect(status).toHaveTextContent(NO_MATCH);
-    expect(status).toHaveClass("tl-panel", "tl-block");
-    expect(status).not.toHaveClass("sr-only");
+    expect(note).toHaveClass("tl-panel", "tl-block");
+    expect(note).not.toHaveClass("sr-only");
     expect(screen.queryByRole("list")).toBeNull();
-    await user.clear(search());
-    expect(status).toHaveClass("sr-only");
+    await user.clear(searchBox());
+    expect(note).toHaveClass("sr-only");
     expect(status).toBeEmptyDOMElement();
   });
 });
@@ -864,11 +1259,42 @@ describe("when the snapshot cannot be read", () => {
   it("still finds a VTuber by the name of the channel in the registry", async () => {
     const user = userEvent.setup();
     await openHub(published({ [SNAPSHOT_URL]: status(500) }));
-    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "channel");
+    await searchFor("channel");
     expect(gridNames()).toContain("Fomira");
-    await user.clear(screen.getByRole("textbox", { name: "找 VTuber" }));
-    await user.type(screen.getByRole("textbox", { name: "找 VTuber" }), "麟閣");
-    expect(screen.getByRole("status")).toHaveTextContent(NO_MATCH);
+    await user.clear(searchBox());
+    await user.type(searchBox(), "麟閣");
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
+  });
+
+  // Without the snapshot nobody's company is known (picker redesign §6.9): the panel has no row of companies and one list that is not in groups, a search names no company under a result,
+  // and a company that the address asks for finds nobody. The button and the first row have no faces, since nobody is known to be on air, and the first row keeps its person icon.
+  it("has no chips, no companies and no faces without the snapshot, and finds nobody for a company in the address", async () => {
+    const down = await openHub(published({ [SNAPSHOT_URL]: status(500) }));
+    expect(trigger().querySelector(".tl-face")).toBeNull();
+    await openPicker();
+    expect(within(dialog()).queryByRole("group", { name: "所屬團體" })).toBeNull();
+    expect(within(dialog()).queryAllByRole("group")).toEqual([]);
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    expect(all.querySelector(".tl-face")).toBeNull();
+    expect(all.querySelector("svg.lucide-users")).not.toBeNull();
+    expect(lineOf(all).textContent).toBe(`${YEAR_GRID.length} 位`);
+    // A search is where a result names its company, and here it has none to name: not even 「個人勢」, which would say of everybody that they have none.
+    await userEvent.type(searchBox(), "channel");
+    const options = within(dialog()).getAllByRole("option");
+    expect(options.length).toBeGreaterThan(1);
+    for (const option of options) expect(option).not.toHaveAccessibleDescription(/個人勢|辰光企劃|蒼穹工坊|麟閣|其他/);
+
+    down.unmount();
+    localStorage.clear();
+    openAt(`/recap?${groupParam("辰光企劃")}`);
+    await openHub(published({ [SNAPSHOT_URL]: status(500) }));
+    expect(shelves()).toEqual([]);
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(pageStatus()).toHaveTextContent(NO_MATCH);
+    expect(within(pageStatus().parentElement!).getByRole("button", { name: "改看所有 VTuber" })).toHaveClass("tl-pill-button");
+    // The button still names the company that was asked for, with the clear button.
+    expect(trigger()).toHaveTextContent("辰光企劃");
+    expect(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" })).toBeInTheDocument();
   });
 
   it("waits for the snapshot before it lists anybody, so that the list does not change its order under the reader", async () => {
@@ -907,6 +1333,7 @@ describe("when there is nothing to show", () => {
     expect(screen.getByRole("link", { name: "統計方式" })).toHaveAttribute("href", "/recap/about");
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^VTuber 篩選/ })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -1114,6 +1541,7 @@ describe("while it loads, and in the exported page", () => {
     expect(container.querySelector("[class*='animate-']")).toBeNull();
     expect(screen.queryByRole("group", { name: "期間" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^VTuber 篩選/ })).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
     // The way out is there from the first paint.
     expect(screen.getByRole("link", { name: "timeline.oshi.tw 首頁" })).toHaveAttribute("href", "/");
@@ -1131,6 +1559,8 @@ describe("while it loads, and in the exported page", () => {
       expect(html).toContain("統計方式");
       expect(html).toContain("直播回顧");
       expect(html).not.toContain("<h1");
+      // The picker comes with the recaps, as the periods do: the exported page has neither it nor the field that it replaced.
+      expect(html).not.toContain("VTuber 篩選");
       expect(html).not.toContain("找 VTuber");
     }
   });
