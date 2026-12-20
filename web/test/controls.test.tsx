@@ -643,14 +643,11 @@ describe("VTuberPicker", () => {
     const root = () => trigger().closest(".relative")!;
 
     // By default it is the home page's: it shares its row, and it is 260 px wide from 768 px and 320 px from 1024.
-    expect(root()).toHaveClass("relative", "min-w-0", "flex-1", "md:max-w-[320px]", "md:flex-none", "md:basis-[260px]", "lg:basis-[320px]");
+    expect(root()).toHaveAttribute("class", "relative min-w-0 flex-1 md:max-w-[320px] md:flex-none md:basis-[260px] lg:basis-[320px]");
 
     rerender(<VTuberPicker {...props} className="w-full md:w-auto md:flex-[1_1_260px]" />);
-    expect(root()).toHaveClass("relative", "min-w-0", "w-full", "md:w-auto", "md:flex-[1_1_260px]");
     // What the page gives takes the place of the home page's room, and does not add to it.
-    for (const homes of ["flex-1", "md:max-w-[320px]", "md:flex-none", "md:basis-[260px]", "lg:basis-[320px]"]) {
-      expect(root()).not.toHaveClass(homes);
-    }
+    expect(root()).toHaveAttribute("class", "relative min-w-0 w-full md:w-auto md:flex-[1_1_260px]");
   });
 
   // A page that knows no company offers none (`groups: []`), as the recap hub does when it has no snapshot to say who is of which: the home page always offers 個人勢.
@@ -1475,20 +1472,24 @@ describe("the key cursor of the VTuber picker", () => {
       await userEvent.click(trigger());
       await userEvent.keyboard("{ArrowDown}");
       expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toHaveLength(1);
 
       // Escape gives the focus back to the button, so the search field loses it on the way out.
       await userEvent.keyboard("{Escape}");
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       await userEvent.click(trigger());
       expect(list()).not.toHaveAttribute("data-keyed");
+      expect(ringed()).toEqual([]);
 
       // A press outside takes the panel away with the field in it, and a browser need not report a blur for a field that is removed: what puts the mark off then is that the panel opens again.
       await userEvent.keyboard("{ArrowDown}");
       expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toHaveLength(1);
       fireEvent.pointerDown(document.body);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       await userEvent.click(trigger());
       expect(list()).not.toHaveAttribute("data-keyed");
+      expect(ringed()).toEqual([]);
     });
 
     // No ring is drawn there (the test above), so the list is not marked either: the mark says that the ring is drawn.
