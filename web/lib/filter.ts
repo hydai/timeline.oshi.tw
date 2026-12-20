@@ -4,6 +4,13 @@ export type TimelineKind = TimelineItem["kind"];
 export type TimelineKindCounts = Record<TimelineKind, number>;
 
 export const UNGROUPED_FILTER_VALUE = "__timeline_ungrouped__";
+
+/**
+ * How an address says 個人勢 (`group=ungrouped`), the home page's and the /recap hub's alike: both write it and read it back as this one word.
+ * The picker's own value for it, `UNGROUPED_FILTER_VALUE`, is internal and is never written into a link.
+ */
+export const UNGROUPED_PARAM = "ungrouped";
+
 export type GroupFilterValue = string | null;
 
 export interface GroupFilterOption {

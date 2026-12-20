@@ -1,7 +1,7 @@
 // The /recap hub's address and the choices of its picker. The hub keeps three things in its address: `period`, the company (`group`) and the search (`q`).
 // Plain functions of the address and of the period's channels (lib/recap/entries.ts), so that the hub only draws them: it reads the address with
 // `parseHubFilter`, writes it with `hubHref`, and gives its picker what `hubChoices` builds, in the shape that the home page's picker is given (lib/filter.ts).
-import { UNGROUPED_FILTER_VALUE, type GroupChoice, type GroupFilterValue, type VTuberChoice } from "../filter";
+import { UNGROUPED_FILTER_VALUE, UNGROUPED_PARAM, type GroupChoice, type GroupFilterValue, type VTuberChoice } from "../filter";
 import { hubSections, matchesHubQuery, UNGROUPED, UNLISTED, type HubChannel } from "./entries";
 
 /**
@@ -9,9 +9,6 @@ import { hubSections, matchesHubQuery, UNGROUPED, UNLISTED, type HubChannel } fr
  * snapshot does not list, or a company's name; null is every company. `query` is what was typed.
  */
 export interface HubFilter { group: GroupFilterValue; query: string }
-
-/** How an address says 個人勢, as the home page's does (`group=ungrouped`): the picker's own value for it is internal and is never written into a link. */
-const UNGROUPED_PARAM = "ungrouped";
 
 /**
  * The company and the search that an address asks for (`?group=…&q=…`), as the home page reads its own (`parseTimelineUrl`): `group=ungrouped` is 個人勢, another

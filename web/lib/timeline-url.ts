@@ -1,5 +1,5 @@
 import { channelIdFromPath, channelPath } from "./channel-aliases";
-import { UNGROUPED_FILTER_VALUE, type TimelineFilterSelection, type TimelineKind } from "./filter";
+import { UNGROUPED_FILTER_VALUE, UNGROUPED_PARAM, type TimelineFilterSelection, type TimelineKind } from "./filter";
 
 export interface TimelineSelection extends TimelineFilterSelection {
   month: string | null;
@@ -21,7 +21,7 @@ export function parseTimelineUrl(pathname: string, params: URLSearchParams): Tim
   return {
     query: params.get("q") ?? "",
     selectedChannelId: channelIdFromPath(pathname) ?? (params.get("channel")?.trim() || null),
-    selectedGroup: group === "ungrouped" ? UNGROUPED_FILTER_VALUE : group,
+    selectedGroup: group === UNGROUPED_PARAM ? UNGROUPED_FILTER_VALUE : group,
     selectedKind,
     // Keep an explicit invalid month so the UI can explain it, rather than silently
     // opening a different month. It is never interpolated into a fetch URL.
@@ -45,7 +45,7 @@ export function timelineHref(
   for (const key of FILTER_KEYS) query.delete(key);
   if (channelId && path === "/") query.set("channel", channelId);
   if (selection.selectedGroup) query.set("group", selection.selectedGroup === UNGROUPED_FILTER_VALUE
-    ? "ungrouped" : selection.selectedGroup);
+    ? UNGROUPED_PARAM : selection.selectedGroup);
   if (selection.selectedKind) query.set("type", selection.selectedKind);
   if (selection.query) query.set("q", selection.query);
   if (selection.month && supportsArchiveMonth(selection.selectedKind)) query.set("month", selection.month);
