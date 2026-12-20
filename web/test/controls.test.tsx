@@ -958,7 +958,8 @@ describe("the button of the VTuber picker", () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    // 16 px is the least that iOS Safari lets a field be without zooming the page when it takes the focus. The focus is `.picker-search`'s (a border in the ring's colour, and no ring).
+    // 16 px is the least that iOS Safari lets a field be without zooming the page when it takes the focus. The focus is `.picker-search`'s (a border in the ring's colour, and no ring
+    // to be seen: the outline is transparent, and only the forced colours of Windows draw it).
     expect(searchBox()).toHaveClass("picker-search", "h-11", "rounded-[18px]", "border-[1.5px]", "bg-[var(--tl-card)]", "pl-[42px]", "text-base");
     expect(searchBox()).not.toHaveClass("text-[15px]");
     expect(searchBox()).not.toHaveClass("bg-[var(--tl-well)]");
@@ -1217,7 +1218,8 @@ describe("the button of the VTuber picker", () => {
 
   it("opens on the person icon and the count alone when nobody is live", async () => {
     // Nobody is live in the statuses, and there are no faces to draw: the disc of the row, and only how many there are. The disc is 38 px, the size of an avatar's picture, and has none of the 3.5 px round it that the
-    // ring of an avatar takes: it has no ring, and with that room the row would be 64 px high here and 60 px when somebody is live, so that it would jump when the last stream ends.
+    // ring of an avatar takes: it has no ring, and with that room it would take 45 px, more than the row's text column of about 42 px, so the row would be about 3 px higher here than when somebody is live, and would
+    // jump when the last stream ends.
     renderPicker({ liveFaces: [], statuses: new Map<string, ChannelStatus>([["channel-fenu", { live: false, nextStart: "2026-09-27T12:00:00Z" }]]) });
     await userEvent.click(trigger());
 
@@ -1231,7 +1233,8 @@ describe("the button of the VTuber picker", () => {
   });
 
   it("counts who is live from the statuses of the list, and not from the faces it is given", async () => {
-    // The page gives at most three faces however many are live (`MAX_FACES`), so the count cannot be read from them: here two VTubers of the list are live and the page gives one face, and the row says two.
+    // The page gives a face for each VTuber who is live, three at most (`MAX_FACES`), so the count is read from the statuses and not from the faces. Here the row is given one face for two live VTubers,
+    // fewer than the page would give, so that a count read from the faces would say one. The row says two.
     const bothLive = new Map<string, ChannelStatus>([
       ["channel-kotone", { live: true, nextStart: null }],
       ["channel-fenu", { live: true, nextStart: null }],

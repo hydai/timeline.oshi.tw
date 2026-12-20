@@ -671,7 +671,7 @@ export default function VTuberPicker({
                     // The ring of the key cursor is for the keys that are in the field, so it goes when the focus does. The cursor stays where it was, and the next arrow draws the ring again.
                     onBlur={() => setKeyed(false)}
                     // 16 px is what iOS Safari lets a field be without zooming the page when it takes the focus. Its colour and its line are utilities, since no rule of globals.css beats them but its focus,
-                    // which is `.picker-search`'s: a border in the ring's colour, and no ring.
+                    // which is `.picker-search`'s: a border in the ring's colour, and no ring to be seen (the outline is transparent, and only the forced colours of Windows draw it).
                     className="picker-search h-11 w-full min-w-0 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-card)] pl-[42px] pr-11 text-base text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
                   />
                   {draft && (
@@ -787,8 +787,10 @@ export default function VTuberPicker({
                               {liveFaces.slice(0, MAX_FACES).map((face) => <Face key={face.channelId} {...face} size={26} display="flex" />)}
                             </span>
                           ) : (
-                            // No margin, unlike the avatars' and the company's box: the 3.5 px round those is the room of a ring, which this disc has none of. With it the row would be 64 px high while nobody is live and 60 px
-                            // when somebody is (the faces are 30 across), and would jump when the last stream ends. Without it the row is 60 px either way (`min-h-[60px]`), and the disc's centre lines up with the avatars' to half a pixel.
+                            // No margin, unlike the avatars' and the company's box: the 3.5 px round those is the room of a ring, which this disc has none of. With it the disc would take 45 px (38 px and 3.5 px above and below), more
+                            // than the row's text column of about 42 px, so the row would be about 3 px higher while nobody is live than when somebody is (the faces are 30 across), and would jump when the last stream ends. Without it the
+                            // row is as high either way: its text column, 16 px of padding and its border. That comes to 60.25 px in Chromium and 60.88 px in WebKit, which draws the border at 1.5 px. A VTuber's row is 60 px in both, and
+                            // `min-h-[60px]` is the floor of every row. The disc's centre lines up with the avatars' to half a pixel.
                             <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
                               <Users size={16} strokeWidth={2.4} />
                             </span>
