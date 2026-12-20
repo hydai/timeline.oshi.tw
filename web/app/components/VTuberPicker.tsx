@@ -149,7 +149,8 @@ function buildSections(
     ...groups
       .filter((group) => members.has(group.value))
       .map((group) => ({
-        key: group.value,
+        // A company may be named `all` or `others`: the prefix keeps its section apart from the picker's own sections of those keys.
+        key: `company:${group.value}`,
         label: group.name,
         options: toOptions(members.get(group.value)!.sort(liveFirst(statuses))),
       })),

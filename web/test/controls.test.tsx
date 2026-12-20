@@ -666,6 +666,24 @@ describe("VTuberPicker", () => {
       .toEqual(["全部 VTuber", "琴音", "霧Velora", "Fenu"]);
   });
 
+  // Beside the companies, the picker keys its own sections `all` (the row of 全部 VTuber) and `others` (the VTubers whose company is not offered), and a company may be named the same.
+  // A company's section is keyed apart from them, so React draws each once, with no warning of two children with one key.
+  it("keeps a company named like one of its own sections apart from that section", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const named = (name: string) => ({ value: name, name, memberCount: 1, size: 1 });
+    renderPicker({
+      groups: [named("all"), named("others")],
+      // The third has a company that is not offered, so it is in the section with no heading, which the picker keys `others`.
+      vtubers: [{ ...kotone, group: "all" }, { ...velora, group: "others" }, { ...fenu, group: "未列出的企劃" }],
+    });
+    await userEvent.click(trigger());
+
+    expect(within(within(dialog()).getByRole("group", { name: "all" })).getByRole("option", { name: /琴音/ })).toBeInTheDocument();
+    expect(within(within(dialog()).getByRole("group", { name: "others" })).getByRole("option", { name: /霧Velora/ })).toBeInTheDocument();
+    expect(within(dialog()).getByRole("option", { name: /Fenu/ })).toBeInTheDocument();
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+  });
+
   it("leaves 12 px under the search when no company is known", async () => {
     const { props, rerender } = renderPicker();
     await userEvent.click(trigger());
