@@ -1615,6 +1615,133 @@ describe("the key cursor of the VTuber picker", () => {
       expect(list()).not.toHaveAttribute("data-keyed");
     });
   });
+
+  // A search puts the cursor back on the first result, and it is the keys that may have left the list scrolled far down: the ringed row would be out of sight, with the list showing rows from the middle of its length.
+  // jsdom has no layout and scrolls nothing, so the scroll that a key asks of a row is stood in for by one that leaves the list 915 px down, as a browser's does for a long list. A scroll of anything but a row is left alone.
+  describe("the list when the search changes", () => {
+    const scrollerOf = () => list().parentElement!;
+    function leaveTheListDown(scroller: HTMLElement) {
+      vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+        if (this.getAttribute("role") === "option") scroller.scrollTop = 915;
+      });
+    }
+
+    it("goes back to its top when a letter is typed, where the first result has the cursor", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+      expect(ringed()).toEqual([rows()[2]!.id]);
+
+      await userEvent.keyboard("F");
+      expect(scroller.scrollTop).toBe(0);
+      expect(ringed()).toEqual([rows()[0]!.id]);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+    });
+
+    it("goes back to its top when the search is cleared with its button", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker({ query: "Fe" });
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.click(within(dialog()).getByRole("button", { name: "清除搜尋" }));
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+    });
+
+    // A company that is picked from the results drops the search, which is a search like any other.
+    it("goes back to its top when a company is picked from the results", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker({ query: "辰光" });
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.click(screen.getByRole("option", { name: "辰光企劃" }));
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    it("leaves a list that is at its top there, with the focus in the field and the ring on the first result", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      expect(scroller.scrollTop).toBe(0);
+
+      await userEvent.keyboard("F");
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveFocus();
+      expect(ringed()).toEqual([rows()[0]!.id]);
+    });
+
+    // A page may hand the search back a render late, as Next's router hands an address back, when the reader has gone on to the arrows. It is the typing that takes the list to its top, as the cursor goes to the first result, and the
+    // page's answer does not take it there once more from under the keys.
+    it("goes to its top as the search is typed, and not when the page hands the search back", async () => {
+      mockScreen({ small: false, touch: false });
+      const { props, rerender } = renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      // The page has said nothing yet: the search that it holds is the one it held before the letter.
+      await userEvent.keyboard("F");
+      expect(scroller.scrollTop).toBe(0);
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+      rerender(<VTuberPicker {...props} query="F" />);
+      expect(scroller.scrollTop).toBe(915);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+    });
+
+    // What the page holds when the reader's text comes back to the search that it has just handed back is that very search, and the text is a search like any other: the cursor goes to the first result, and so does the list.
+    it("goes back to its top when the text comes back to the search that the page holds", async () => {
+      mockScreen({ small: false, touch: false });
+      const { props, rerender } = renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("Fe");
+      rerender(<VTuberPicker {...props} query="F" />);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.keyboard("{Backspace}");
+      expect(searchBox()).toHaveValue("F");
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    // The page may change the search on its own while the panel is open, as Back or Forward does over the hub's address. That is a new search as much as one typed in the field: the cursor goes to its first result, and the list
+    // goes back to its top. No key asked for that row, so it has no ring.
+    it("goes back to its top when the page changes the search on its own, with the cursor on the first result and no ring", async () => {
+      mockScreen({ small: false, touch: false });
+      const { props, rerender } = renderPicker({ query: "Fe" });
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+      expect(ringed()).toEqual([rows()[2]!.id]);
+
+      rerender(<VTuberPicker {...props} query="辰光" />);
+      expect(searchBox()).toHaveValue("辰光");
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+  });
 });
 
 describe("ShareButton", () => {

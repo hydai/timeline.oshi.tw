@@ -342,6 +342,8 @@ export default function VTuberPicker({
   const listId = `${baseId}-list`;
   const inputRef = useRef<HTMLInputElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
+  // What scrolls the list: the rows, and the note above them when nobody is found.
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   // The input keeps its own text so an IME composition is never cut short by a re-render.
   const [draft, setDraft] = useState(query);
@@ -357,6 +359,11 @@ export default function VTuberPicker({
     }
     unanswered.current.length = 0;
     if (!composing.current) setDraft(query);
+    // A search that the page changes on its own, as Back or Forward does over the hub's address, is a new search as much as one typed here. Its first result has the cursor, with no ring since no key asked for it, and the list goes
+    // back to its top. A text of the field's own never comes this far: that one was handled as it was typed.
+    setActiveIndex(0);
+    setKeyed(false);
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
   }, [query]);
 
   const searching = query.trim() !== "";
@@ -401,6 +408,9 @@ export default function VTuberPicker({
   const search = (text: string) => {
     unanswered.current.push(text);
     setActiveIndex(0);
+    // The cursor goes back to the first result, and the list goes back to its top with it: the keys may have left the list scrolled far down, and the ringed row would be out of sight. It is done here, as the search is made, and not
+    // in an effect on `query`: the page may hand the search back a render late, when the reader has gone on to the arrows, and an effect would take the list to its top again from under them.
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
     onQueryChange(text);
   };
 
@@ -715,7 +725,7 @@ export default function VTuberPicker({
 
             {/* 12 px of room at each side and above the first row, 10 px in a dropdown, and 12 px under the last: the spec has none there, but the block that stands behind a row, and the ring of a row that the keys reach, would be cut at the end of the scroll.
                 The scroll padding is the same 12 px, so that a row that a key brings into view (`block: "nearest"`) stops that far inside the edge of the list, which leaves its ring and its block whole there too. */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5">
+            <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5">
               {searching && options.length === 0 && (
                 <div className="px-4 pb-6 pt-5 text-center">
                   <p className="text-[15px] text-[var(--tl-fg)]">找不到「{query}」</p>
