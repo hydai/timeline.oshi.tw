@@ -64,12 +64,12 @@ export interface HubChannel {
   href: string;
 }
 
-const UNGROUPED = "個人勢";
+export const UNGROUPED = "個人勢";
 /**
  * The heading of the VTubers that a snapshot that was read does not list. It names no company, and it is not 個人勢 either, which would say that
  * they have none.
  */
-const UNLISTED = "其他";
+export const UNLISTED = "其他";
 
 /**
  * The VTubers who have a recap in a period and a slug on this site, as the hub lists them: company by company, the company with the most

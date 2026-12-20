@@ -8,6 +8,7 @@ import CommandBar from "@/app/components/CommandBar";
 import { LooksContext } from "@/app/components/LooksContext";
 import { NEUTRAL_PALETTE } from "@/app/components/look";
 import ShareButton from "@/app/components/ShareButton";
+import { LiveSticker, LiveTag } from "@/app/components/StreamCard";
 import TimelineTypeFilter from "@/app/components/TimelineTypeFilter";
 import VTuberPicker, { type VTuberPickerProps } from "@/app/components/VTuberPicker";
 import { NO_LOOKS, type ChannelPalettes } from "@/lib/channel-looks";
@@ -122,6 +123,27 @@ const ringOf = (avatar: Element | null) => avatar!.parentElement!.style.getPrope
 const trigger = () => screen.getByRole("button", { name: /^VTuber 篩選/ });
 const dialog = () => screen.getByRole("dialog", { name: "選擇 VTuber 或團體" });
 const searchBox = () => screen.getByRole("combobox", { name: "搜尋 VTuber" });
+/** A chip of the panel's row of companies, by its name. */
+const chipOf = (name: string) => within(within(dialog()).getByRole("group", { name: "所屬團體" })).getByRole("button", { name });
+/** The second line of a row, under the name: what the VTuber is doing, or how many there are. It is for the eye (`aria-hidden`), and a screen reader reads the row's description instead. */
+const lineOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[class*='text-[12.5px]']")!;
+
+/** `scrollIntoView` watched: the spy, and for an element what each of the calls on it asked for. */
+function watchScroll() {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  return { scroll, askedOf: (element: Element) => scroll.mock.calls.filter((_, at) => scroll.mock.contexts[at] === element) };
+}
+
+/**
+ * What a browser answers to `:focus-visible`, which it decides from how the focus arrived: yes for Tab, no for a press. jsdom only guesses it from the last events, and its guess says yes to a press that follows a text field
+ * and no to a Tab that follows a chip, so a test says it.
+ */
+function focusVisibleIs(answer: boolean) {
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":focus-visible" ? answer : matches.call(this, selector);
+  });
+}
 
 describe("VTuberPicker", () => {
   it("keeps its panel closed until the trigger is pressed", async () => {
@@ -283,6 +305,63 @@ describe("VTuberPicker", () => {
     expect(props.onQueryChange).toHaveBeenLastCalledWith("Fenux");
   });
 
+  // A page may hand the search back a render late, as Next's router hands an address back, and by then the reader has typed on: what comes back is a search that the field has already left.
+  it("keeps what the reader has typed on to when the page hands an earlier search back late", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe");
+
+    rerender(<VTuberPicker {...props} query="F" />);
+    expect(searchBox()).toHaveValue("Fe");
+    await userEvent.type(searchBox(), "n");
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("Fen");
+    rerender(<VTuberPicker {...props} query="Fen" />);
+    expect(searchBox()).toHaveValue("Fen");
+    expect(props.onQueryChange).toHaveBeenLastCalledWith("Fen");
+
+    // A search that the field did not send is the page's own, as a Back is, and the field takes it.
+    rerender(<VTuberPicker {...props} query="" />);
+    expect(searchBox()).toHaveValue("");
+  });
+
+  it("answers each of the texts that it sent once, even when it sent one twice", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe{Backspace}");
+    expect(vi.mocked(props.onQueryChange).mock.calls).toEqual([["F"], ["Fe"], ["F"]]);
+
+    // The page hands back the first "F", then "Fe": neither is news while the last "F" is yet to come.
+    rerender(<VTuberPicker {...props} query="F" />);
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("F");
+  });
+
+  it("takes a search that it did not send, and forgets the texts that it had sent before", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe");
+
+    rerender(<VTuberPicker {...props} query="Fenu" />);
+    expect(searchBox()).toHaveValue("Fenu");
+    // "Fe" is the page's own now, as a Forward to it would be, and not an answer that the field is waiting for.
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("Fe");
+  });
+
+  it("takes the page's search when it opens, whatever the field had sent before it closed", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.type(searchBox(), "Fe");
+    rerender(<VTuberPicker {...props} query="F" />);
+    fireEvent.pointerDown(document.body);
+
+    await userEvent.click(trigger());
+    expect(searchBox()).toHaveValue("F");
+    rerender(<VTuberPicker {...props} query="Fe" />);
+    expect(searchBox()).toHaveValue("Fe");
+  });
+
   it("suggests a company whose name matches the search, and switches to it", async () => {
     const { props } = renderPicker({ query: "辰光", vtubers: [] });
     await userEvent.click(trigger());
@@ -317,6 +396,16 @@ describe("VTuberPicker", () => {
     expect([...offer.querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["12"]);
   });
 
+  it("offers to look in every company with the page's pill", async () => {
+    renderPicker({ query: "fen", selectedGroup: "辰光企劃", vtubers: [], memberTotalCount: 12 });
+    await userEvent.click(trigger());
+
+    // The pill (`tl-pill-button`) has the card's colour, the line, the round and the 44 px in a rule that is in no layer: only its room and the room above it are asked for beside it.
+    const offer = screen.getByRole("button", { name: /在全部團體中搜尋/ });
+    expect(offer).toHaveClass("tl-pill-button", "px-5", "mt-3");
+    expect(offer.className).not.toMatch(/(?<![\w-])(?:bg|border|rounded|min-h|text-\[14px\])/);
+  });
+
   it("announces how many VTubers match the search", async () => {
     renderPicker({ query: "i", vtubers: [velora, fenu, kotone] });
     await userEvent.click(trigger());
@@ -336,6 +425,93 @@ describe("VTuberPicker", () => {
       "aria-activedescendant",
       screen.getByRole("option", { name: "全部 VTuber" }).id,
     );
+  });
+
+  // On a phone the chips are one row that scrolls, so the chip that is pressed may be out of sight: it is brought into view when the panel opens, and when a company is picked from the results, which is the
+  // one time that the chip pressed changes with nobody's finger on it. The list scrolls to its own rows with the same call, so the spy is read for the calls on the chip, and not for a single call.
+  it("brings the chosen company's chip into view when the panel opens, and after a company is picked from the results", async () => {
+    const { scroll, askedOf } = watchScroll();
+    const { props, rerender } = renderPicker({ selectedGroup: "辰光企劃" });
+    await userEvent.click(trigger());
+
+    expect(chipOf("辰光企劃")).toHaveAttribute("aria-pressed", "true");
+    expect(askedOf(chipOf("辰光企劃"))).toContainEqual([{ block: "nearest", inline: "nearest" }]);
+
+    // A search for a company's name lists the company, and the company that is picked there is the one that the row of chips then presses.
+    rerender(<VTuberPicker {...props} selectedGroup={null} query="辰光" />);
+    await userEvent.click(screen.getByRole("option", { name: "辰光企劃" }));
+    expect(props.onGroupSelect).toHaveBeenCalledWith("辰光企劃");
+    scroll.mockClear();
+    rerender(<VTuberPicker {...props} selectedGroup="辰光企劃" query="" />);
+
+    expect(chipOf("辰光企劃")).toHaveAttribute("aria-pressed", "true");
+    expect(askedOf(chipOf("辰光企劃"))).toContainEqual([{ block: "nearest", inline: "nearest" }]);
+  });
+
+  it("leaves the row of chips where it is when a chip is pressed by hand, which is under the finger already", async () => {
+    const { scroll, askedOf } = watchScroll();
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.click(chipOf("個人勢"));
+    rerender(<VTuberPicker {...props} selectedGroup={UNGROUPED_FILTER_VALUE} />);
+
+    expect(chipOf("個人勢")).toHaveAttribute("aria-pressed", "true");
+    expect(askedOf(chipOf("個人勢"))).toEqual([]);
+  });
+
+  // The browser's own scroll for a focus stops at the edge of what is visible, so a chip that Tab reaches can stand half under the fade at the end of the sheet's row, with its ring cut. The chip is brought into view as a pressed one
+  // is (the same call, which lands it inside the row's scroll padding and moves nothing that is in view already). The call is on the chip: the row is what scrolls, and the panel and the page are not asked to.
+  it("brings a chip that Tab focuses into the sheet's row as far as its scroll padding says, as a pressed chip is", async () => {
+    mockScreen({ small: true, touch: false });
+    focusVisibleIs(true);
+    const { scroll, askedOf } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.tab();
+    expect(chipOf("全部團體")).toHaveFocus();
+    expect(askedOf(chipOf("全部團體"))).toEqual([[{ block: "nearest", inline: "nearest" }]]);
+
+    await userEvent.tab();
+    expect(chipOf("辰光企劃")).toHaveFocus();
+    expect(askedOf(chipOf("辰光企劃"))).toEqual([[{ block: "nearest", inline: "nearest" }]]);
+
+    // Nothing but the chips was asked: not the row, not the panel, not the page.
+    expect(scroll.mock.contexts).toEqual([chipOf("全部團體"), chipOf("辰光企劃")]);
+  });
+
+  // A press is under the finger already, and a row that moves the chip from under it between the press and its release loses the click: Chromium and Firefox give a button the focus when it is pressed, and the click then goes
+  // to the row and presses nothing. The focus that a press takes is not the one that has the ring (`:focus-visible`, which a browser says for Tab and not for a press), so it is left alone, on the sheet as in a dropdown.
+  it("leaves the sheet's row where it is when a press gives a chip the focus", async () => {
+    mockScreen({ small: true, touch: false });
+    focusVisibleIs(false);
+    const { scroll, askedOf } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.click(chipOf("個人勢"));
+    expect(chipOf("個人勢")).toHaveFocus();
+    expect(askedOf(chipOf("個人勢"))).toEqual([]);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("asks for no scroll when Tab reaches a chip in a dropdown, where the chips wrap and nothing scrolls", async () => {
+    mockScreen({ small: false, touch: false });
+    focusVisibleIs(true);
+    const { scroll } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    scroll.mockClear();
+    await userEvent.tab();
+    expect(chipOf("全部團體")).toHaveFocus();
+    await userEvent.tab();
+    expect(chipOf("辰光企劃")).toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it("opens as a modal sheet on a small screen, and keeps focus inside it", async () => {
@@ -459,6 +635,112 @@ describe("VTuberPicker", () => {
 
     expect(kotoneOption.querySelector("img")).not.toBeInTheDocument();
     expect(within(kotoneOption).getByText("琴")).toBeInTheDocument();
+  });
+
+  // The picker is in the home page's filter bar and in the recap hub's, and each bar says how much room it gives: the root keeps `relative min-w-0`, and takes the rest from the page.
+  it("takes the room that the page gives it", () => {
+    const { props, rerender } = renderPicker();
+    const root = () => trigger().closest(".relative")!;
+
+    // By default it is the home page's: it shares its row, and it is 260 px wide from 768 px and 320 px from 1024.
+    expect(root()).toHaveClass("relative", "min-w-0", "flex-1", "md:max-w-[320px]", "md:flex-none", "md:basis-[260px]", "lg:basis-[320px]");
+
+    rerender(<VTuberPicker {...props} className="w-full md:w-auto md:flex-[1_1_260px]" />);
+    expect(root()).toHaveClass("relative", "min-w-0", "w-full", "md:w-auto", "md:flex-[1_1_260px]");
+    // What the page gives takes the place of the home page's room, and does not add to it.
+    for (const homes of ["flex-1", "md:max-w-[320px]", "md:flex-none", "md:basis-[260px]", "lg:basis-[320px]"]) {
+      expect(root()).not.toHaveClass(homes);
+    }
+  });
+
+  // A page that knows no company offers none (`groups: []`), as the recap hub does when it has no snapshot to say who is of which: the home page always offers 個人勢.
+  it("lists everybody in one section with no heading when no company is known", async () => {
+    renderPicker({ groups: [], vtubers: [kotone, velora, fenu].map((vtuber) => ({ ...vtuber, group: null })) });
+    await userEvent.click(trigger());
+
+    expect(within(dialog()).queryByRole("group", { name: "所屬團體" })).not.toBeInTheDocument();
+    const list = within(dialog()).getByRole("listbox", { name: "VTuber" });
+    expect(within(list).queryAllByRole("group")).toEqual([]);
+    // Live first, and then by name as zh-TW sets it.
+    expect(within(list).getAllByRole("option").map((option) => option.getAttribute("aria-label")))
+      .toEqual(["全部 VTuber", "琴音", "霧Velora", "Fenu"]);
+  });
+
+  it("leaves 12 px under the search when no company is known", async () => {
+    const { props, rerender } = renderPicker();
+    await userEvent.click(trigger());
+
+    // The wrapper is the box that the field's own box is in. With the row of chips under it, the row's padding is the room between them, so the wrapper keeps none at its foot.
+    const wrapper = () => searchBox().parentElement!.parentElement!;
+    expect(wrapper()).toHaveClass("px-4", "dropdown:px-3", "dropdown:pt-3");
+    expect(wrapper()).not.toHaveClass("pb-3");
+
+    rerender(<VTuberPicker {...props} groups={[]} />);
+    expect(within(dialog()).queryByRole("group", { name: "所屬團體" })).not.toBeInTheDocument();
+    expect(wrapper()).toHaveClass("px-4", "dropdown:px-3", "dropdown:pt-3", "pb-3");
+  });
+
+  it("lists a VTuber whose company is not offered after the companies, with no heading", async () => {
+    // Only 辰光企劃 is offered, so Fenu, who is of no company, has no company's section to be in.
+    renderPicker({ groups: groups.slice(0, 1) });
+    await userEvent.click(trigger());
+
+    const list = within(dialog()).getByRole("listbox", { name: "VTuber" });
+    expect(within(list).getAllByRole("group")).toHaveLength(1);
+    const company = within(list).getByRole("group", { name: "辰光企劃" });
+    expect(within(company).getAllByRole("option").map((option) => option.getAttribute("aria-label"))).toEqual(["琴音", "霧Velora"]);
+    const last = within(list).getAllByRole("option").at(-1)!;
+    expect(last).toHaveAttribute("aria-label", "Fenu");
+    expect(last.closest("[role=group]")).toBeNull();
+  });
+
+  it("leaves that section out when every VTuber's company is offered, as it is on the home page", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // The first row and a group for each company that has someone in it: no section is left empty after them.
+    const sections = [...within(dialog()).getByRole("listbox", { name: "VTuber" }).children];
+    expect(sections.length).toBeGreaterThan(1);
+    for (const section of sections) expect(section.querySelector("[role=option]")).not.toBeNull();
+  });
+
+  it("puts the live ones of that section first, and the rest in name order", async () => {
+    // Given out of order, with Fenu the one who is live: as given 霧Velora would come first, and by name alone 琴音 would.
+    const fenuLive = new Map<string, ChannelStatus>([["channel-fenu", { live: true, nextStart: null }]]);
+    renderPicker({ groups: [], statuses: fenuLive, vtubers: [velora, kotone, fenu] });
+    await userEvent.click(trigger());
+
+    expect(within(dialog()).getAllByRole("option").map((option) => option.getAttribute("aria-label")))
+      .toEqual(["全部 VTuber", "Fenu", "琴音", "霧Velora"]);
+  });
+
+  it("names no company in its results when none is known", async () => {
+    // The VTubers still carry a company here, and the picker says none: with no company offered, none is known.
+    renderPicker({ groups: [], query: "e" });
+    await userEvent.click(trigger());
+
+    const options = within(dialog()).getAllByRole("option");
+    expect(options).toHaveLength(3);
+    for (const option of options) expect(option).not.toHaveAccessibleDescription(/個人勢|辰光企劃/);
+    expect(screen.getByRole("option", { name: "琴音" })).toHaveAccessibleDescription("直播中");
+  });
+
+  it("names a chosen VTuber's company on its button only when a company is offered", () => {
+    const { props, rerender } = renderPicker({ selectedChannelId: "channel-kotone" });
+    expect(trigger()).toHaveTextContent("辰光企劃");
+
+    rerender(<VTuberPicker {...props} groups={[]} />);
+    expect(trigger()).toHaveTextContent("琴音");
+    expect(trigger()).not.toHaveTextContent("辰光企劃");
+  });
+
+  // The page gives a control that a key scrolls into view 8 px of room, and leaves out what is in a `.tl-bar`: the home page's bar sticks and is always in view. The hub's bar does not stick, so there
+  // these two stop at the edge of the screen with their ring cut off, and they keep the room themselves.
+  it("keeps its button and its clear button clear of the screen's edge when a key brings them into view", () => {
+    renderPicker({ query: "琴" });
+
+    expect(trigger()).toHaveClass("scroll-my-2");
+    expect(screen.getByRole("button", { name: "清除 VTuber 與團體篩選" })).toHaveClass("scroll-my-2");
   });
 });
 
@@ -606,29 +888,128 @@ describe("the button of the VTuber picker", () => {
     renderPicker({ query: "琴", selectedGroup: "辰光企劃" });
     await userEvent.click(trigger());
 
-    // The button, the way to clear the filters, and what the panel holds: done, the search and its clear, and the chips.
+    // The button, the way to clear the filters, and what the panel holds besides the chips: done, the search and its clear.
+    const clearFilters = screen.getByRole("button", { name: "清除 VTuber 與團體篩選" });
     const controls = [
       trigger(),
-      screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }),
-      ...within(dialog()).getAllByRole("button"),
+      clearFilters,
+      within(dialog()).getByRole("button", { name: "完成" }),
+      within(dialog()).getByRole("button", { name: "清除搜尋" }),
       searchBox(),
     ];
-    expect(controls.length).toBeGreaterThan(6);
-    for (const control of controls) {
-      expect(control.className).toMatch(/(?<![\w-])h-11(?![\w-])/);
+    for (const control of controls) expect(control.className).toMatch(/(?<![\w-])h-11(?![\w-])/);
+    // A chip is 44 px on a phone and 34 px in a dropdown, 44 px again for a finger: the heights are `.picker-chip`'s (look-css.test.ts), and no utility is beside them.
+    const chips = within(within(dialog()).getByRole("group", { name: "所屬團體" })).getAllByRole("button");
+    expect(chips).toHaveLength(groups.length + 1);
+    for (const chip of chips) expect(chip).toHaveClass("picker-chip");
+
+    for (const control of [...controls, ...chips]) {
       // The ring that `.tl-page :focus-visible` draws is the only one: no control asks for another, and none fades it in (`transition-colors` moves `outline-color` too).
       expect(control.className).not.toMatch(/focus-visible|focus-within|ring-|outline-|\btransition-(?:colors|all)\b/);
     }
-    // The chips of the groups and the button that clears the filters move their text and their fill when a pointer is over them, and nothing else.
-    const moving = [screen.getByRole("button", { name: "清除 VTuber 與團體篩選" }), ...["全部團體", ...groups.map((group) => group.name)].map((name) => screen.getByRole("button", { name }))];
-    for (const control of moving) expect(control).toHaveClass("transition-[color,background-color]");
+    // The button that clears the filters moves its text and its fill when a pointer is over it, and nothing else. A chip moves nothing: a pointer over it tints it at once.
+    expect(clearFilters).toHaveClass("transition-[color,background-color]");
+    for (const chip of chips) expect(chip.className).not.toMatch(/transition-/);
+  });
+
+  // The panel's look (picker redesign §5.1 to §5.6): the scrim, the header of the sheet, the search and the chips. What is drawn is `globals.css`'s, which look-css.test.ts pins; these hold the classes that are
+  // the layout of it, and that none of them asks for the look again, since a rule in no layer beats a utility on the same element.
+  it("draws the sheet's scrim in the ink of the look, not black", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // The scrim stands before the panel in the same box, and it is for the sheet only: a dropdown needs none.
+    const scrim = dialog().previousElementSibling!;
+    expect(scrim).toHaveClass("picker-scrim", "fixed", "inset-0", "z-40", "dropdown:hidden");
+    expect(scrim.className).not.toMatch(/bg-black/);
+    // It is no part of what a screen reader reads, and a press on it closes the sheet.
+    expect(scrim).toHaveAttribute("aria-hidden", "true");
+    await userEvent.click(scrim);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("titles the sheet at 20 px, with 「完成」 at 15 px", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const title = within(dialog()).getByText("篩選 VTuber");
+    expect(title).toHaveClass("text-[20px]");
+    expect(within(dialog()).getByRole("button", { name: "完成" })).toHaveClass("h-11", "text-[15px]");
+    // 14 px over it, 16 px at each side and 12 px under it, on the sheet only: a dropdown has no header.
+    expect(title.parentElement).toHaveClass("px-4", "pt-3.5", "pb-3", "dropdown:hidden");
+  });
+
+  it("sets the search in 16 px on the card's colour, with an 18 px magnifier, and leaves its focus to its border", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // 16 px is the least that iOS Safari lets a field be without zooming the page when it takes the focus. The focus is `.picker-search`'s (a border in the ring's colour, and no ring).
+    expect(searchBox()).toHaveClass("picker-search", "h-11", "rounded-[18px]", "border-[1.5px]", "bg-[var(--tl-card)]", "pl-[42px]", "text-base");
+    expect(searchBox()).not.toHaveClass("text-[15px]");
+    expect(searchBox()).not.toHaveClass("bg-[var(--tl-well)]");
+    expect(searchBox().parentElement!.querySelector("svg.lucide-search")).toHaveAttribute("width", "18");
+  });
+
+  // The list has 12 px of room at its sides and above its first row (10 px in a dropdown), and 12 px under its last, which the spec leaves out: without it the block that stands behind a row, 3 px out, and
+  // the ring of a row that the keys reach, 4 px out, are cut off at the end of the scroll.
+  it("leaves the list room all round, so that the last row's block and ring are not cut off at the end of the scroll", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const scroller = within(dialog()).getByRole("listbox", { name: "VTuber" }).parentElement!;
+    expect(scroller).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "px-3", "pt-3", "pb-3", "dropdown:pt-2.5");
+    expect(scroller.className.split(" ").filter((name) => /^p-/.test(name))).toEqual([]);
+  });
+
+  // The ring of a row that the keys reach is the page's (2 px wide and 2 px out) and its block is 3 px, and `scrollIntoView({ block: "nearest" })` stops a row flush with the edge of what the list shows, where the list would cut
+  // both off. The list's scroll padding keeps a row that a key brings into view 12 px inside that edge, as much as the list's own padding.
+  it("keeps a row that the keys bring into view 12 px inside the list, so its ring is not cut off", async () => {
+    const { scroll, askedOf } = watchScroll();
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const scroller = within(dialog()).getByRole("listbox", { name: "VTuber" }).parentElement!;
+    expect(scroller).toHaveClass("scroll-py-3", "pt-3", "pb-3");
+
+    // The keys scroll a row only as far as it takes to bring it into view (`nearest`), and it is that scroll which stops short of the edge by the scroll padding.
+    scroll.mockClear();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(askedOf(screen.getAllByRole("option")[1]!)).toEqual([[{ block: "nearest" }]]);
+  });
+
+  it("puts the chips in one row that scrolls on a phone and wraps in a dropdown", async () => {
+    renderPicker({ selectedGroup: "辰光企劃" });
+    await userEvent.click(trigger());
+
+    const row = within(dialog()).getByRole("group", { name: "所屬團體" });
+    expect(row).toHaveClass(
+      "picker-chips", "flex", "gap-2", "overflow-x-auto", "py-3", "pl-4",
+      "dropdown:flex-wrap", "dropdown:gap-1.5", "dropdown:overflow-x-visible", "dropdown:px-3", "dropdown:pt-2.5", "dropdown:pb-3",
+    );
+    // No padding at the right of the row on a phone: what follows its last chip is the spacer that the CSS puts there (a scrolling row may drop its end padding).
+    expect(row.className.split(" ").filter((name) => /^p[xr]?-/.test(name))).toEqual([]);
+
+    const chips = within(row).getAllByRole("button");
+    expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual(["全部團體", ...groups.map((group) => group.name)]);
+    for (const chip of chips) {
+      // `flex-none` keeps a chip its own width in a row that scrolls, and `max-w-full` with the label's ellipsis keeps a name that is wider than the sheet from widening the row.
+      expect(chip).toHaveClass("picker-chip", "inline-flex", "max-w-full", "flex-none", "items-center", "gap-1.5");
+      expect(chip.querySelector(".truncate")).toHaveTextContent(chip.getAttribute("aria-label")!);
+      expect(chip.querySelector(".picker-chip-count.tl-num")).not.toBeNull();
+    }
+
+    // The line under the search and the chips is the foot of the block that holds both, and it runs the width of the panel.
+    const block = row.parentElement!;
+    expect(block).toHaveClass("border-b-[1.5px]", "border-[var(--tl-line)]");
+    expect(searchBox().parentElement!.parentElement!.parentElement).toBe(block);
   });
 
   it("opens its panel as a card with a block behind it, and the sheet and the dropdown share the card's look", async () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    expect(dialog()).toHaveClass("tl-panel", "tl-pop", "tl-sheet");
+    // `picker-panel` is what lays the card on the page's paper: the rule for it is `.tl-panel.picker-panel` (globals.css), which applies only while the dialog has both classes.
+    expect(dialog()).toHaveClass("tl-panel", "tl-pop", "tl-sheet", "picker-panel");
     // The panel's rules are in no layer: nothing of colour, border, radius or shadow is asked for next to them, and the glass is gone.
     expect(dialog().className).not.toMatch(/\b(?:bg|border|rounded|shadow)-|popover-surface/);
   });
@@ -645,30 +1026,721 @@ describe("the button of the VTuber picker", () => {
     expect(ring("霧Velora")).toBe(NEUTRAL_PALETTE.base);
   });
 
-  it("gives the ring of a face the colour that the face stands on for its gap: the card, and the well on the row under the pointer", async () => {
+  // A row of the list (picker redesign §5.7 to §5.9) is a card: white, or in the colours of its VTuber while they are live. What is drawn is `globals.css`'s (look-css.test.ts pins it), and a rule in no layer beats a
+  // utility on the same element, so the classes of a row are its layout and the name of the card that it is, and no colour, border, radius or shadow of their own.
+  it("draws each VTuber as a card, white, and in their own colours while they are live", async () => {
     renderPicker({}, { "channel-kotone": VIVID });
     await userEvent.click(trigger());
 
-    // A clear gap would show the line of the ring through it, so the row says what is under its avatar.
-    const row = screen.getByRole("option", { name: "琴音" });
-    expect(row).toHaveClass("[--ring-gap:var(--tl-card)]");
-    expect(row).not.toHaveClass("bg-[var(--tl-well)]");
+    // Kotone is live: the card of a stream on air, in their own colours, which the row carries as `--recap-*` on itself as a card of the timeline does (the card's roles are read from them).
+    const live = screen.getByRole("option", { name: "琴音" });
+    expect(live).toHaveClass("tl-card", "tl-card-live", "picker-row", "min-h-[60px]", "gap-2.5", "py-1.5", "pr-3", "pl-2");
+    expect(live).not.toHaveClass("tl-card-plain");
+    expect(live.style.getPropertyValue("--recap-light")).toBe(VIVID.light);
 
-    await userEvent.hover(row);
-    expect(row).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
-    // The button's well is the same colour, which a chosen VTuber's face stands on.
-    expect(trigger().parentElement).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
+    // Fenu is next and Velora has nothing: white, in the page's own colours, with nothing of their palette carried.
+    for (const name of ["Fenu", "霧Velora"]) {
+      const row = screen.getByRole("option", { name });
+      expect(row).toHaveClass("tl-card", "tl-card-plain", "picker-row", "min-h-[60px]", "gap-2.5", "py-1.5", "pr-3", "pl-2");
+      expect(row).not.toHaveClass("tl-card-live");
+      expect(row.style.getPropertyValue("--recap-light")).toBe("");
+    }
+
+    // The avatars are 38 px, each ringed (`.tl-avatar-ring`) in the base of its own VTuber.
+    for (const name of ["琴音", "Fenu", "霧Velora"]) {
+      const avatar = screen.getByRole("option", { name }).querySelector<HTMLElement>(".tl-avatar-ring")!;
+      expect(avatar.style.width).toBe("38px");
+      expect(avatar.style.height).toBe("38px");
+    }
+
+    // None of the rows asks for a colour, a border, a radius or a shadow in its classes.
+    for (const row of screen.getAllByRole("option")) expect(row.className).not.toMatch(/(?<![\w-])(?:bg|border|rounded|shadow)-/);
   });
 
-  it("says what each VTuber is doing in the text's colour, with the pink in a dot, which is a graphic", async () => {
+  it("says that a live VTuber is live with the timeline's LIVE sticker, in the line", async () => {
+    renderPicker({}, { "channel-kotone": VIVID });
+    await userEvent.click(trigger());
+
+    const row = screen.getByRole("option", { name: "琴音" });
+    // The sticker of a card on air: the base of the VTuber, which the row carries, and its text on it. It stands in the line of the row (`flex-none`), and is not laid over a picture in its corner.
+    const sticker = within(row).getByText("LIVE");
+    expect(sticker).toHaveClass("bg-recap-base", "text-recap-on-base", "flex-none");
+    expect(sticker).not.toHaveClass("absolute");
+    // Its dot pulses where motion is welcome, as the card's does.
+    expect(sticker.querySelector("[class*='animate-pulse']")).not.toBeNull();
+    // Only a VTuber who is live has one, and it is for the eye: a screen reader is told what it always was.
+    expect(screen.getAllByText("LIVE")).toEqual([sticker]);
+    expect(sticker.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(row).toHaveAccessibleDescription("直播中");
+    // The site's pink was the dot of a live row: it is in none of them now.
+    for (const option of screen.getAllByRole("option")) expect(option.querySelector("[class*='--tl-pink']")).toBeNull();
+  });
+
+  it("draws that LIVE in the look of the sticker on a card, and in none of its corner", () => {
+    render(<><LiveSticker /><LiveTag /></>);
+
+    const [sticker, tag] = screen.getAllByText("LIVE") as [HTMLElement, HTMLElement];
+    const classesOf = (element: HTMLElement) => element.className.split(/\s+/).filter(Boolean);
+    // The sticker is in the corner of a thumbnail, and has a little more room from 640 px; the tag is its look and no more, in the line, where it keeps its size.
+    const corner = ["absolute", "left-1.5", "top-1.5", "sm:left-[7px]", "sm:top-[7px]", "sm:px-2"];
+    expect(classesOf(sticker)).toEqual(expect.arrayContaining(corner));
+    expect(classesOf(sticker).filter((name) => !corner.includes(name)).sort()).toEqual(classesOf(tag).filter((name) => name !== "flex-none").sort());
+    expect(tag).toHaveClass("flex-none");
+    expect(classesOf(tag).filter((name) => corner.includes(name))).toEqual([]);
+    // The same dot, which the one place that writes it makes.
+    expect(tag.innerHTML).toBe(sticker.innerHTML);
+  });
+
+  it("says when the next stream starts, with a calendar, at 12.5 px", async () => {
     renderPicker();
     await userEvent.click(trigger());
 
-    // Small pink text needs 4.5:1 and the site's pink is 4.25:1 on the paper, which a row that is under the pointer takes for its colour.
-    for (const row of screen.getAllByRole("option")) {
-      expect(row.querySelector("[class*='text-[var(--tl-pink)]']")).toBeNull();
+    const row = screen.getByRole("option", { name: "Fenu" });
+    const calendar = row.querySelector("svg.lucide-calendar-clock");
+    expect(calendar).toHaveAttribute("width", "12");
+    // The line is the row's second, in the card's own text colour, and the calendar and the words are in it.
+    const line = lineOf(row);
+    expect(line).toContainElement(calendar as HTMLElement);
+    expect(line).toHaveClass("flex", "min-w-0", "items-center", "gap-1", "text-[12.5px]", "text-[var(--card-text)]");
+    expect(line).toHaveTextContent("今天 20:00 開台");
+    expect(line).toHaveAttribute("aria-hidden", "true");
+    // Whoever is not on next has no calendar.
+    expect(screen.getByRole("option", { name: "琴音" }).querySelector("svg.lucide-calendar-clock")).toBeNull();
+  });
+
+  it("dims a VTuber with nothing of the type: half the avatar, and the name in the row's quiet colour", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const nameIn = (row: HTMLElement, name: string) => within(row).getByText(name);
+    const dimmed = screen.getByRole("option", { name: "霧Velora" });
+    expect(dimmed.querySelector(".tl-avatar-ring")!.closest(".opacity-50")).not.toBeNull();
+    expect(nameIn(dimmed, "霧Velora")).toHaveClass("text-[var(--card-text)]");
+    expect(nameIn(dimmed, "霧Velora")).not.toHaveClass("text-[var(--card-title)]");
+
+    // The others keep the avatar whole and the name in the card's title colour.
+    for (const name of ["琴音", "Fenu"]) {
+      const row = screen.getByRole("option", { name });
+      expect(row.querySelector(".tl-avatar-ring")!.closest(".opacity-50")).toBeNull();
+      expect(nameIn(row, name)).toHaveClass("block", "truncate", "text-[15px]", "text-[var(--card-title)]");
+      expect(nameIn(row, name)).not.toHaveClass("text-[var(--card-text)]");
     }
-    expect(screen.getByRole("option", { name: "琴音" }).querySelector("[class*='bg-[var(--tl-pink)]']")).not.toBeNull();
+  });
+
+  it("marks the chosen VTuber with a check of 26 px", async () => {
+    renderPicker({ selectedChannelId: "channel-kotone" });
+    await userEvent.click(trigger());
+
+    const row = screen.getByRole("option", { name: "琴音" });
+    expect(row).toHaveAttribute("aria-selected", "true");
+    const check = row.querySelector("svg.lucide-check")!.parentElement!;
+    expect(check).toHaveClass("h-[26px]", "w-[26px]");
+    expect(check).toHaveAttribute("aria-hidden", "true");
+    // Nobody else has one: the line of the row that is chosen is the ink's (look-css.test.ts).
+    expect(screen.getAllByRole("option").filter((option) => option.querySelector("svg.lucide-check"))).toEqual([row]);
+  });
+
+  it("heads each company with its sticker, how many, and a line", async () => {
+    renderPicker();
+    await userEvent.click(trigger());
+
+    const company = within(dialog()).getByRole("group", { name: "辰光企劃" });
+    const heading = company.firstElementChild as HTMLElement;
+    // The group tells a screen reader its name, and the heading is for the eye alone.
+    expect(heading).toHaveAttribute("aria-hidden", "true");
+    expect(heading).toHaveClass("flex", "items-center", "gap-2", "px-1", "pt-2.5", "pb-1");
+    expect(heading.children).toHaveLength(3);
+    const [sticker, count, line] = [...heading.children] as [HTMLElement, HTMLElement, HTMLElement];
+    // The timeline's own sticker. A name wider than the list is cut with an ellipsis and does not wrap, so that the list never scrolls sideways.
+    expect(sticker).toHaveClass("tl-sticker", "min-w-0", "truncate");
+    expect(sticker.textContent).toBe("辰光企劃");
+    // How many, 12.5 px and quiet, with its number in Nunito.
+    expect(count).toHaveClass("flex-none", "text-[12.5px]", "text-[var(--tl-muted)]");
+    expect(count.textContent).toBe("2 位");
+    expect([...count.querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["2"]);
+    // And the line, which runs on to the end of the row.
+    expect(line).toHaveClass("h-[1.5px]", "min-w-3", "flex-1", "bg-[var(--tl-line)]");
+    // The rows come after it, in the group.
+    expect(within(company).getAllByRole("option").length).toBe(2);
+  });
+
+  it("puts 6 px between the rows, in the list and in each of its sections", async () => {
+    // Only 辰光企劃 is offered, so Fenu has no company's section to be in: three sections, the first row's, the company's, and the one with no heading.
+    renderPicker({ groups: groups.slice(0, 1) });
+    await userEvent.click(trigger());
+
+    const list = within(dialog()).getByRole("listbox", { name: "VTuber" });
+    expect(list).toHaveClass("flex", "flex-col", "gap-1.5");
+    expect(list.children).toHaveLength(3);
+    for (const section of list.children) expect(section).toHaveClass("flex", "flex-col", "gap-1.5");
+  });
+
+  it("opens on every VTuber, with the faces of who is live, how many, and how many are live", async () => {
+    renderPicker({ liveFaces: [faceOf("channel-kotone")] }, { "channel-kotone": VIVID });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    // A white card with the card's block (`tl-card-raised`), and more room than a VTuber's row at its sides and above and below.
+    expect(all).toHaveClass("tl-card", "tl-card-plain", "tl-card-raised", "picker-row", "min-h-[60px]", "gap-2.5", "py-2", "pr-3.5", "pl-3");
+    expect(all).not.toHaveClass("tl-card-live");
+    // The faces of the button, bigger: 26 px of picture, which is 30 across with the ring that `.tl-face` draws, in the base of their VTuber, one over the other from the left.
+    const faces = [...all.querySelectorAll<HTMLElement>(".tl-face")];
+    expect(faces).toHaveLength(1);
+    expect(faces[0]).toHaveClass("flex");
+    expect(faces[0]).not.toHaveClass("hidden");
+    expect(faces[0]!.style.getPropertyValue("--recap-base")).toBe(VIVID.base);
+    expect((faces[0]!.firstElementChild as HTMLElement).style.width).toBe("26px");
+    expect(faces[0]!.querySelector("img")).toHaveAttribute("src", "https://example.test/channel-kotone.png");
+    expect(faces[0]!.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(all.querySelector("svg.lucide-users")).toBeNull();
+    // The button's own face is the 22 px that it always was.
+    expect((trigger().querySelector<HTMLElement>(".tl-face")!.firstElementChild as HTMLElement).style.width).toBe("22px");
+    // How many, and how many of them are live, in one line with the digits in Nunito.
+    expect(lineOf(all).textContent).toBe("3 位 · 1 位直播中");
+    expect([...lineOf(all).querySelectorAll(".tl-num")].map((digits) => digits.textContent)).toEqual(["3", "1"]);
+  });
+
+  it("opens on the person icon and the count alone when nobody is live", async () => {
+    // Nobody is live in the statuses, and there are no faces to draw: the disc of the row, and only how many there are. The disc is 38 px, the size of an avatar's picture, and has none of the 3.5 px round it that the
+    // ring of an avatar takes: it has no ring, and with that room the row would be 64 px high here and 60 px when somebody is live, so that it would jump when the last stream ends.
+    renderPicker({ liveFaces: [], statuses: new Map<string, ChannelStatus>([["channel-fenu", { live: false, nextStart: "2026-09-27T12:00:00Z" }]]) });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    const disc = all.querySelector("svg.lucide-users")!.parentElement!;
+    expect(disc).toHaveClass("grid", "h-[38px]", "w-[38px]");
+    expect(disc).not.toHaveClass("m-[3.5px]");
+    expect(all.querySelector(".tl-face")).toBeNull();
+    expect(lineOf(all).textContent).toBe("3 位");
+    expect(all).toHaveAccessibleDescription("3 位");
+  });
+
+  it("counts who is live from the statuses of the list, and not from the faces it is given", async () => {
+    // The page gives at most three faces however many are live (`MAX_FACES`), so the count cannot be read from them: here two VTubers of the list are live and the page gives one face, and the row says two.
+    const bothLive = new Map<string, ChannelStatus>([
+      ["channel-kotone", { live: true, nextStart: null }],
+      ["channel-fenu", { live: true, nextStart: null }],
+    ]);
+    renderPicker({ liveFaces: [faceOf("channel-kotone")], statuses: bothLive });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "全部 VTuber" });
+    expect(all.querySelectorAll(".tl-face")).toHaveLength(1);
+    expect(all.querySelector("svg.lucide-users")).toBeNull();
+    expect(lineOf(all).textContent).toBe("3 位 · 2 位直播中");
+  });
+
+  it("names a chosen company's members on the first row", async () => {
+    // Fenu is live too, but is not in the list (`matches` is false), and the number of live VTubers is of those who are in it, as the number of VTubers is.
+    const bothLive = new Map<string, ChannelStatus>([
+      ["channel-kotone", { live: true, nextStart: null }],
+      ["channel-fenu", { live: true, nextStart: null }],
+    ]);
+    renderPicker({ selectedGroup: "辰光企劃", vtubers: [kotone, velora, { ...fenu, matches: false }], statuses: bothLive });
+    await userEvent.click(trigger());
+
+    const all = screen.getByRole("option", { name: "辰光企劃 全部成員" });
+    expect(lineOf(all).textContent).toBe("2 位 · 1 位直播中");
+  });
+
+  it("draws a company that the search finds as a white card with a building", async () => {
+    renderPicker({ query: "辰光" });
+    await userEvent.click(trigger());
+
+    const company = screen.getByRole("option", { name: "辰光企劃" });
+    expect(company).toHaveClass("tl-card", "tl-card-plain", "picker-row", "min-h-[60px]", "gap-2.5", "py-1.5", "pr-3", "pl-2");
+    for (const other of ["tl-card-live", "tl-card-raised"]) expect(company).not.toHaveClass(other);
+    // The building stands in a box of the avatar's size, which has the room that the ring of an avatar takes round it.
+    const box = company.querySelector("svg.lucide-building-2")!.parentElement!;
+    expect(box).toHaveClass("h-[38px]", "w-[38px]", "m-[3.5px]", "grid", "place-items-center");
+    expect(box).toHaveAttribute("aria-hidden", "true");
+    expect(lineOf(company)).toHaveTextContent("團體 · 2 位");
+    expect(company).toHaveAccessibleDescription("團體 · 2 位");
+  });
+
+  it("leaves the gap of a row's ring to the row's card", async () => {
+    renderPicker({}, { "channel-kotone": VIVID });
+    await userEvent.click(trigger());
+
+    // A clear gap would show the line of the ring through it, so the gap is the colour of what is under the avatar, which is the card (`.tl-card.picker-row`, look-css.test.ts): the same on a row that is under the
+    // pointer, which does not change its colour here, and no row takes a well.
+    const noneOf = () => {
+      for (const row of screen.getAllByRole("option")) expect(row.className).not.toMatch(/--ring-gap|--tl-well/);
+    };
+    noneOf();
+    await userEvent.hover(screen.getByRole("option", { name: "琴音" }));
+    noneOf();
+    // The button's well is the colour that a chosen VTuber's face stands on there, and keeps its own gap.
+    expect(trigger().parentElement).toHaveClass("bg-[var(--tl-well)]", "[--ring-gap:var(--tl-well)]");
+  });
+});
+
+// The key cursor (picker redesign §5.9 and §9): the row that `aria-activedescendant` points at, ringed with the page's own ring. The browser never focuses a row, so the ring is asked for with `data-cursor`, which the
+// component writes on that row only once the keys have been used on the search field, and only where a pointer can type. The ring itself is `.tl-page .picker-row[data-cursor]`'s (look-css.test.ts); these hold when it
+// is asked for, and for which row.
+describe("the key cursor of the VTuber picker", () => {
+  /** The rows that carry the ring. */
+  const ringed = () => [...document.querySelectorAll("[data-cursor]")].map((row) => row.id);
+  /** The rows of the list, in the order they are drawn. */
+  const rows = () => screen.getAllByRole("option");
+  /** The list that the rows stand in: it says, with `data-keyed`, that the keys have the cursor. */
+  const list = () => within(dialog()).getByRole("listbox", { name: "VTuber" });
+
+  it("rings the key cursor only after an arrow or typing, and not when the panel opens", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // A mouse can type, so the field has the focus as the panel opens and the cursor stands on the first row: nobody has asked for a ring there yet.
+    expect(searchBox()).toHaveFocus();
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(rows()[1]).toHaveAttribute("data-cursor", "");
+    expect(ringed()).toEqual([rows()[1]!.id]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+    // Typing takes the cursor back to the first result, and the ring goes with it: it says whom Enter will pick.
+    await userEvent.keyboard("F");
+    expect(rows()[0]).toHaveAttribute("data-cursor", "");
+    expect(ringed()).toEqual([rows()[0]!.id]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+  });
+
+  // The test above has pressed an arrow before it types, so it cannot tell the ring that the text asks for from the one that the arrow left.
+  it("rings the first result as soon as the text of the field changes, with no arrow pressed", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("F");
+
+    expect(ringed()).toEqual([rows()[0]!.id]);
+  });
+
+  it("lets the pointer take the cursor, and drops the ring", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toHaveLength(1);
+
+    // The cursor goes where the pointer moves, as it always has, and what marks that row is the tint that a pointer's hover gives it: the ring is not drawn.
+    fireEvent.mouseMove(rows()[2]!);
+    expect(ringed()).toEqual([]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+
+    // The keys take it from there, and draw the ring again.
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([rows()[3]!.id]);
+  });
+
+  // The ring says whom Enter will pick, and that is true only while the keys are in the field: once the focus has gone to a chip, to the clear button or to 「完成」, Enter presses that, and picks nobody from the list.
+  it("takes the ring off when the search field loses focus, and brings it back with the next arrow", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([rows()[1]!.id]);
+
+    // The focus moves on as a key moves it: Tab takes it to the first of the chips.
+    await userEvent.tab();
+    expect(chipOf("全部團體")).toHaveFocus();
+    expect(ringed()).toEqual([]);
+
+    // Back in the field the cursor stands where it was, and the ring stays off until a key moves the cursor.
+    await userEvent.tab({ shift: true });
+    expect(searchBox()).toHaveFocus();
+    expect(ringed()).toEqual([]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([rows()[2]!.id]);
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+  });
+
+  it("opens again without the ring", async () => {
+    mockScreen({ small: false, touch: false });
+    renderPicker();
+    await userEvent.click(trigger());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toHaveLength(1);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(trigger());
+
+    expect(dialog()).toBeInTheDocument();
+    expect(ringed()).toEqual([]);
+  });
+
+  it("draws no key cursor on a touch screen", async () => {
+    mockScreen({ small: true, touch: true });
+    renderPicker();
+    await userEvent.click(trigger());
+
+    // A touch screen's Enter only puts the keyboard away and picks nobody, so a ring there would say what is not so. The cursor still moves (a keyboard may be attached), and it is not drawn: not after the text
+    // changes, and not after an arrow. Each is looked at before the next step, since an arrow that is guarded would put out a ring that the text had left.
+    await userEvent.type(searchBox(), "F");
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+    expect(ringed()).toEqual([]);
+  });
+
+  // The keys and the pointer have the cursor one at a time (§10), and the page's stylesheet cannot tell which has it: a pointer that is parked over the list is `:hover` on whatever row an arrow scrolls under it, so
+  // that two rows would stand out, one ringed and one tinted. So the list says it, with `data-keyed` on the element that the rows stand in, for as long as the ring is drawn, and the tint of a hover is for a list without it.
+  // `picker-list` is the class that the stylesheet's rule for that tint names.
+  describe("the list that says the keys have the cursor", () => {
+    it("is marked after an arrow and after typing, for as long as the ring is drawn, and not when the panel opens", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      expect(list()).toHaveClass("picker-list");
+      expect(list()).not.toHaveAttribute("data-keyed");
+      expect(ringed()).toEqual([]);
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+
+      // Typing marks it too: the pointer takes the mark off first, so that it is the text that puts it back.
+      fireEvent.mouseMove(rows()[2]!);
+      expect(list()).not.toHaveAttribute("data-keyed");
+      await userEvent.type(searchBox(), "F");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toEqual([rows()[0]!.id]);
+    });
+
+    it("is not marked once a pointer has moved over a row, which takes the cursor and has the tint of the hover", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      fireEvent.mouseMove(rows()[2]!);
+      expect(list()).not.toHaveAttribute("data-keyed");
+      expect(ringed()).toEqual([]);
+
+      // The next arrow is the keys' again.
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      expect(ringed()).toEqual([rows()[3]!.id]);
+    });
+
+    it("is not marked once the search field has lost the focus, since Enter then presses what has it", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      await userEvent.tab();
+      expect(chipOf("全部團體")).toHaveFocus();
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      // Back in the field it stays unmarked, like the ring, until a key moves the cursor.
+      await userEvent.tab({ shift: true });
+      expect(searchBox()).toHaveFocus();
+      expect(list()).not.toHaveAttribute("data-keyed");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+    });
+
+    it("is not marked when the panel opens again, after Escape and after a press outside the panel", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // Escape gives the focus back to the button, so the search field loses it on the way out.
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.click(trigger());
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      // A press outside takes the panel away with the field in it, and a browser need not report a blur for a field that is removed: what puts the mark off then is that the panel opens again.
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).toHaveAttribute("data-keyed", "");
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.click(trigger());
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    // No ring is drawn there (the test above), so the list is not marked either: the mark says that the ring is drawn.
+    it("is never marked on a touch screen", async () => {
+      mockScreen({ small: true, touch: true });
+      renderPicker();
+      await userEvent.click(trigger());
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      await userEvent.type(searchBox(), "F");
+      expect(list()).not.toHaveAttribute("data-keyed");
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+  });
+
+  // A browser can report a `mousemove` that no hand made. WebKit does, when an arrow scrolls the list under a pointer that is parked: the row that is under the pointer now gets a `mousemove` at the place where the pointer has been all along,
+  // which would take the cursor off the key that moved it, and the ring with it, on some of the presses. So while the keys have the cursor, a `mousemove` at the place of the last one that a row saw (its clientX and clientY) is no move and
+  // takes nothing; any other takes the cursor, as it always has. fireEvent gives a move its place, and the rows the tests move over are the four of the fixtures: the first is 「全部 VTuber」.
+  describe("a pointer that has not moved", () => {
+    it("leaves the cursor and the ring to the keys when a mousemove comes at the place of the last one, and gives them up to one that has moved", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+
+      // The pointer moves over a row and rests there. That is a move, and it takes the cursor.
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+      // An arrow takes the cursor to the next row, with the ring, and the list is the keys'.
+      await userEvent.keyboard("{ArrowDown}");
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+      expect(ringed()).toEqual([rows()[2]!.id]);
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // The list scrolls under the pointer, and the row that is there now gets a mousemove at the place where the pointer has been all along, as many times as the browser likes, over whichever row: no move, and the keys keep the cursor.
+      for (const row of [rows()[3]!, rows()[3]!, rows()[1]!]) {
+        fireEvent.mouseMove(row, { clientX: 40, clientY: 300 });
+        expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[2]!.id);
+        expect(ringed()).toEqual([rows()[2]!.id]);
+        expect(list()).toHaveAttribute("data-keyed", "");
+      }
+
+      // A pointer that has moved, if only by a few pixels, takes the cursor to the row under it, and the ring goes, with the keys' mark on the list.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 44, clientY: 303 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    it("counts a move along one axis as a move", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+
+      // Down only, and then to the right only: each is compared with the place of the one before it.
+      for (const [x, y] of [[40, 304], [43, 304]] as const) {
+        await userEvent.keyboard("{ArrowDown}");
+        expect(ringed()).toHaveLength(1);
+        fireEvent.mouseMove(rows()[3]!, { clientX: x, clientY: y });
+        expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+        expect(ringed()).toEqual([]);
+      }
+    });
+
+    it("takes the cursor at the place of the last mousemove when the keys do not have it, as the hover always has", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+
+      // There is no cursor of the keys to keep: a row that comes under a pointer at the same place is the hover's, as it is when a search narrows the list under it.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+    });
+
+    it("takes the cursor from the keys at the first mousemove that a row sees, since there is no earlier place to compare it with", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    it("remembers where the pointer was when the panel closes and opens again, since closing does not move it", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      fireEvent.mouseMove(rows()[1]!, { clientX: 40, clientY: 300 });
+
+      // Escape gives the focus back to the button, and Enter on it opens the panel again: the hand has not touched the mouse.
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+      expect(ringed()).toEqual([rows()[1]!.id]);
+    });
+
+    // The pointer does not always rest on a row: it may rest on a company's sticker, or in the 6 px gap between two cards, which is the list's own and not a row's. The list sees a `mousemove` there, and gives its place all the same, so
+    // that the report that WebKit makes on the row that an arrow's scroll has put under the pointer is told as no move here as well, and does not take the cursor once.
+    it.each([
+      ["a company's sticker", () => within(list()).getByText("辰光企劃")],
+      ["the gap between two cards", () => list()],
+    ])("counts a pointer that rests on %s as one that has not moved, though no row has seen it", async (_where, place) => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+
+      // Where the pointer rests is no row, so the cursor stays where the panel opened it, with no ring.
+      fireEvent.mouseMove(place(), { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+      expect(ringed()).toEqual([]);
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([rows()[1]!.id]);
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // The row that the scroll has put under the pointer is reported at the place where the pointer rested: no move, and the keys keep the cursor, the ring and the mark.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 40, clientY: 300 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+      expect(ringed()).toEqual([rows()[1]!.id]);
+      expect(list()).toHaveAttribute("data-keyed", "");
+
+      // A pointer that has moved takes the cursor, as it does from a place that a row recorded.
+      fireEvent.mouseMove(rows()[3]!, { clientX: 44, clientY: 303 });
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
+  });
+
+  // A search puts the cursor back on the first result, and it is the keys that may have left the list scrolled far down: the ringed row would be out of sight, with the list showing rows from the middle of its length.
+  // jsdom has no layout and scrolls nothing, so the scroll that a key asks of a row is stood in for by one that leaves the list 915 px down, as a browser's does for a long list. A scroll of anything but a row is left alone.
+  describe("the list when the search changes", () => {
+    const scrollerOf = () => list().parentElement!;
+    function leaveTheListDown(scroller: HTMLElement) {
+      vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+        if (this.getAttribute("role") === "option") scroller.scrollTop = 915;
+      });
+    }
+
+    it("goes back to its top when a letter is typed, where the first result has the cursor", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+      expect(ringed()).toEqual([rows()[2]!.id]);
+
+      await userEvent.keyboard("F");
+      expect(scroller.scrollTop).toBe(0);
+      expect(ringed()).toEqual([rows()[0]!.id]);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+    });
+
+    it("goes back to its top when the search is cleared with its button", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker({ query: "Fe" });
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.click(within(dialog()).getByRole("button", { name: "清除搜尋" }));
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+    });
+
+    // A company that is picked from the results drops the search, which is a search like any other.
+    it("goes back to its top when a company is picked from the results", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker({ query: "辰光" });
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.click(screen.getByRole("option", { name: "辰光企劃" }));
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    it("leaves a list that is at its top there, with the focus in the field and the ring on the first result", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      expect(scroller.scrollTop).toBe(0);
+
+      await userEvent.keyboard("F");
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveFocus();
+      expect(ringed()).toEqual([rows()[0]!.id]);
+    });
+
+    // A page may hand the search back a render late, as Next's router hands an address back, when the reader has gone on to the arrows. It is the typing that takes the list to its top, as the cursor goes to the first result, and the
+    // page's answer does not take it there once more from under the keys.
+    it("goes to its top as the search is typed, and not when the page hands the search back", async () => {
+      mockScreen({ small: false, touch: false });
+      const { props, rerender } = renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      // The page has said nothing yet: the search that it holds is the one it held before the letter.
+      await userEvent.keyboard("F");
+      expect(scroller.scrollTop).toBe(0);
+
+      await userEvent.keyboard("{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+      rerender(<VTuberPicker {...props} query="F" />);
+      expect(scroller.scrollTop).toBe(915);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[1]!.id);
+    });
+
+    // What the page holds when the reader's text comes back to the search that it has just handed back is that very search, and the text is a search like any other: the cursor goes to the first result, and so does the list.
+    it("goes back to its top when the text comes back to the search that the page holds", async () => {
+      mockScreen({ small: false, touch: false });
+      const { props, rerender } = renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("Fe");
+      rerender(<VTuberPicker {...props} query="F" />);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.keyboard("{Backspace}");
+      expect(searchBox()).toHaveValue("F");
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    // The page may change the search on its own while the panel is open, as Back or Forward does over the hub's address. That is a new search as much as one typed in the field: the cursor goes to its first result, and the list
+    // goes back to its top. No key asked for that row, so it has no ring.
+    it("goes back to its top when the page changes the search on its own, with the cursor on the first result and no ring", async () => {
+      mockScreen({ small: false, touch: false });
+      const { props, rerender } = renderPicker({ query: "Fe" });
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+      expect(ringed()).toEqual([rows()[2]!.id]);
+
+      rerender(<VTuberPicker {...props} query="辰光" />);
+      expect(searchBox()).toHaveValue("辰光");
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
+      expect(ringed()).toEqual([]);
+      expect(list()).not.toHaveAttribute("data-keyed");
+    });
   });
 });
 
@@ -915,12 +1987,10 @@ describe("the ring of a focused control", () => {
   const code = (file: string) => readFileSync(join(FOLDER, file), "utf8")
     .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ""));
   /**
-   * What may still fade, by file: the row of the picker's list. It is no focus target, since the rows of a listbox are walked with the arrow keys from the search box,
-   * which keeps the focus (`aria-activedescendant`), and nothing is drawn round a row but its well.
+   * What may still fade, by file, as the line of the file that has it: nothing. The one allowance was the row of the picker's list, which faded its well in; it is a card now, with no
+   * transition at all, and the rows are no focus target (the last test), so the record is empty. It stays for an allowance that a control may need, which the last test then holds to a line that is still there.
    */
-  const KEPT: Record<string, string> = {
-    "VTuberPicker.tsx": '"flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[14px] px-2 py-1 transition-colors"',
-  };
+  const KEPT: Record<string, string> = {};
 
   it("reads the components of the page, and not the recap's own", () => {
     expect(files.length).toBeGreaterThan(25);
@@ -935,7 +2005,7 @@ describe("the ring of a focused control", () => {
     expect(found).toEqual([]);
   });
 
-  it("allows only the row that it names, which is no focus target, so that an allowance that no longer applies is taken out", async () => {
+  it("allows nothing to fade, and keeps the rows of the list out of the focus order", async () => {
     for (const [file, kept] of Object.entries(KEPT)) {
       expect(files, file).toContain(file);
       expect(code(file), file).toContain(kept);
@@ -945,7 +2015,9 @@ describe("the ring of a focused control", () => {
     const rows = screen.getAllByRole("option");
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
+      // A row is walked with the arrow keys from the search box, which keeps the focus (`aria-activedescendant`), and it fades nothing: a card has no transition (a hover tints it at once).
       expect(row.matches("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]"), row.textContent ?? "").toBe(false);
+      expect(row.className, row.textContent ?? "").not.toMatch(/\btransition/);
     }
   });
 });
