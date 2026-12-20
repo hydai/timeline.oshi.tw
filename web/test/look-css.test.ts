@@ -16,6 +16,26 @@ const HOUSE_DARK = 'html.dark .tl-page[data-look="house"]';
 const VTUBER = '.tl-page[data-look="vtuber"]';
 const VTUBER_DARK = 'html.dark .tl-page[data-look="vtuber"]';
 
+/** The red, green and blue of a `#RRGGBB` colour, each a number from 0 to 255. */
+const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+/** The `#RRGGBB` colour of three channels, each rounded to a byte. */
+const hexOf = (values: number[]) => `#${values.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+/** The page's ink laid over `under` at `percent`, as the page shows it: each channel that far of the way from the colour under it to the ink, rounded to a byte. */
+const laid = (ink: string, under: string, percent: number) => hexOf(channels(under).map((value, at) => value + (channels(ink)[at]! - value) * (percent / 100)));
+/** The `@media` blocks of the stylesheet, in the order of the file: each as it is written, with its condition and what is between its braces. A block starts a line; the `@media` in the `@custom-variant` line is no block. */
+function mediaBlocks(): { text: string; condition: string; body: string }[] {
+  return [...GLOBALS_CSS.matchAll(/^@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/gm)].map((match) => ({ text: match[0], condition: match[1]!, body: match[2]! }));
+}
+
+describe("mediaBlocks", () => {
+  it("reads every @media of the stylesheet as a block, and not the @media of the dropdown's @custom-variant", () => {
+    const blocks = mediaBlocks();
+    const noVariant = GLOBALS_CSS.replace(/@custom-variant[^;]*;/g, "");
+    expect(blocks).toHaveLength(noVariant.match(/@media/g)!.length);
+    for (const { condition } of blocks) expect(condition).not.toMatch(/[;{}]/);
+  });
+});
+
 describe("the tokens of a look, in globals.css", () => {
   it("sets the house and VTuber tokens, light and dark, as spec §5.2 and §5.3 say", () => {
     expect(customPropertiesOf(HOUSE)).toEqual({
@@ -235,11 +255,10 @@ describe("the cards, in globals.css", () => {
   // The palette check reads the soft text on deep, on ink and on the home page's dark card. The past card of a VTuber's page in dark is on the middle of
   // their deep and their ink, which the check does not read, so this does, for a palette of each route.
   it("keeps the light and soft text of a past card on a VTuber's page legible, for the palette of every route", () => {
-    const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
     for (const palette of [VIVID, BRIGHT, PASTEL]) {
       const [deep, ink] = [channels(palette.deep), channels(palette.ink)];
       // What `color-mix(in srgb, deep 50%, ink)` gives, as the page shows it: each channel halfway, rounded to a byte.
-      const middle = `#${deep.map((value, at) => Math.round((value + ink[at]!) / 2).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+      const middle = hexOf(deep.map((value, at) => (value + ink[at]!) / 2));
       expect(contrastRatio(palette.light, middle)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.soft, middle)).toBeGreaterThanOrEqual(4.5);
     }
@@ -289,16 +308,14 @@ describe("the cards, in globals.css", () => {
     // Both rules, and the transition, are inside one query, which asks for a pointer that hovers and for a reader who has not asked for less motion.
     // A tap on a phone is no hover, and without the first a tapped card would stay lifted; Tailwind gates its own hover utilities, which the old card
     // had, in the same way. Nothing outside a query lifts a card.
-    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ text: match[0], condition: match[1]!, body: match[2]! }));
-    const lifting = queries.filter(({ body }) => body.includes(".tl-card-lift"));
+    const lifting = mediaBlocks().filter(({ body }) => body.includes(".tl-card-lift"));
     expect(lifting).toHaveLength(1);
     expect(lifting[0]!.condition).toMatch(/\(hover: hover\)/);
     expect(lifting[0]!.condition).toMatch(/\(prefers-reduced-motion: no-preference\)/);
     expect(lifting[0]!.condition).toMatch(/\band\b/);
     expect(lifting[0]!.body).toContain(".tl-card-lift:hover");
     expect(lifting[0]!.body).toContain(".tl-card-lift {");
-    // What is outside it is the rest of the file, with that one query taken out. Taking out every query would take more: the pattern starts at the `@media` of the `@custom-variant dropdown` line
-    // and runs on to the next `{`, so a rule written between that line and `@theme inline {` would be read as part of a query, and be gone from what is left.
+    // That query is taken out on its own, so that the other queries stay in what is checked: the lift is in that one query and nowhere else.
     expect(GLOBALS_CSS.replace(lifting[0]!.text, "")).not.toContain(".tl-card-lift");
   });
 
@@ -415,10 +432,9 @@ describe("the filter bar and what opens from it, in globals.css", () => {
   // The text of the page and its quiet text are set on a well, in the button of the picker and under the pointer in its list. In dark the well is the card
   // with white over it, which is lighter than the card that the palette check measures the soft text on, so this reads it.
   it("keeps the plain and the quiet text legible on a well in dark, for the palette of every route", () => {
-    const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
     for (const palette of [VIVID, BRIGHT, PASTEL]) {
       // What `color-mix(in srgb, #FFFFFF 7%, ink)` gives: each channel 7% of the way to white, rounded to a byte.
-      const well = `#${channels(palette.ink).map((value) => Math.round(value * 0.93 + 255 * 0.07).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+      const well = hexOf(channels(palette.ink).map((value) => value * 0.93 + 255 * 0.07));
       expect(contrastRatio(palette.light, well)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.soft, well)).toBeGreaterThanOrEqual(4.5);
     }
@@ -628,8 +644,8 @@ describe("the recap banner, in globals.css", () => {
       if (!rgba) return value;
       const alpha = Number(rgba[4]);
       const over = [rgba[1], rgba[2], rgba[3]].map(Number);
-      const base = [1, 3, 5].map((at) => Number.parseInt(under!.slice(at, at + 2), 16));
-      return `#${over.map((channel, at) => Math.round(channel * alpha + base[at]! * (1 - alpha)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+      const base = channels(under!);
+      return hexOf(over.map((channel, at) => channel * alpha + base[at]! * (1 - alpha)));
     };
     for (const selector of [BANNER, BANNER_DARK]) {
       const tokens = customPropertiesOf(selector);
@@ -691,11 +707,10 @@ describe("the pill button, in globals.css", () => {
     expect(propertyOf(".tl-pill-button:not(:disabled):hover", "box-shadow")).toBe("inset 0 0 0 999px color-mix(in srgb, var(--tl-fg) 6%, transparent)");
     // The tint is inside the query of a pointer that hovers, as a Tailwind hover utility is: a tap on a phone is no hover and would leave the button tinted. It is a tint over
     // the card, and not another colour for the button, so that the button is the card's colour where there is no pointer, and over the paper as well as over a panel.
-    const queries = [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((match) => ({ text: match[0], condition: match[1]!, body: match[2]! }));
-    const tinting = queries.filter(({ body }) => body.includes(".tl-pill-button"));
+    const tinting = mediaBlocks().filter(({ body }) => body.includes(".tl-pill-button"));
     expect(tinting).toHaveLength(1);
     expect(tinting[0]!.condition.trim()).toBe("(hover: hover)");
-    // Only that query is taken out, as in the card's lift above: every query would take the `@theme inline` block with it, and what is written in front of it.
+    // That query is taken out on its own, as in the card's lift above, so that the other queries stay in what is checked: the tint is in that one query and nowhere else.
     const outside = GLOBALS_CSS.replace(tinting[0]!.text, "");
     expect(outside).not.toMatch(/\.tl-pill-button[^{]*:hover/);
     // Nothing fades: `transition-colors` would take the outline's colour with it, and the ring of a focused control would fade in.
@@ -722,21 +737,19 @@ const ROW_HOVER = ".tl-page .picker-list:not([data-keyed]) .picker-row:hover";
 /** The conditions of the `@media` blocks that hold a rule for exactly `selector`, in the order of the file: none for a rule that no query holds. */
 function queriesHolding(selector: string): string[] {
   const named = new RegExp(`(?:^|[{};\\s])${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`);
-  return [...GLOBALS_CSS.matchAll(/@media([^{]*)\{((?:[^{}]|\{[^{}]*\})*)\}/g)]
-    .filter(([, , body]) => named.test(body!))
-    .map(([, condition]) => condition!.replace(/\s+/g, " ").trim());
+  return mediaBlocks()
+    .filter(({ body }) => named.test(body))
+    .map(({ condition }) => condition.replace(/\s+/g, " ").trim());
 }
 
 describe("the picker's panel, in globals.css", () => {
-  const channelsOf = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
-
   // The scrim is for the sheet only, and it is the ink of the look and not black, so that the paper behind it is dimmed and not turned grey. A dropdown has none.
   it("covers the page behind the sheet in the look's ink, lighter in light than in dark", () => {
     expect(declarationsOf(".picker-scrim")).toBe("background: rgba(42, 34, 51, 0.42);");
     expect(declarationsOf("html.dark .picker-scrim")).toBe("background: rgba(4, 2, 12, 0.62);");
     const parts = (selector: string) => /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(propertyOf(selector, "background") ?? "")!.slice(1).map(Number);
     // The light one is the house's ink, `--tl-fg`, which is what makes it the ink of the look, and it covers less than the dark one does.
-    expect(parts(".picker-scrim").slice(0, 3)).toEqual(channelsOf(customPropertiesOf(HOUSE)["--tl-fg"]!));
+    expect(parts(".picker-scrim").slice(0, 3)).toEqual(channels(customPropertiesOf(HOUSE)["--tl-fg"]!));
     expect(parts(".picker-scrim")[3]!).toBeLessThan(parts("html.dark .picker-scrim")[3]!);
     // The dark rule names `html.dark` before the class, which makes it the more specific of the two, so that it wins from wherever it stands in the file.
     expect(GLOBALS_CSS).toContain("html.dark .picker-scrim {");
@@ -811,7 +824,7 @@ describe("the picker's panel, in globals.css", () => {
         const words = colourIn(palette, tokens["--tl-solid-fg"]!);
         expect(fill, `${name} fill`).toMatch(/^#[0-9A-F]{6}$/i);
         // Each channel is `share` percent of the way from the fill to the words, rounded to a byte.
-        const count = `#${channelsOf(fill).map((value, at) => Math.round(value + (channelsOf(words)[at]! - value) * (share / 100)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+        const count = laid(words, fill, share);
         expect(contrastRatio(count, fill), `${name} on the palette of the ${palette.route} route: the count of a pressed chip`).toBeGreaterThanOrEqual(4.5);
       }
     }
@@ -926,8 +939,6 @@ describe("the rows of the picker's list, in globals.css", () => {
 // for the palette of every route. The palette checks measure a palette's own colours on its own light, soft and ink; this measures the colours that the look makes of them
 // where the notes and the buttons put them. `--tl-muted` on `--tl-card` is the one that a note is read in, and on the paper the one that the words under history are.
 describe("the text of a note and of a button, in every look", () => {
-  const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
-  const hexOf = (values: number[]) => `#${values.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
   /** What a token of a look is, as a hex colour: a role of the palette, a colour written out as it is, and white or another colour with an alpha, laid over `under` as the page shows it. */
   const colour = (value: string, palette: Palette, under?: string): string => {
     const role = /^var\(--recap-([a-z]+)\)$/.exec(value)?.[1];
@@ -938,8 +949,6 @@ describe("the text of a note and of a button, in every look", () => {
     const below = channels(under!);
     return hexOf([rgba[1], rgba[2], rgba[3]].map((channel, at) => Number(channel) * alpha + below[at]! * (1 - alpha)));
   };
-  /** The page's ink laid over `under` at `percent`, as the page shows it: each channel that far of the way from the colour under it to the ink, rounded to a byte. */
-  const laid = (ink: string, under: string, percent: number) => hexOf(channels(under).map((value, at) => value + (channels(ink)[at]! - value) * (percent / 100)));
   /** A component's code, without its comments. */
   const codeOf = (file: string) => readFileSync(join(import.meta.dirname, "../app/components", file), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
   /** The percentages of the page's ink that a text lays over what is under it, where it writes `color-mix(in srgb, var(--tl-fg) N%, transparent)`, with a `_` for each space when it is a class. */

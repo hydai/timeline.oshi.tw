@@ -149,7 +149,8 @@ function buildSections(
     ...groups
       .filter((group) => members.has(group.value))
       .map((group) => ({
-        key: group.value,
+        // A company may be named `all` or `others`: the prefix keeps its section apart from the picker's own sections of those keys.
+        key: `company:${group.value}`,
         label: group.name,
         options: toOptions(members.get(group.value)!.sort(liveFirst(statuses))),
       })),
@@ -393,9 +394,10 @@ export default function VTuberPicker({
   // The list says so too, with `data-keyed`: a pointer that is parked over it is `:hover` on whatever row an arrow scrolls under it, and a stylesheet cannot tell that from a pointer that has moved, so the tint of a hover is for
   // a list without the mark, and the keys' ring and the pointer's tint are never on two rows at once.
   const [keyed, setKeyed] = useState(false);
-  // Where the last `mousemove` that the list saw was (on a row, on a company's sticker, or in the gap between two cards), so that a pointer that has not moved can be told from one that has: WebKit reports a `mousemove` to the row that
-  // an arrow has scrolled under a parked pointer, at the place where the pointer has been all along, and that is no move. The list writes the place and a row only reads it: React gives a `mousemove` to the row first, which compares it
-  // with the place of the one before, and to the list after. It is kept for as long as the picker is, and not cleared when the panel opens: the pointer does not move when the panel closes.
+  // Where the last `mousemove` that the scroller saw was (on a row, on a company's sticker, in the gap between two cards, or in its own padding), so that a pointer that has not moved can be told from one that has:
+  // WebKit reports a `mousemove` to the row that an arrow has scrolled under a parked pointer, at the place where the pointer has been all along, and that is no move. The scroller writes the place and a row only reads it: the scroller
+  // holds the list and its own padding, in which a pointer can rest without the list or a row ever seeing it. React gives a `mousemove` to the row first, which compares it with the place of the one before, and to the scroller last,
+  // which writes the new one. It is kept for as long as the picker is, and not cleared when the panel opens: the pointer does not move when the panel closes.
   const pointerAt = useRef<{ x: number; y: number } | null>(null);
   const scrollOnOpen = useRef<string | null>(null);
   // Set when the chip that is pressed is to be brought into view: when the panel opens, and when a company is picked from the results. A chip that is pressed by hand is under the finger already.
@@ -452,6 +454,8 @@ export default function VTuberPicker({
 
   const pickGroup = (group: GroupFilterValue) => {
     setActiveIndex(0);
+    // The list goes back to its top with the cursor, as in `search()`: a company is a change of what it holds, and the keys may have left it scrolled far down.
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
     onGroupSelect(group);
   };
 
@@ -670,7 +674,7 @@ export default function VTuberPicker({
                     // The ring of the key cursor is for the keys that are in the field, so it goes when the focus does. The cursor stays where it was, and the next arrow draws the ring again.
                     onBlur={() => setKeyed(false)}
                     // 16 px is what iOS Safari lets a field be without zooming the page when it takes the focus. Its colour and its line are utilities, since no rule of globals.css beats them but its focus,
-                    // which is `.picker-search`'s: a border in the ring's colour, and no ring.
+                    // which is `.picker-search`'s: a border in the ring's colour, and no ring to be seen (the outline is transparent, and only the forced colours of Windows draw it).
                     className="picker-search h-11 w-full min-w-0 rounded-[18px] border-[1.5px] border-[var(--tl-line)] bg-[var(--tl-card)] pl-[42px] pr-11 text-base text-[var(--tl-fg)] placeholder:text-[var(--tl-muted)]"
                   />
                   {draft && (
@@ -725,7 +729,13 @@ export default function VTuberPicker({
 
             {/* 12 px of room at each side and above the first row, 10 px in a dropdown, and 12 px under the last: the spec has none there, but the block that stands behind a row, and the ring of a row that the keys reach, would be cut at the end of the scroll.
                 The scroll padding is the same 12 px, so that a row that a key brings into view (`block: "nearest"`) stops that far inside the edge of the list, which leaves its ring and its block whole there too. */}
-            <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5">
+            <div
+              ref={scrollerRef}
+              onMouseMove={(event) => {
+                pointerAt.current = { x: event.clientX, y: event.clientY };
+              }}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5"
+            >
               {searching && options.length === 0 && (
                 <div className="px-4 pb-6 pt-5 text-center">
                   <p className="text-[15px] text-[var(--tl-fg)]">找不到「{query}」</p>
@@ -747,9 +757,6 @@ export default function VTuberPicker({
                 role="listbox"
                 aria-label="VTuber"
                 data-keyed={keyed ? "" : undefined}
-                onMouseMove={(event) => {
-                  pointerAt.current = { x: event.clientX, y: event.clientY };
-                }}
                 className="picker-list flex flex-col gap-1.5"
               >
                 {sections.map((section) => {
@@ -786,8 +793,10 @@ export default function VTuberPicker({
                               {liveFaces.slice(0, MAX_FACES).map((face) => <Face key={face.channelId} {...face} size={26} display="flex" />)}
                             </span>
                           ) : (
-                            // No margin, unlike the avatars' and the company's box: the 3.5 px round those is the room of a ring, which this disc has none of. With it the row would be 64 px high while nobody is live and 60 px
-                            // when somebody is (the faces are 30 across), and would jump when the last stream ends. Without it the row is 60 px either way (`min-h-[60px]`), and the disc's centre lines up with the avatars' to half a pixel.
+                            // No margin, unlike the avatars' and the company's box: the 3.5 px round those is the room of a ring, which this disc has none of. With it the disc would take 45 px (38 px and 3.5 px above and below), more
+                            // than the row's text column of about 42 px, so the row would be about 3 px higher while nobody is live than when somebody is (the faces are 30 across), and would jump when the last stream ends. Without it the
+                            // row is as high either way: its text column, 16 px of padding and its border. That comes to 60.25 px in Chromium and 60.88 px in WebKit, which draws the border at 1.5 px. A VTuber's row is 60 px in both, and
+                            // `min-h-[60px]` is the floor of every row. The disc's centre lines up with the avatars' to half a pixel.
                             <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-[var(--tl-solid-bg)] text-[var(--tl-solid-fg)]" aria-hidden>
                               <Users size={16} strokeWidth={2.4} />
                             </span>
