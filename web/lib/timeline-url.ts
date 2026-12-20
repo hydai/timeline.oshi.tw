@@ -49,7 +49,9 @@ export function timelineHref(
   if (selection.selectedKind) query.set("type", selection.selectedKind);
   if (selection.query) query.set("q", selection.query);
   if (selection.month && supportsArchiveMonth(selection.selectedKind)) query.set("month", selection.month);
-  return `${path}${query.size ? `?${query}` : ""}`;
+  // Decided by what is written, and not by `query.size`: Safari before 17 has no `size`, and its `undefined` would make every address the bare path.
+  const written = query.toString();
+  return written ? `${path}?${written}` : path;
 }
 
 /** Only deliberate filter changes reset the month; restoring a URL is atomic. */

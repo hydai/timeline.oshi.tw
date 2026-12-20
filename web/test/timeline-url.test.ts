@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { channelAliases, channelIdFromPath, channelIdFromSlug, channelPath, channelProfiles, indexChannelAliases } from "@/lib/channel-aliases";
 import { changeTimelineSelection, EMPTY_SELECTION, parseTimelineUrl, timelineHref } from "@/lib/timeline-url";
 import { UNGROUPED_FILTER_VALUE } from "@/lib/filter";
@@ -46,6 +46,22 @@ describe("timeline URLs", () => {
     const href = timelineHref({ ...EMPTY_SELECTION, selectedGroup: UNGROUPED_FILTER_VALUE }, { params: new URLSearchParams("utm_source=campaign&channel=old&type=live") });
     expect(href).toBe("/?utm_source=campaign&group=ungrouped");
     expect(parse(href).selectedGroup).toBe(UNGROUPED_FILTER_VALUE);
+  });
+
+  // `URLSearchParams.size` came with Chrome and Edge 113, Firefox 112 and Safari 17, and the site's floor is Next's own: Chrome and Edge 111, Firefox 111 and Safari 16.4. Where there is no `size` it reads `undefined`, which is falsy,
+  // and an address that is decided by it is the bare path for every company, type, search and month. The page reads its filters from its address, so there it would never filter.
+  it("writes the same addresses in a browser whose URLSearchParams has no size", () => {
+    const size = vi.spyOn(URLSearchParams.prototype, "size", "get").mockReturnValue(undefined as unknown as number);
+    try {
+      expect(new URLSearchParams("a=b").size).toBeUndefined();
+      expect(timelineHref({ ...EMPTY_SELECTION, selectedGroup: "辰光企劃", query: "琴" })).toBe(`/?group=${encodeURIComponent("辰光企劃")}&q=${encodeURIComponent("琴")}`);
+      expect(timelineHref({ ...EMPTY_SELECTION, selectedChannelId: KOTONE, month: "2026-08" })).toBe("/v/mizuki?month=2026-08");
+      expect(timelineHref({ ...EMPTY_SELECTION, selectedChannelId: "new-channel" })).toBe("/?channel=new-channel");
+      expect(timelineHref(EMPTY_SELECTION)).toBe("/");
+    } finally {
+      size.mockRestore();
+    }
+    expect(new URLSearchParams("a=b").size).toBe(1);
   });
 
   it("resets a month only on actual UI filter changes and clears incompatible channel selections", () => {
