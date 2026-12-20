@@ -49,11 +49,13 @@ describe("parseHubFilter", () => {
 
 describe("hubHref", () => {
   it("writes the period, the company and the search in that order, and nothing that is empty", () => {
+    // A company's name and a search may hold what an address uses for itself, and each is written escaped and read back as it was.
     const written: [string | null, HubFilter, string][] = [
       ["2026", { group: "辰光企劃", query: "sa" }, `/recap?period=2026&group=${encodeURIComponent("辰光企劃")}&q=sa`],
       [null, { group: UNGROUPED_FILTER_VALUE, query: "" }, "/recap?group=ungrouped"],
       [null, NO_FILTER, "/recap"],
       ["2026-11", { group: null, query: "a b" }, "/recap?period=2026-11&q=a+b"],
+      ["2026", { group: "夜&燈 社+=#%", query: "a&b=c #d+e%" }, "/recap?period=2026&group=%E5%A4%9C%26%E7%87%88+%E7%A4%BE%2B%3D%23%25&q=a%26b%3Dc+%23d%2Be%25"],
     ];
     for (const [period, filter, href] of written) {
       expect(hubHref(period, filter)).toBe(href);
@@ -143,6 +145,14 @@ describe("hubChoices", () => {
     expect(unknown.vtubers).toEqual([]);
     expect(unknown.memberTotalCount).toBe(5);
     expect(unknown.groups).toEqual(hubChoices(ALL, true, NO_FILTER).groups);
+  });
+
+  it("lists the VTubers of 個人勢 and of 其他 when either is the company picked, as the search finds them", () => {
+    expect(hubChoices(ALL, true, { group: UNGROUPED_FILTER_VALUE, query: "" }).vtubers).toEqual([choice(c4, null)]);
+    expect(hubChoices(ALL, true, { group: "其他", query: "" }).vtubers).toEqual([choice(c5, "其他")]);
+    // 「a」 finds Nova, and not Merin.
+    expect(hubChoices(ALL, true, { group: "其他", query: "a" }).vtubers).toEqual([choice(c5, "其他")]);
+    expect(hubChoices(ALL, true, { group: UNGROUPED_FILTER_VALUE, query: "a" }).vtubers).toEqual([]);
   });
 
   it("lists nobody for a period that lists nobody", () => {
