@@ -453,6 +453,8 @@ export default function VTuberPicker({
 
   const pickGroup = (group: GroupFilterValue) => {
     setActiveIndex(0);
+    // The list goes back to its top with the cursor, as in `search()`: a company is a change of what it holds, and the keys may have left it scrolled far down.
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
     onGroupSelect(group);
   };
 

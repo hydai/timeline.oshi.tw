@@ -1639,8 +1639,9 @@ describe("the key cursor of the VTuber picker", () => {
   });
 
   // A search puts the cursor back on the first result, and it is the keys that may have left the list scrolled far down: the ringed row would be out of sight, with the list showing rows from the middle of its length.
+  // A company is a change of what the list holds, as a search is: a chip that is pressed puts the cursor on the first row and takes the list back to its top.
   // jsdom has no layout and scrolls nothing, so the scroll that a key asks of a row is stood in for by one that leaves the list 915 px down, as a browser's does for a long list. A scroll of anything but a row is left alone.
-  describe("the list when the search changes", () => {
+  describe("the list when the search or the company changes", () => {
     const scrollerOf = () => list().parentElement!;
     function leaveTheListDown(scroller: HTMLElement) {
       vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
@@ -1762,6 +1763,20 @@ describe("the key cursor of the VTuber picker", () => {
       expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
       expect(ringed()).toEqual([]);
       expect(list()).not.toHaveAttribute("data-keyed");
+    });
+
+    it("goes back to its top when a company chip is pressed, where the first row has the cursor", async () => {
+      mockScreen({ small: false, touch: false });
+      renderPicker();
+      await userEvent.click(trigger());
+      const scroller = scrollerOf();
+      leaveTheListDown(scroller);
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(scroller.scrollTop).toBe(915);
+
+      await userEvent.click(chipOf("辰光企劃"));
+      expect(scroller.scrollTop).toBe(0);
+      expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[0]!.id);
     });
   });
 });
