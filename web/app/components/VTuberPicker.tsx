@@ -394,9 +394,10 @@ export default function VTuberPicker({
   // The list says so too, with `data-keyed`: a pointer that is parked over it is `:hover` on whatever row an arrow scrolls under it, and a stylesheet cannot tell that from a pointer that has moved, so the tint of a hover is for
   // a list without the mark, and the keys' ring and the pointer's tint are never on two rows at once.
   const [keyed, setKeyed] = useState(false);
-  // Where the last `mousemove` that the list saw was (on a row, on a company's sticker, or in the gap between two cards), so that a pointer that has not moved can be told from one that has: WebKit reports a `mousemove` to the row that
-  // an arrow has scrolled under a parked pointer, at the place where the pointer has been all along, and that is no move. The list writes the place and a row only reads it: React gives a `mousemove` to the row first, which compares it
-  // with the place of the one before, and to the list after. It is kept for as long as the picker is, and not cleared when the panel opens: the pointer does not move when the panel closes.
+  // Where the last `mousemove` that the scroller saw was (on a row, on a company's sticker, in the gap between two cards, or in its own padding), so that a pointer that has not moved can be told from one that has:
+  // WebKit reports a `mousemove` to the row that an arrow has scrolled under a parked pointer, at the place where the pointer has been all along, and that is no move. The scroller writes the place and a row only reads it: the scroller
+  // holds the list and its own padding, in which a pointer can rest without the list or a row ever seeing it. React gives a `mousemove` to the row first, which compares it with the place of the one before, and to the scroller last,
+  // which writes the new one. It is kept for as long as the picker is, and not cleared when the panel opens: the pointer does not move when the panel closes.
   const pointerAt = useRef<{ x: number; y: number } | null>(null);
   const scrollOnOpen = useRef<string | null>(null);
   // Set when the chip that is pressed is to be brought into view: when the panel opens, and when a company is picked from the results. A chip that is pressed by hand is under the finger already.
@@ -728,7 +729,13 @@ export default function VTuberPicker({
 
             {/* 12 px of room at each side and above the first row, 10 px in a dropdown, and 12 px under the last: the spec has none there, but the block that stands behind a row, and the ring of a row that the keys reach, would be cut at the end of the scroll.
                 The scroll padding is the same 12 px, so that a row that a key brings into view (`block: "nearest"`) stops that far inside the edge of the list, which leaves its ring and its block whole there too. */}
-            <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5">
+            <div
+              ref={scrollerRef}
+              onMouseMove={(event) => {
+                pointerAt.current = { x: event.clientX, y: event.clientY };
+              }}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-3 pt-3 pb-3 dropdown:pt-2.5"
+            >
               {searching && options.length === 0 && (
                 <div className="px-4 pb-6 pt-5 text-center">
                   <p className="text-[15px] text-[var(--tl-fg)]">找不到「{query}」</p>
@@ -750,9 +757,6 @@ export default function VTuberPicker({
                 role="listbox"
                 aria-label="VTuber"
                 data-keyed={keyed ? "" : undefined}
-                onMouseMove={(event) => {
-                  pointerAt.current = { x: event.clientX, y: event.clientY };
-                }}
                 className="picker-list flex flex-col gap-1.5"
               >
                 {sections.map((section) => {

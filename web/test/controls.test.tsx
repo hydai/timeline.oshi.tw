@@ -1511,8 +1511,9 @@ describe("the key cursor of the VTuber picker", () => {
   });
 
   // A browser can report a `mousemove` that no hand made. WebKit does, when an arrow scrolls the list under a pointer that is parked: the row that is under the pointer now gets a `mousemove` at the place where the pointer has been all along,
-  // which would take the cursor off the key that moved it, and the ring with it, on some of the presses. So while the keys have the cursor, a `mousemove` at the place of the last one that a row saw (its clientX and clientY) is no move and
-  // takes nothing; any other takes the cursor, as it always has. fireEvent gives a move its place, and the rows the tests move over are the four of the fixtures: the first is 「全部 VTuber」.
+  // which would take the cursor off the key that moved it, and the ring with it, on some of the presses. So while the keys have the cursor, a `mousemove` at the place of the last one that the list's scroller saw (its clientX and clientY)
+  // is no move and takes nothing; any other takes the cursor, as it always has. fireEvent gives a move its place, and the rows the tests move over are the four of the fixtures:
+  // the first is 「全部 VTuber」.
   describe("a pointer that has not moved", () => {
     it("leaves the cursor and the ring to the keys when a mousemove comes at the place of the last one, and gives them up to one that has moved", async () => {
       mockScreen({ small: false, touch: false });
@@ -1605,11 +1606,13 @@ describe("the key cursor of the VTuber picker", () => {
       expect(ringed()).toEqual([rows()[1]!.id]);
     });
 
-    // The pointer does not always rest on a row: it may rest on a company's sticker, or in the 6 px gap between two cards, which is the list's own and not a row's. The list sees a `mousemove` there, and gives its place all the same, so
-    // that the report that WebKit makes on the row that an arrow's scroll has put under the pointer is told as no move here as well, and does not take the cursor once.
+    // The pointer does not always rest on a row: it may rest on a company's sticker, in the 6 px gap between two cards, or in the padding above the first row (10 px in a dropdown, 12 px in a sheet), and none of these is a row's. It is
+    // the scroller, which holds the list and its padding, that sees a `mousemove` at each of them, and it gives the place all the same, so that the report that WebKit makes on the row that an arrow's scroll has put under the pointer is
+    // told as no move here as well, and does not take the cursor once.
     it.each([
       ["a company's sticker", () => within(list()).getByText("辰光企劃")],
       ["the gap between two cards", () => list()],
+      ["the list's own padding, above its first row", () => list().parentElement!],
     ])("counts a pointer that rests on %s as one that has not moved, though no row has seen it", async (_where, place) => {
       mockScreen({ small: false, touch: false });
       renderPicker();
@@ -1630,7 +1633,7 @@ describe("the key cursor of the VTuber picker", () => {
       expect(ringed()).toEqual([rows()[1]!.id]);
       expect(list()).toHaveAttribute("data-keyed", "");
 
-      // A pointer that has moved takes the cursor, as it does from a place that a row recorded.
+      // A move to any other place takes the cursor (no row records a place).
       fireEvent.mouseMove(rows()[3]!, { clientX: 44, clientY: 303 });
       expect(searchBox()).toHaveAttribute("aria-activedescendant", rows()[3]!.id);
       expect(ringed()).toEqual([]);
